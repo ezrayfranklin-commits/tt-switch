@@ -1,7 +1,16 @@
 import { useEffect, useState, type CSSProperties } from "react"
-import { BlocksIcon, PlugZapIcon, ReceiptTextIcon, SearchIcon, Settings2Icon, TerminalSquareIcon, WaypointsIcon } from "lucide-react"
+import {
+  BlocksIcon,
+  PlugZapIcon,
+  ReceiptTextIcon,
+  SearchIcon,
+  Settings2Icon,
+  TerminalSquareIcon,
+  WaypointsIcon,
+} from "lucide-react"
 
 import {
+  Command,
   CommandDialog,
   CommandEmpty,
   CommandGroup,
@@ -79,7 +88,11 @@ export default function App() {
 
   return (
     <TooltipProvider>
-      <SidebarProvider style={{ "--sidebar-width": "calc(var(--spacing) * 56)" } as CSSProperties}>
+      <SidebarProvider
+        style={
+          { "--sidebar-width": "calc(var(--spacing) * 56)" } as CSSProperties
+        }
+      >
         <Sidebar variant="inset" collapsible="icon">
           <SidebarHeader>
             <SidebarMenu>
@@ -90,7 +103,9 @@ export default function App() {
                   </div>
                   <div className="grid flex-1 text-left text-sm leading-tight">
                     <span className="truncate font-semibold">Agent Switch</span>
-                    <span className="truncate text-xs text-muted-foreground">本地能力路由</span>
+                    <span className="truncate text-xs text-muted-foreground">
+                      本地能力路由
+                    </span>
                   </div>
                 </SidebarMenuButton>
               </SidebarMenuItem>
@@ -102,7 +117,11 @@ export default function App() {
                 <SidebarMenu>
                   {PAGES.map((p) => (
                     <SidebarMenuItem key={p.id}>
-                      <SidebarMenuButton isActive={p.id === page} tooltip={p.title} onClick={() => go(p.id)}>
+                      <SidebarMenuButton
+                        isActive={p.id === page}
+                        tooltip={p.title}
+                        onClick={() => go(p.id)}
+                      >
                         <p.icon />
                         <span>{p.title}</span>
                       </SidebarMenuButton>
@@ -115,7 +134,10 @@ export default function App() {
           <SidebarFooter>
             <SidebarMenu>
               <SidebarMenuItem>
-                <SidebarMenuButton onClick={() => setPaletteOpen(true)} tooltip="命令面板">
+                <SidebarMenuButton
+                  onClick={() => setPaletteOpen(true)}
+                  tooltip="命令面板"
+                >
                   <SearchIcon />
                   <span>快速跳转</span>
                   <KbdGroup className="ml-auto">
@@ -130,12 +152,17 @@ export default function App() {
         <SidebarInset>
           <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
             <SidebarTrigger className="-ml-1" />
-            <Separator orientation="vertical" className="mr-2 data-[orientation=vertical]:h-4" />
+            <Separator
+              orientation="vertical"
+              className="mr-2 data-[orientation=vertical]:h-4"
+            />
             <span className="text-sm font-medium">{current.title}</span>
           </header>
           <div key={page} className="flex-1 overflow-auto">
             {page === "providers" && <ProvidersPage />}
-            {page === "tools" && <ToolsPage key={toolQuery} initialQuery={toolQuery} />}
+            {page === "tools" && (
+              <ToolsPage key={toolQuery} initialQuery={toolQuery} />
+            )}
             {page === "clients" && <ClientsPage />}
             {page === "logs" && <LogsPage />}
             {page === "settings" && <SettingsPage />}
@@ -143,35 +170,50 @@ export default function App() {
         </SidebarInset>
       </SidebarProvider>
 
-      <CommandDialog open={paletteOpen} onOpenChange={setPaletteOpen} title="命令面板" description="跳转页面或搜索工具">
-        <CommandInput placeholder="跳转页面，或输入关键词搜索工具…" value={paletteQuery} onValueChange={setPaletteQuery} />
-        <CommandList>
-          <CommandEmpty>没有匹配的页面</CommandEmpty>
-          <CommandGroup heading="页面">
-            {PAGES.map((p) => (
-              <CommandItem key={p.id} value={`${p.title} ${p.id}`} onSelect={() => go(p.id)}>
-                <p.icon />
-                {p.title}
-              </CommandItem>
-            ))}
-          </CommandGroup>
-          {paletteQuery.trim() ? (
-            <CommandGroup heading="工具">
-              <CommandItem
-                value={`search-tools ${paletteQuery}`}
-                onSelect={() => {
-                  setToolQuery(paletteQuery.trim())
-                  setPaletteQuery("")
-                  go("tools")
-                }}
-              >
-                <SearchIcon />
-                搜索工具 “{paletteQuery.trim()}”
-                <CommandShortcut>↵</CommandShortcut>
-              </CommandItem>
+      <CommandDialog
+        open={paletteOpen}
+        onOpenChange={setPaletteOpen}
+        title="命令面板"
+        description="跳转页面或搜索工具"
+      >
+        <Command>
+          <CommandInput
+            placeholder="跳转页面，或输入关键词搜索工具…"
+            value={paletteQuery}
+            onValueChange={setPaletteQuery}
+          />
+          <CommandList>
+            <CommandEmpty>没有匹配的页面</CommandEmpty>
+            <CommandGroup heading="页面">
+              {PAGES.map((p) => (
+                <CommandItem
+                  key={p.id}
+                  value={`${p.title} ${p.id}`}
+                  onSelect={() => go(p.id)}
+                >
+                  <p.icon />
+                  {p.title}
+                </CommandItem>
+              ))}
             </CommandGroup>
-          ) : null}
-        </CommandList>
+            {paletteQuery.trim() ? (
+              <CommandGroup heading="工具">
+                <CommandItem
+                  value={`search-tools ${paletteQuery}`}
+                  onSelect={() => {
+                    setToolQuery(paletteQuery.trim())
+                    setPaletteQuery("")
+                    go("tools")
+                  }}
+                >
+                  <SearchIcon />
+                  搜索工具 “{paletteQuery.trim()}”
+                  <CommandShortcut>↵</CommandShortcut>
+                </CommandItem>
+              </CommandGroup>
+            ) : null}
+          </CommandList>
+        </Command>
       </CommandDialog>
       <Toaster richColors position="bottom-right" />
     </TooltipProvider>

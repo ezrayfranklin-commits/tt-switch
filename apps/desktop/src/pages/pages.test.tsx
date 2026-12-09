@@ -31,6 +31,17 @@ describe("App shell", () => {
     expect(await screen.findByRole("heading", { name: "客户端" })).toBeInTheDocument()
     expect(window.location.hash).toBe("#clients")
   })
+
+  it("command palette jumps to a page or searches tools", async () => {
+    const user = userEvent.setup()
+    renderWithQuery(<App />)
+    await user.keyboard("{Meta>}k{/Meta}")
+    const input = await screen.findByPlaceholderText(/跳转页面/)
+    await user.type(input, "weather")
+    await user.click(await screen.findByRole("option", { name: /weather/ }))
+    expect(window.location.hash).toBe("#tools")
+    await waitFor(() => expect(api.search).toHaveBeenCalledWith("weather"))
+  })
 })
 
 describe("Providers", () => {

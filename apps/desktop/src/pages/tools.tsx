@@ -134,7 +134,7 @@ export function RouteView({ route }: { route: RouteResult }) {
               <Badge variant={BILLING_INFO[chosen.billing]?.variant ?? "outline"}>
                 {BILLING_INFO[chosen.billing]?.label ?? chosen.billing}
               </Badge>
-              <Badge variant="outline">{usd(chosen.priceUsd)}</Badge>
+              {chosen.billing !== "free" && <Badge variant="outline">{usd(chosen.priceUsd)}</Badge>}
               <Badge variant="outline">实现 {chosen.implementation}</Badge>
             </div>
           ) : null}

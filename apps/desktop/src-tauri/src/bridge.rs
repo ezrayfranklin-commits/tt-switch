@@ -80,7 +80,14 @@ pub fn bridge_info() -> BridgeInfo {
 /// (already redacted by the CLI).
 #[tauri::command]
 pub async fn agent_switch(args: Vec<String>) -> Result<String, String> {
-    if !is_allowed(&args) {
+    tauri::async_runtime::spawn_blocking(move || run_cli(&args))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Blocking body of `agent_switch`. Inherits the app's environment (AGENT_SWITCH_HOME, CLAUDE_CONFIG_DIR).
+pub fn run_cli(args: &[String]) -> Result<String, String> {
+    if !is_allowed(args) {
         return Err(format!("command not allowed from the desktop app: {}", args.join(" ")));
     }
     let cli = cli_path();
@@ -90,24 +97,20 @@ pub async fn agent_switch(args: Vec<String>) -> Result<String, String> {
             cli.display()
         ));
     }
-    tauri::async_runtime::spawn_blocking(move || {
-        let out = Command::new(node_path())
-            .arg(&cli)
-            .args(&args)
-            .arg("--json")
-            .env("NO_COLOR", "1")
-            .output()
-            .map_err(|e| format!("could not start node: {e}"))?;
-        let stdout = String::from_utf8_lossy(&out.stdout).to_string();
-        if out.status.success() || serde_json::from_str::<serde_json::Value>(&stdout).is_ok() {
-            Ok(stdout)
-        } else {
-            let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-            Err(if err.is_empty() { format!("exit {}", out.status) } else { err })
-        }
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    let out = Command::new(node_path())
+        .arg(&cli)
+        .args(args)
+        .arg("--json")
+        .env("NO_COLOR", "1")
+        .output()
+        .map_err(|e| format!("could not start node: {e}"))?;
+    let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+    if out.status.success() || serde_json::from_str::<serde_json::Value>(&stdout).is_ok() {
+        Ok(stdout)
+    } else {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        Err(if err.is_empty() { format!("exit {}", out.status) } else { err })
+    }
 }
 
 #[cfg(test)]
@@ -131,5 +134,37 @@ mod tests {
         assert!(!is_allowed(&v(&["serve"])));
         assert!(!is_allowed(&v(&["logs", "--json"])));
         assert!(!is_allowed(&v(&[])));
+    }
+
+    /// Runs the real CLI through the bridge against a throwaway data dir (Mock provider, offline).
+    /// Skipped when the CLI has not been built (`npm run build` in the repo root).
+    #[test]
+    fn runs_real_cli_with_mock() {
+        if !cli_path().exists() {
+            eprintln!("skip: CLI not built at {}", cli_path().display());
+            return;
+        }
+        let home = std::env::temp_dir().join(format!("as-bridge-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        // SAFETY: single-threaded test setup before any child process starts.
+        unsafe {
+            std::env::set_var("AGENT_SWITCH_HOME", home.join("as"));
+            std::env::set_var("CLAUDE_CONFIG_DIR", home.join("claude"));
+        }
+        let init = Command::new(node_path())
+            .arg(cli_path())
+            .args(["init", "--no-import"])
+            .output()
+            .unwrap();
+        assert!(init.status.success(), "init failed: {}", String::from_utf8_lossy(&init.stderr));
+
+        let status: serde_json::Value = serde_json::from_str(&run_cli(&v(&["provider", "status"])).unwrap()).unwrap();
+        assert!(status.as_array().unwrap().iter().any(|p| p["kind"] == "mock"));
+        let hits: serde_json::Value = serde_json::from_str(&run_cli(&v(&["search", "weather"])).unwrap()).unwrap();
+        assert!(!hits["hits"].as_array().unwrap().is_empty());
+        let clients: serde_json::Value = serde_json::from_str(&run_cli(&v(&["clients"])).unwrap()).unwrap();
+        assert_eq!(clients[0]["id"], "claude");
+        assert!(run_cli(&v(&["call", "mock/echo"])).unwrap_err().contains("not allowed"));
+        let _ = std::fs::remove_dir_all(&home);
     }
 }
