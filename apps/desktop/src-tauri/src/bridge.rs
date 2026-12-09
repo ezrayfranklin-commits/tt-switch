@@ -1,6 +1,6 @@
 //! Bridge to the Agent Switch core. The desktop app never reimplements core logic: every
 //! command runs the built CLI (`node dist/cli/index.js <args> --json`) and returns its stdout.
-//! See docs/adr/0003-desktop-app.md.
+//! See docs/adr/0004-desktop-app.md.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

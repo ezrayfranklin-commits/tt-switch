@@ -15,6 +15,7 @@ Status: v0.1, works locally, not yet published to npm.
 - Standard capabilities (`web.search`, `web.scrape`, `reddit.search`, `youtube.get_transcript`) with a price comparison across providers and deterministic routing: Free Only, Free First, Lowest Cost, Manual
 - Global budget caps, request IDs so a retry is never charged twice, and logged failover for read-only tools only
 - Runs locally. Keys stay in `~/.agent-switch/secrets.json` (mode 600) and never reach the logs
+- macOS desktop app (preview): providers, capability price comparison, Claude Code install, logs and spend, budget. See [Desktop app](#desktop-app-macos-preview)
 
 ## Install
 
@@ -90,6 +91,19 @@ Each price shows its source: `official-live`, `local-estimate`, `manual` or `unk
 
 Then ask Claude Code something like "find a tool that searches Reddit and get the top posts about MCP".
 
+## Desktop app (macOS, preview)
+
+`apps/desktop` is a Tauri 2 + React + shadcn/ui app with five pages: Providers (status, key, balance, connection test), Tools & capabilities (search, per-capability price comparison, which provider the strategy picks and why), Clients (one-click install into Claude Code; Codex and Pi coming), Logs & spend (calls, spend, budget caps) and Settings (default strategy, budget). It runs the CLI with `--json` and adds no logic of its own.
+
+```bash
+npm run build && cd apps/desktop && npm install && npm run tauri dev
+npm run tauri build   # unsigned local .app in src-tauri/target/release/bundle/macos/
+```
+
+![Tools & capabilities](docs/screenshots/02-tools-compare.png)
+
+More screenshots in [docs/screenshots](docs/screenshots). Details: [apps/desktop/README.md](apps/desktop/README.md), [ADR 0004](docs/adr/0004-desktop-app.md), [credits](apps/desktop/CREDITS.md).
+
 ## Development
 
 ```bash
@@ -97,7 +111,7 @@ npm test            # unit + integration tests (offline)
 npm run test:real   # free real checks: Treg/Monid/o11/ToolRouter public catalogs, live price comparison, ToolRouter MCP list, real `claude mcp list`
 ```
 
-Layout: `src/core` (model, policy, index, capabilities, routing, router) · `registry` (capability data) · `src/adapters` · `src/gateway` (MCP server) · `src/clients` (Claude Code config) · `src/cli`. See [docs/adr](docs/adr) and [PROJECT_STATUS.md](PROJECT_STATUS.md).
+Layout: `src/core` (model, policy, index, capabilities, routing, router) · `registry` (capability data) · `src/adapters` · `src/gateway` (MCP server) · `src/clients` (Claude Code config) · `src/cli` · `apps/desktop` (Tauri UI). See [docs/adr](docs/adr) and [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 ## License
 

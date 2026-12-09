@@ -1,11 +1,11 @@
 # Agent Switch 项目状态
 
-更新于 2026-12-09（标准能力、跨供应商比价路由、预算和幂等；按 Ezra 对 ADR 0002 的三项决定调整）。v0.1 已能在本地运行，代码已提交到本地 Git，未推送，也没有远端。
+更新于 2026-12-09（新增 macOS 桌面界面预览版，见 ADR 0004；此前为标准能力、跨供应商比价路由、预算和幂等）。v0.1 已能在本地运行，代码已提交到本地 Git，未推送，也没有远端。
 
 ## 已完成
 
 - CC Switch 发展史调研见 [docs/research/cc-switch-history.md](docs/research/cc-switch-history.md)，技术栈决策见 [ADR 0001](docs/adr/0001-tech-stack.md)。
-- 技术栈用 TypeScript 和 Node 22.13 以上，配官方 MCP SDK、`node:sqlite`（FTS5）、Ajv、commander、Vitest。没有图形界面。
+- 技术栈用 TypeScript 和 Node 22.13 以上，配官方 MCP SDK、`node:sqlite`（FTS5）、Ajv、commander、Vitest。图形界面见下面“桌面界面”。
 - 核心部分（`src/core`）包括能力数据模型、Adapter 接口和来源标签（official-live、local-estimate、manual、unknown），还有默认拒绝的付费策略、FTS5 工具索引、路由、带脱敏的调用日志，以及原子写入的配置和密钥存储。
 - 适配器（`src/adapters`）：
   - Mock。
@@ -33,10 +33,16 @@
   - 顺带修复：o11 公开工具参考的入参解析；`requires_adapter` 的 o11 工具标为不可用。
 - 命令行包括 `init`、`provider presets|add|list|set|test|balance|remove`、`import claude`、`install|uninstall claude`、`index`、`search`、`describe`、`call`（工具或能力）、`capabilities`、`compare`、`route`、`strategy`、`budget show|set`、`logs`、`serve`。
 - 已写好中英文 README 和 Apache-2.0 许可证。
+- 桌面界面（`apps/desktop`，[ADR 0004](docs/adr/0004-desktop-app.md)，组件清单 [CREDITS.md](apps/desktop/CREDITS.md)）：
+  - 模板 create-tauri-ui 1.2.2（MIT），Tauri 2 + React + Vite。组件全部用 shadcn CLI 生成（radix-nova 样式，和 CC Switch 一样基于 Radix），效果用 Magic UI 的 number-ticker、border-beam、blur-fade（MIT），另有 lucide、sonner、cmdk、recharts、TanStack Query。没有手写基础组件。
+  - 五个页面：供应商（状态、是否需要 Key、余额、连接测试）、工具与能力（搜索、按能力比价、所选供应商和原因，可切换策略）、客户端（Claude Code 一键安装/卸载，带确认；Codex、Pi 显示“即将支持”）、日志与花费（调用记录、花费、按日图表、预算上限）、设置（默认策略、预算、桥接信息）。另有 ⌘K 命令面板。
+  - 连接方式：Rust 桥接（`src-tauri/src/bridge.rs`）运行已构建的 CLI 加 `--json`，参数前缀白名单只放行界面用到的命令。为此给 CLI 补了 `--json` 输出（`provider presets|status|test|balance`、`clients`、`install|uninstall`、`search`、`capabilities`、`route`、`strategy`、`budget`、`logs`），核心代码未改。`clients --json` 字段与 main 上的 ClientTarget 注册表一致（`id`、`label`、`supported`、`checkCommand`）。
+  - 打包：`npm run tauri build` 生成未签名、未公证的 `Agent Switch.app`（4.7 MB，ad-hoc 签名）。不打包 Node 和 CLI，只能在构建它的机器和仓库目录使用。
+  - 截图：`docs/screenshots/`，Mock 演示数据（`apps/desktop/scripts/demo-home.sh`），无密钥。
 
 ## 测试结果
 
-运行 `npm test` 共 141 项通过，8 项真实测试默认跳过。运行 `npm run test:real` 共 7 项通过，1 项跳过（Treg 付费调用）。
+运行 `npm test` 共 145 项通过，8 项真实测试默认跳过。运行 `npm run test:real` 共 7 项通过，1 项跳过（Treg 付费调用）。
 
 **已通过的真实测试**
 
@@ -57,7 +63,12 @@
 - 通用 MCP 适配器真实启动 stdio 子进程（离线测试服务器），完成列出工具、调用和环境变量传递。
 - 编译后的 CLI 在临时 HOME 中完成以下流程：init 导入、install/uninstall、provider 增改删测、call 经过策略检查、logs 脱敏、serve 通过 stdio 走通 MCP。
 
+- 桌面界面（2026-12-09）：`npm run tauri dev` 在 macOS 上真实启动，窗口标题 “Agent Switch”，日志显示 `main webview finished loading`；`npm run tauri build` 生成 `.app`，用 Mock 演示目录启动后窗口在屏。Rust 测试 `runs_real_cli_with_mock` 经桥接真实运行编译后的 CLI（临时目录），取到 `provider status`、`search`、`clients` 的 JSON，`call` 被拒绝。`cli-json` 集成测试真实运行 CLI 的各个 `--json` 输出。
+
 **已通过的模拟测试**
+
+- 桌面界面组件测试 10 项（Vitest + Testing Library，替换 `src/lib/api.ts`）：侧栏五个页面和切页、命令面板跳转并搜索、供应商列表和连接测试、路由结果和候选表、客户端安装确认和 Codex/Pi 占位、预算保存和清空、负数校验、按日统计。Rust 白名单测试 1 项。ESLint、`tsc -b` 无报错。
+- 桌面截图 9 张：无头 Chrome 打开生产构建，IPC 换成本地 HTTP，同样执行真实 CLI 的 `--json` 命令，数据是 Mock 演示目录。不是原生窗口截图。
 
 - 策略：免费放行；计费未知、价格未知、未授权、超出上限、只开启付费但没设上限，这几种都会阻止。
 - 脱敏、FTS5 搜索（前缀匹配、排序、中文 LIKE 兜底、注入字符）。
@@ -81,6 +92,7 @@
 - 标准能力的真实调用：没有任何账号，所有绑定的输出映射只用目录里的示例响应（Treg）或合同（o11）验证过。o11 和 Monid 包装后的返回体（`result`、`output`）是否就是上游原样返回，需要真实调用确认后再填 `outputRoot`。
 - 各平台对幂等键的实际去重行为（Treg、o11、Monid 文档都说支持，未实测）。
 - 结果缓存：`cacheable` 只是数据字段，还没有实现。
+- 桌面界面：没有在真实窗口里手动点完所有按钮（安装 Claude Code、保存预算等只在组件测试和 CLI 测试里覆盖）；Codex、Pi 的安装要等 main 合并后再测。
 
 **因缺少权限或密钥而阻塞的测试**
 
@@ -88,6 +100,7 @@
 - Monid：需要 Ezra 注册并在控制台创建 API key（或运行 `monid setup`），之后可免费测试 `sft/free/reddit/search` 的真实调用和余额。Monid 官方 MCP 需要 OAuth 登录，agent-switch 暂不支持。
 - o11：需要 Ezra 在 https://go.o11.ai/connect 连接账户、创建卡片并生成卡片密钥，才能测试 find_tools、inspect、余额和官方 MCP 工具列表（无密钥时返回 401 KEY_MISSING）。付费调用还需要给卡片充值并设上限。
 - ToolRouter：需要 Ezra 注册并在 https://toolrouter.com/dashboard/api-keys 创建 `tr_live_` 密钥，才能测试免费技能调用和余额。付费技能没有公开单价，agent-switch 会一直阻止。
+- 桌面原生窗口截图：本机屏幕处于锁定状态，`screencapture` 和 cua-driver 都只能拿到黑屏或报 `screen_locked`，改用无头 Chrome 截图。屏幕解锁后可用 `screencapture -l <窗口ID>` 补拍。
 - 按任务要求，没有调用任何创建账户、密钥或付款的接口（ToolRouter `POST /v1/auth/provision`、`account_setup`、`key_create`、`top_up_credits`，o11 `topup`、`create_api_key`，Monid 充值和优惠码接口）。
 
 ## 已知限制
@@ -98,6 +111,7 @@
 - MCP 协议没有价格字段，导入的上游服务器计费为 unknown，默认会被阻止，需要用户用 `provider set <id> --billing free` 标记。
 - Node 22 上的 `node:sqlite` 是实验特性，CLI 已屏蔽相关警告。
 - 只支持 Claude Code 用户级配置。导入时会读取 local 和 project 级配置，但安装只写入用户级。
+- 桌面应用依赖本机 Node 和仓库里的 `dist/cli/index.js`，不能单独分发；未签名，别的 Mac 打开会被 Gatekeeper 拦截。前端 JS 约 1 MB，未拆包。
 
 ## 下一步
 
@@ -106,5 +120,6 @@
 3. 为 Treg 实现余额查询（`GET /orgs/<id>/balance`）。
 4. 补写 Provider Adapter 开发文档、Issue 和 PR 模板、贡献指南。
 5. 有账号后，用最便宜的只读能力（如 Treg perplexity-fast `web.search`，$0.001）各做一次真实调用，确认输出映射、`outputRoot` 和幂等键去重。
-6. 支持更多客户端（Codex、Gemini CLI），再评估是否做 Tauri 图形界面（另写 ADR）。
-7. 发布到 npm 或公开仓库前须获得 Ezra 授权。
+6. 支持更多客户端（Codex、Gemini CLI）。main 的 Codex/Pi 合并后，桌面客户端页无需改动即可启用。
+7. 桌面应用：屏幕解锁后补原生窗口截图；Ezra 决定分发方式（打包 Node sidecar 还是要求先装 CLI）和是否签名公证。
+8. 发布到 npm 或公开仓库前须获得 Ezra 授权。

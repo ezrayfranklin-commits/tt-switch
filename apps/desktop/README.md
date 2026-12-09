@@ -1,21 +1,40 @@
-# React + TypeScript + Vite + shadcn/ui
+# Agent Switch desktop (macOS)
 
-This is a template for a new Vite project with React, TypeScript, and shadcn/ui.
+Tauri 2 + React + shadcn/ui front end for Agent Switch. It does not reimplement anything: every action runs the built CLI with `--json` through a Rust bridge with a command allowlist. See [ADR 0004](../../docs/adr/0004-desktop-app.md) and [CREDITS.md](CREDITS.md).
 
-## Adding components
+Pages: Providers · Tools & capabilities · Clients · Logs & spend · Settings, plus a ⌘K command palette.
 
-To add components to your app, run the following command:
+## Run
 
 ```bash
-npx shadcn@latest add button
+npm run build                  # in the repo root: builds dist/cli/index.js
+cd apps/desktop && npm install
+npm run tauri dev              # opens the app against ~/.agent-switch
 ```
 
-This will place the ui components in the `src/components` directory.
+Try it with Mock data instead of your real config:
 
-## Using components
+```bash
+scripts/demo-home.sh /tmp/as-demo         # Mock providers, a demo capability, a few logs; offline, no keys
+AGENT_SWITCH_HOME=/tmp/as-demo/as CLAUDE_CONFIG_DIR=/tmp/as-demo/claude npm run tauri dev
+```
 
-To use the components in your app, import them as follows:
+Environment: `AGENT_SWITCH_HOME`, `CLAUDE_CONFIG_DIR` (passed to the CLI), `AGENT_SWITCH_CLI` (path to `dist/cli/index.js`), `AGENT_SWITCH_NODE` (Node binary; defaults to Homebrew paths, then `PATH`).
 
-```tsx
-import { Button } from "@/components/ui/button"
+## Build a local .app
+
+```bash
+npm run tauri build
+# src-tauri/target/release/bundle/macos/Agent Switch.app
+```
+
+Unsigned and not notarized. It does not bundle Node or the CLI, so it only works on the machine and checkout it was built from.
+
+## Test
+
+```bash
+npm test                                  # component tests (Vitest + Testing Library)
+npx eslint . && npx tsc -b
+cd src-tauri && cargo test --lib          # allowlist + real CLI through the bridge (needs root npm run build)
+python3 scripts/screenshots.py /tmp/as-demo ../../docs/screenshots   # after npm run build here
 ```
