@@ -1,6 +1,6 @@
 # Agent Switch 项目状态
 
-更新于 2026-12-09（标准能力、跨供应商比价路由、预算和幂等；按 Ezra 对 ADR 0002 的三项决定调整）。v0.1 已能在本地运行，代码已提交到本地 Git，未推送，也没有远端。
+更新于 2026-12-09（新增 Codex 和 Pi 客户端支持，见 ADR 0003；此前完成标准能力、跨供应商比价路由、预算和幂等）。v0.1 已能在本地运行，代码已提交到本地 Git，未推送，也没有远端。
 
 ## 已完成
 
@@ -22,6 +22,15 @@
 - Claude Code 集成（`src/clients`）：
   - 一键安装和卸载到 `~/.claude.json` 用户级配置，写入前备份、原子写入，保留其他字段和 600 权限，支持 `CLAUDE_CONFIG_DIR`。
   - 首次运行时导入已有的 MCP 服务器，环境变量和请求头存入 secrets.json。
+- Codex 和 Pi 集成（[ADR 0003](docs/adr/0003-codex-and-pi-clients.md)）：
+  - `install|uninstall|import|restore codex|pi`。Codex 写 `~/.codex/config.toml` 的 `[mcp_servers.agent-switch]`（支持 `CODEX_HOME`），Pi 写 `~/.pi/agent/mcp.json` 的 `mcpServers`（支持 `PI_CODING_AGENT_DIR`）。
+  - 自己改文件，不调用 `codex mcp add` 和 `pi mcp add`：官方命令不备份，Codex 重装会丢掉用户加的键并改文件权限，Pi 不是原子写入。
+  - TOML 用 `@decimalturn/toml-patch` 3.3.5（MIT，锁定版本）：首次安装把独立的表追加到末尾，前面内容逐字节不变；更新只改有差异的键，保留注释和用户加的键（如 `tool_timeout_sec`）；写前再解析比对，不一致就拒绝写入。卸载后文本与安装前一致。
+  - 写入前备份到 `~/.agent-switch/backups/`（`codex-config.toml.*.bak`、`pi-mcp.json.*.bak`，各保留 10 份），原子写入，保留原文件权限；内容没变不写；配置目录不存在时报错；文件解析失败时不改动，也不打印内容。
+  - 新增 `restore <客户端>`（Claude Code 也可用）：默认恢复最新备份，`--list` 列出，`--from` 指定；恢复前先备份当前文件。
+  - 导入读取用户级和 `--project` 项目级配置，计费为 unknown，标记免费前调用被阻止。复现不了的条目跳过并说明原因（Codex `bearer_token_env_var`、`env_http_headers`、`http_headers_helper`；Pi OAuth 和 `${NAME}`、`!命令` 展开）。`enabled = false` 导入后为停用。stdio 的 `cwd` 现在会传给上游。
+  - 实测 Codex 不把父进程的环境变量全部传给 MCP 服务器，所以安装条目在用户设置了 `AGENT_SWITCH_HOME` 时会把它写进 `env`（三个客户端都这样做）。
+  - 共享类型放在 `src/clients/common.ts`，客户端注册表在 `src/clients/index.ts`，CLI 按客户端分派。
 - 标准能力和比价路由（[ADR 0002](docs/adr/0002-capabilities-and-routing.md)）：
   - 能力数据放在 `registry/`：`web.search`、`web.scrape`、`reddit.search`、`youtube.get_transcript`，各有输入输出 Schema、参数映射、输出映射和 `sideEffect`、`safeRetry`、`cacheable` 标记。用户可在 `~/.agent-switch/registry/` 放同 ID 文件覆盖。
   - 只收录调用同一上游、参数一致、且至少两家平台都提供的实现，每个绑定写明核验级别（contract+example、contract、docs-summary）和证据。被排除的 22 个工具及原因见 `registry/excluded.json`，其中 2 个是只有 Treg 收录的 crawl4ai（`web.search`、`web.scrape`），标 `rule: single-platform`。注册表 Schema 要求每个实现至少两家平台；路由里单平台实现标 `single_platform`，只比价不调用；没有合格实现的能力保留定义，标为不可路由（`routable: false`），调用直接拒绝。目前四个能力都可路由。
@@ -31,14 +40,21 @@
   - 故障转移：只读能力按顺序换供应商并写日志；有副作用的能力或执行状态未知的调用不自动换。
   - MCP：`search_tools` 返回 `capabilities` 比价，`describe_tool` 接受能力 ID，`call_tool` 支持 `capability`、`strategy`、`providers`、`request_id` 并返回选中的供应商和原因。原生调用不变。
   - 顺带修复：o11 公开工具参考的入参解析；`requires_adapter` 的 o11 工具标为不可用。
-- 命令行包括 `init`、`provider presets|add|list|set|test|balance|remove`、`import claude`、`install|uninstall claude`、`index`、`search`、`describe`、`call`（工具或能力）、`capabilities`、`compare`、`route`、`strategy`、`budget show|set`、`logs`、`serve`。
+- 命令行包括 `init`、`provider presets|add|list|set|test|balance|remove`、`import|install|uninstall|restore claude|codex|pi`、`index`、`search`、`describe`、`call`（工具或能力）、`capabilities`、`compare`、`route`、`strategy`、`budget show|set`、`logs`、`serve`。
 - 已写好中英文 README 和 Apache-2.0 许可证。
 
 ## 测试结果
 
-运行 `npm test` 共 141 项通过，8 项真实测试默认跳过。运行 `npm run test:real` 共 7 项通过，1 项跳过（Treg 付费调用）。
+运行 `npm test` 共 155 项通过，12 项真实测试默认跳过。运行 `npm run test:real` 共 11 项通过，1 项跳过（Treg 付费调用）。
 
 **已通过的真实测试**
+
+- Codex 0.174.0 和 Pi 1.8.0（`tests/real/clients.test.ts`，2026-12-09，临时 `CODEX_HOME`、`PI_CODING_AGENT_DIR`、`AGENT_SWITCH_HOME`，不调用模型，无需登录，花费为 0）：
+  - `agent-switch install codex` 后 `codex mcp list --json` 显示 agent-switch 已启用，stdio 命令正确。
+  - Codex app-server（`mcpServerStatus/list`）启动并连上 agent-switch，列出 4 个工具；`mcpServer/tool/call` 调用 `call_tool` → `mock/echo`，返回 `hello from codex`。这是 Codex 直接调用工具，没有经过模型。
+  - `agent-switch install pi` 后 `pi mcp list --json` 显示 `connected`，4 个工具。
+  - 官方 `codex mcp add/remove other` 和 `pi mcp add/remove other` 改动文件后，我们的条目仍在；`uninstall pi` 后 Pi 不再列出它。
+  - 测试前后对真实 `~/.codex/config.toml` 和 `~/.pi/agent/mcp.json` 只取修改时间和大小（不读内容），确认没有变化。
 
 - 跨供应商实时比价（`tests/real/routing.test.ts`，2026-12-09，无密钥、无调用）：从 Treg、o11、Monid 公开目录取价，`reddit.search` 三家都是 ScrapeCreators，Treg 和 Monid 为 $0.00188 official-live，o11 为 $0.00188 local-estimate，全部显示“需要 Key”，调用在发出前被阻止，花费为 0。`web.search`（移除 Treg 独有的 crawl4ai 后）比出 Treg 上 perplexity-fast $0.001、branddev $0.002534、perplexity $0.005，o11 上 branddev $0.0022（估算），o11 perplexity 和 perplexity-fast 价格未知；测试同时确认比价中没有 crawl4ai，且每个实现都来自至少两家平台。编译后的 CLI 在临时 HOME 中跑通 `capabilities`、`compare`、`route`、`call <能力>`、`strategy`、`budget`。
 - Treg 公开目录的搜索、描述和连接测试，免费且不需要 token。
@@ -59,6 +75,9 @@
 
 **已通过的模拟测试**
 
+- Codex 和 Pi 配置读写（`tests/integration/cli-codex-pi.test.ts`，14 项，临时目录）：首次安装保留注释、行尾注释、其他服务器、profiles 和日期值，原文逐字节保留；备份内容等于原文件；保留 644 权限；重复安装不写不备份；路径变化时原位更新并保留用户加的 `tool_timeout_sec` 和注释、Pi 的 `exposure` 和缩进；卸载后文本复原，再卸载无改动；空文件、内联表、点号键形式的 `mcp_servers`；TOML 或 JSON 损坏时拒绝写入；配置目录不存在时报错；用户级和项目级读取；无法复现的鉴权方式被跳过。
+- CLI（编译后，临时 HOME）：`import codex|pi` 导入后密钥只在 secrets.json，客户端文件不变，调用先被阻止，`--billing free` 后经上游 stdio 子进程调用成功，重复导入不重复；`install --dry-run` 不写文件；`install`、重复 `install`、`uninstall`、重复 `uninstall`；`restore --list`、恢复最新、`--from` 恢复到原文件、拒绝非备份文件；未知客户端报错。
+
 - 策略：免费放行；计费未知、价格未知、未授权、超出上限、只开启付费但没设上限，这几种都会阻止。
 - 脱敏、FTS5 搜索（前缀匹配、排序、中文 LIKE 兜底、注入字符）。
 - 路由：参数校验在调用前进行，被阻止的调用不会到达适配器；单个供应商故障不影响其他供应商，失败的索引 60 秒内不重试。
@@ -74,6 +93,9 @@
 
 **尚未完成的测试**
 
+- Codex 和 Pi 的项目级配置只测了读取（模拟），没有在真实客户端里验证项目信任和覆盖顺序。
+- Codex 的远程 HTTP 条目（`url`、`http_headers`）导入只有模拟测试。
+
 - 远程 SSE 上游 MCP 没有真实测试（HTTP 已用 ToolRouter MCP 测过列出工具）。
 - o11 官方 MCP 的工具名（`O11_MCP_RULES`）来自文档，没有密钥无法列出工具核对，未经验证。
 - Monid、o11、ToolRouter 的所有带密钥接口（inspect、run/call、余额、find_tools）只有模拟测试，响应字段按官方 OpenAPI 编写。
@@ -83,6 +105,8 @@
 - 结果缓存：`cacheable` 只是数据字段，还没有实现。
 
 **因缺少权限或密钥而阻塞的测试**
+
+- Codex 和 Pi 的真实对话（由模型决定调用 Mock 工具）：临时配置目录里没有登录凭据，Codex 需要 ChatGPT 登录或 OpenAI API key，Pi 需要配置模型供应商；本机没有可用的本地模型（有 `llama-server`，但没有 gguf 模型，也没有 ollama 模型）。按要求不登录、不花钱，也不用真实 `~/.codex`、`~/.pi`。替代做法是上面的 Codex app-server 直接调用，证明 Codex 能连上并调用 Mock 工具；Pi 只验证到连接和列出工具。
 
 - Treg 付费调用（`tests/real` 中的 paid 用例）。需要 Ezra 授权并提供 `TREG_TOKEN`，还要设置 `AGENT_SWITCH_REAL_PAID=1`。按规定没有读取 `~/.treg/config.json`。
 - Monid：需要 Ezra 注册并在控制台创建 API key（或运行 `monid setup`），之后可免费测试 `sft/free/reddit/search` 的真实调用和余额。Monid 官方 MCP 需要 OAuth 登录，agent-switch 暂不支持。
@@ -97,7 +121,8 @@
 - ToolRouter 付费技能价格未知，o11 官方 MCP 的 `call` 和 ToolRouter MCP 的 `use_tool`、`route` 价格也未知，都会被策略阻止。o11 HTTP 适配器有实时价格，适合付费调用。
 - MCP 协议没有价格字段，导入的上游服务器计费为 unknown，默认会被阻止，需要用户用 `provider set <id> --billing free` 标记。
 - Node 22 上的 `node:sqlite` 是实验特性，CLI 已屏蔽相关警告。
-- 只支持 Claude Code 用户级配置。导入时会读取 local 和 project 级配置，但安装只写入用户级。
+- 三个客户端都只安装到用户级配置。导入时会读取项目级配置（Claude Code 还有 local 级），但安装只写入用户级。Pi 中同名的项目级条目会覆盖用户级条目。
+- 安装条目里的命令是当前 Node 的绝对路径（`process.execPath`，Homebrew 下带版本号），升级 Node 后需要重新运行 `install`。
 
 ## 下一步
 
@@ -106,5 +131,6 @@
 3. 为 Treg 实现余额查询（`GET /orgs/<id>/balance`）。
 4. 补写 Provider Adapter 开发文档、Issue 和 PR 模板、贡献指南。
 5. 有账号后，用最便宜的只读能力（如 Treg perplexity-fast `web.search`，$0.001）各做一次真实调用，确认输出映射、`outputRoot` 和幂等键去重。
-6. 支持更多客户端（Codex、Gemini CLI），再评估是否做 Tauri 图形界面（另写 ADR）。
-7. 发布到 npm 或公开仓库前须获得 Ezra 授权。
+6. 支持更多客户端（Gemini CLI 等），再评估是否做 Tauri 图形界面（另写 ADR）。
+7. 若 Ezra 同意，用 Codex 或 Pi 已登录的账号做一次真实对话（会用掉订阅额度或 API 费用），或下载一个本地小模型给 Pi 用后免费测试。
+8. 发布到 npm 或公开仓库前须获得 Ezra 授权。

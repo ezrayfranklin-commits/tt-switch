@@ -2,7 +2,7 @@
 
 English | [中文](README.zh-CN.md)
 
-One MCP server for Claude Code. It searches and calls tools from every provider you configure, so you don't have to set up each tool by hand.
+One MCP server for Claude Code, Codex and Pi. It searches and calls tools from every provider you configure, so you don't have to set up each tool by hand.
 
 Status: v0.1, works locally, not yet published to npm.
 
@@ -10,7 +10,8 @@ Status: v0.1, works locally, not yet published to npm.
 
 - One MCP entry, four tools: `search_tools`, `describe_tool`, `call_tool`, `list_providers`
 - Providers: [Treg](https://treg.to), [Monid](https://monid.ai), [o11](https://o11.ai), [ToolRouter](https://toolrouter.com), any MCP server (stdio / HTTP / SSE), and a Mock provider for testing. See the [provider comparison](docs/research/provider-comparison.md)
-- Imports the MCP servers already configured in Claude Code on first run
+- Installs into Claude Code, Codex (`~/.codex/config.toml`) and Pi (`~/.pi/agent/mcp.json`): backs up first, writes atomically, keeps comments and your other servers, and `restore` puts any backup back
+- Imports the MCP servers already configured in Claude Code (on first run), Codex or Pi
 - Paid calls are blocked by default: unknown prices and unauthorized providers never get charged
 - Standard capabilities (`web.search`, `web.scrape`, `reddit.search`, `youtube.get_transcript`) with a price comparison across providers and deterministic routing: Free Only, Free First, Lowest Cost, Manual
 - Global budget caps, request IDs so a retry is never charged twice, and logged failover for read-only tools only
@@ -26,9 +27,29 @@ npm install && npm run build && npm link   # `agent-switch` is now on your PATH
 
 agent-switch init                # create ~/.agent-switch, import Claude Code MCP servers
 agent-switch install claude      # add to ~/.claude.json (backed up first)
+agent-switch install codex       # add [mcp_servers.agent-switch] to ~/.codex/config.toml
+agent-switch install pi          # add to ~/.pi/agent/mcp.json
 ```
 
-Restart Claude Code. `claude mcp list` should show `agent-switch: ... ✔ Connected`.
+Restart the client, then check:
+
+| Client | Check | Expect |
+| --- | --- | --- |
+| Claude Code | `claude mcp list` | `agent-switch: ... ✔ Connected` |
+| Codex | `codex mcp list` | `agent-switch ... enabled` |
+| Pi | `pi mcp list` | `agent-switch: connected, 4 tools` |
+
+Each client also has `uninstall <client>`, `import <client>` and `restore <client>`:
+
+```bash
+agent-switch install codex --dry-run    # print the entry, write nothing
+agent-switch uninstall pi               # remove only the agent-switch entry (backed up first)
+agent-switch import codex               # copy Codex's MCP servers in as providers (blocked until marked free)
+agent-switch restore codex --list       # backups in ~/.agent-switch/backups, newest first
+agent-switch restore codex              # put the newest backup back (the current file is backed up too)
+```
+
+Config folders follow each client's own override: `CLAUDE_CONFIG_DIR`, `CODEX_HOME` (must already exist), `PI_CODING_AGENT_DIR`. Install writes the user-level config only; `import --project <dir>` also reads the project-level one. Agent Switch edits the files itself instead of calling `codex mcp add` / `pi mcp add`, because those make no backup and drop your own settings on re-add; see [ADR 0003](docs/adr/0003-codex-and-pi-clients.md).
 
 ## Usage
 
@@ -94,10 +115,11 @@ Then ask Claude Code something like "find a tool that searches Reddit and get th
 
 ```bash
 npm test            # unit + integration tests (offline)
-npm run test:real   # free real checks: Treg/Monid/o11/ToolRouter public catalogs, live price comparison, ToolRouter MCP list, real `claude mcp list`
+npm run test:real   # free real checks: Treg/Monid/o11/ToolRouter public catalogs, live price comparison, ToolRouter MCP list,
+                    # real `claude mcp list`, `codex mcp list` + a Codex app-server tool call, `pi mcp list` (temp config dirs)
 ```
 
-Layout: `src/core` (model, policy, index, capabilities, routing, router) · `registry` (capability data) · `src/adapters` · `src/gateway` (MCP server) · `src/clients` (Claude Code config) · `src/cli`. See [docs/adr](docs/adr) and [PROJECT_STATUS.md](PROJECT_STATUS.md).
+Layout: `src/core` (model, policy, index, capabilities, routing, router) · `registry` (capability data) · `src/adapters` · `src/gateway` (MCP server) · `src/clients` (Claude Code, Codex, Pi config) · `src/cli`. See [docs/adr](docs/adr) and [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 ## License
 
