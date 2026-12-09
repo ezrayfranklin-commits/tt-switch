@@ -6,6 +6,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { McpUpstreamAdapter } from "../../src/adapters/mcp-upstream.js";
+import { type Capability, CapabilityRegistry } from "../../src/core/capabilities.js";
 import { MockAdapter } from "../../src/adapters/mock.js";
 import { clearRegisteredSecrets } from "../../src/core/redact.js";
 import { Router } from "../../src/core/router.js";
@@ -145,5 +146,90 @@ describe("gateway end to end (MCP client -> gateway -> mock + upstream MCP)", ()
   it("secrets never reach the call log", () => {
     const all = JSON.stringify(storage.recentCalls(100));
     expect(all).not.toContain(SECRET);
+  });
+});
+
+describe("gateway: standard capabilities (offline, mock provider)", () => {
+  const WEATHER: Capability = {
+    id: "weather.current",
+    version: 1,
+    title: "Current weather",
+    description: "Current weather for a city",
+    keywords: ["weather", "forecast"],
+    sideEffect: false,
+    safeRetry: true,
+    cacheable: true,
+    input: { type: "object", properties: { city: { type: "string" } }, required: ["city"], additionalProperties: false },
+    output: { type: "object", properties: { city: { type: "string" }, temp_c: { type: "number" } }, required: ["city", "temp_c"] },
+    implementations: [
+      {
+        id: "mockweather",
+        upstream: "mock",
+        params: { city: "city" },
+        output: { city: "city", temp_c: "tempC" },
+        providers: { mock: { tool: "weather.lookup", verification: "contract+example", evidence: "test" } },
+      },
+    ],
+  };
+  let dir: string;
+  let storage: Storage;
+  let router: Router;
+  let client: Client;
+  let mock: MockAdapter;
+
+  beforeAll(async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "as-gw-cap-"));
+    storage = new Storage(path.join(dir, "db.sqlite"));
+    mock = new MockAdapter("mock");
+    router = new Router(storage, [{ config: pcfg("mock", "mock"), adapter: mock }], () => {}, { registry: new CapabilityRegistry([WEATHER]) });
+    const server = createGatewayServer(router);
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    await server.connect(st);
+    client = new Client({ name: "test", version: "0" });
+    await client.connect(ct);
+  });
+  afterAll(async () => {
+    await client.close();
+    await router.close();
+    storage.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const r = (await client.callTool({ name, arguments: args })) as { content: Array<{ text: string }>; isError?: boolean };
+    return { texts: r.content.map((c) => c.text), isError: Boolean(r.isError) };
+  };
+
+  it("search_tools returns a per-capability price comparison next to native hits", async () => {
+    const r = JSON.parse((await call("search_tools", { query: "weather" })).texts[0]);
+    expect(r.capabilities[0]).toMatchObject({ capability: "weather.current", route_order: ["mock/weather.lookup"] });
+    expect(r.capabilities[0].providers[0]).toMatchObject({ tool_id: "mock/weather.lookup", price_usd: 0, status: "callable", rank: 1 });
+    expect(r.results.map((h: { id: string }) => h.id)).toContain("mock/weather.lookup");
+  });
+
+  it("describe_tool accepts a capability id", async () => {
+    const r = JSON.parse((await call("describe_tool", { tool_id: "weather.current" })).texts[0]);
+    expect(r.input_schema.required).toEqual(["city"]);
+    expect(r.output_schema.required).toEqual(["city", "temp_c"]);
+    expect(r.providers).toHaveLength(1);
+  });
+
+  it("call_tool with a capability maps input/output and reports the chosen provider and why", async () => {
+    const r = await call("call_tool", { capability: "weather.current", arguments: { city: "Paris" }, strategy: "free-only", request_id: "gw-1" });
+    expect(r.isError).toBe(false);
+    expect(JSON.parse(r.texts[0])).toEqual({ city: "Paris", temp_c: 21 });
+    const meta = JSON.parse(r.texts[1].replace("[agent-switch] ", ""));
+    expect(meta.request_id).toBe("gw-1");
+    expect(meta.route.chosen.tool_id ?? meta.route.chosen.toolId).toBe("mock/weather.lookup");
+    expect(meta.route.reason).toMatch(/Free Only/);
+    const again = await call("call_tool", { capability: "weather.current", arguments: { city: "Paris" }, request_id: "gw-1" });
+    expect(JSON.parse(again.texts[1].replace("[agent-switch] ", "")).replayed).toBe(true);
+    expect(mock.calls).toHaveLength(1);
+  });
+
+  it("native call_tool still works and rejects bad strategies", async () => {
+    expect((await call("call_tool", { tool_id: "mock/echo", arguments: { text: "hi" } })).isError).toBe(false);
+    expect((await call("call_tool", { capability: "weather.current", arguments: { city: "x" }, strategy: "cheapest" })).isError).toBe(true);
+    expect((await call("call_tool", {})).isError).toBe(true);
   });
 });

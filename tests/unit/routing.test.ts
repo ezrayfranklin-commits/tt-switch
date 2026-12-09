@@ -249,6 +249,14 @@ describe("callCapability", () => {
     expect(res.route?.mapped).toBe(false);
     expect(res.content[0].text).toBe("not json");
   });
+
+  it("returns raw output when the mapped result breaks the output schema (contract drift)", async () => {
+    const { router, B } = setup();
+    B.replies.push({ ok: true, content: [{ type: "text", text: '{"renamed":[]}' }] });
+    const res = await router.callCapability("test.search", { query: "x" }, { strategy: "free-only" });
+    expect(res.route?.mapped).toBe(false);
+    expect(res.content[0].text).toBe('{"renamed":[]}');
+  });
 });
 
 // ---------- budget

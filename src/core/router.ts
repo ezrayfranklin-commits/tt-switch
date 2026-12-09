@@ -557,10 +557,14 @@ export class Router {
         let content: CallResult["content"];
         try {
           const out = mapOutput(cap, impl, JSON.parse(raw), input, binding.outputRoot);
+          const bad = checkSchema(cap.output, out, `${cand.toolId} output does not match ${cap.id}`);
+          if (bad) throw new Error(bad);
           route.mapped = true;
           content = [{ type: "text", text: JSON.stringify(out) }];
-        } catch {
+        } catch (e) {
+          // Contract drift: return what the provider said rather than a half-empty standard shape.
           route.mapped = false;
+          this.log(`capability ${cap.id}: output of ${cand.toolId} not mapped: ${(e as Error).message}`);
           content = [{ type: "text", text: raw }];
         }
         const out: RoutedCallResult = { ok: true, content, costUsd: res.costUsd, providerCallId: res.providerCallId, requestId, route };

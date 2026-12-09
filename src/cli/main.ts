@@ -27,7 +27,9 @@ import {
 } from "../core/config.js";
 import { dataDir, ensureDir } from "../core/fsutil.js";
 import { redact, redactString } from "../core/redact.js";
-import type { Billing, ProviderConfig, SecretRef } from "../core/types.js";
+import type { CapabilityComparison } from "../core/router.js";
+import { STATUS_LABEL } from "../core/routing.js";
+import { type Billing, type ProviderConfig, type RoutingStrategy, type SecretRef, STRATEGIES } from "../core/types.js";
 import { createGatewayServer } from "../gateway/server.js";
 import { logErr, openRuntime } from "./runtime.js";
 
@@ -53,6 +55,41 @@ function parsePairs(list: string[] | undefined): Record<string, string> {
 }
 
 const collect = (v: string, prev: string[] = []) => [...prev, v];
+
+const strategyOption = () =>
+  new Option("--strategy <name>", "routing strategy (default: your setting, see `agent-switch strategy`)").choices([...STRATEGIES]);
+
+function parseUsd(v: string): number {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < 0) throw new Error(`Expected a USD amount >= 0, got "${v}"`);
+  return n;
+}
+
+function printComparison(c: CapabilityComparison): void {
+  out(`${c.capability} - ${c.title}${c.sideEffect ? " (side effects: no automatic failover)" : ""}`);
+  out(`strategy: ${c.strategy}`);
+  const rows = c.candidates.map((x) => [
+    x.rank ? String(x.rank) : "-",
+    x.toolId,
+    x.implementation,
+    x.billing === "free" ? "free" : x.priceUsd == null ? "unknown" : `$${x.priceUsd}`,
+    x.priceSource,
+    STATUS_LABEL[x.status],
+  ]);
+  const head = ["#", "tool", "upstream", "price", "price source", "status"];
+  const w = head.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i].length)));
+  const line = (r: string[]) => r.map((v, i) => v.padEnd(w[i])).join("  ").trimEnd();
+  out(line(head));
+  for (const r of rows) out(line(r));
+  if (!rows.length) out("(no configured provider offers this capability)");
+  const noKey = [...new Set(c.candidates.filter((x) => x.status === "needs_key").map((x) => x.provider))];
+  if (noKey.length) out(`需要 Key / key required (compared, never called): ${noKey.join(", ")}`);
+  for (const x of c.candidates) if (x.status !== "callable" && x.status !== "needs_key") out(`  ${x.toolId}: ${x.reason}`);
+  const b = c.budget;
+  out(
+    `budget: per call ${b.maxPerCallUsd == null ? "provider limits only" : `$${b.maxPerCallUsd}`}; total ${b.maxTotalUsd == null ? "no cap" : `$${b.maxTotalUsd}/${b.window}, spent $${b.spentUsd}, left $${b.remainingUsd}`}`,
+  );
+}
 
 /** The command Claude Code should run to start this gateway. */
 export function serveEntry(): ClaudeServerEntry {
@@ -337,17 +374,139 @@ export async function main(argv: string[]): Promise<void> {
     });
 
   program
-    .command("call <toolId>")
-    .description("Call a tool through the same policy as the MCP gateway")
+    .command("call <toolOrCapability>")
+    .description("Call a tool ('<provider>/<tool>') or a standard capability (e.g. web.search) through the same policy as the MCP gateway")
     .option("--args <json>", "JSON arguments", "{}")
-    .action(async (id: string, o: { args: string }) => {
+    .addOption(strategyOption())
+    .option("--provider <id>", "for --strategy manual: provider ids in order (repeatable)", collect)
+    .option("--request-id <id>", "idempotency id; reuse it to retry without paying twice")
+    .action(async (id: string, o: { args: string; strategy?: RoutingStrategy; provider?: string[]; requestId?: string }) => {
       const { router, storage } = openRuntime({ verbose: false });
-      const res = await router.call(id, JSON.parse(o.args) as Record<string, unknown>);
+      const args = JSON.parse(o.args) as Record<string, unknown>;
+      const res =
+        !id.includes("/") && router.registry.has(id)
+          ? await router.callCapability(id, args, { strategy: o.strategy, providers: o.provider, requestId: o.requestId })
+          : await router.call(id, args, { requestId: o.requestId });
       for (const c of res.content) out(typeof c.text === "string" ? c.text : JSON.stringify(c));
+      if (res.route) {
+        process.stderr.write(`[route] ${res.route.reason}\n`);
+        for (const a of res.route.attempts) process.stderr.write(`[attempt ${a.attempt}] ${a.toolId} ${a.ok ? "ok" : `${a.state}: ${a.error ?? ""}`}${a.next ? ` -> ${a.next}` : ""}\n`);
+      }
+      process.stderr.write(`[request] ${res.requestId}${res.replayed ? " (replayed, not re-sent)" : ""}\n`);
       if (res.costUsd) out(`[cost] ${JSON.stringify(res.costUsd)}`);
       if (!res.ok) process.exitCode = 1;
       await router.close();
       storage.close();
+    });
+
+  // ---- standard capabilities and routing
+  program
+    .command("capabilities")
+    .description("List standard capabilities (same job, several providers)")
+    .action(() => {
+      const { router, storage } = openRuntime({ verbose: false });
+      for (const c of router.registry.list()) {
+        const impls = c.implementations.map((i) => `${i.id}[${Object.keys(i.providers).join(",")}]`).join(" ");
+        out(`${c.id.padEnd(24)} ${c.sideEffect ? "side-effect" : "read-only  "} ${c.title}\n    ${impls}`);
+      }
+      storage.close();
+    });
+
+  program
+    .command("compare <capability>")
+    .description("Price comparison for a standard capability across all configured providers (no calls made)")
+    .addOption(strategyOption())
+    .option("--provider <id>", "for --strategy manual: provider ids in order (repeatable)", collect)
+    .option("--json", "print JSON")
+    .action(async (capId: string, o: { strategy?: RoutingStrategy; provider?: string[]; json?: boolean }) => {
+      const { router, storage } = openRuntime({ verbose: false });
+      const { plan: _plan, ...c } = await router.compare(capId, { strategy: o.strategy, providers: o.provider });
+      if (o.json) out(JSON.stringify(c, null, 2));
+      else printComparison(c);
+      await router.close();
+      storage.close();
+    });
+
+  program
+    .command("route <capability>")
+    .description("Show which provider would be called and in what order (dry run, no calls made)")
+    .addOption(strategyOption())
+    .option("--provider <id>", "for --strategy manual: provider ids in order (repeatable)", collect)
+    .action(async (capId: string, o: { strategy?: RoutingStrategy; provider?: string[] }) => {
+      const { router, storage } = openRuntime({ verbose: false });
+      const c = await router.compare(capId, { strategy: o.strategy, providers: o.provider });
+      if (!c.plan.order.length) {
+        out(`No callable provider for ${capId} under ${c.strategy}.`);
+        for (const x of c.candidates) out(`  ${x.toolId}: ${STATUS_LABEL[x.status]} - ${x.reason}`);
+        process.exitCode = 1;
+      } else {
+        const { explainChoice } = await import("../core/routing.js");
+        out(explainChoice(c.plan, c.plan.order[0]));
+        c.plan.order.forEach((x, i) => out(`  ${i + 1}. ${x.toolId} (${x.billing === "free" ? "free" : `$${x.priceUsd} ${x.priceSource}`})`));
+        if (c.sideEffect) out("Side-effect capability: only the first provider is tried.");
+      }
+      await router.close();
+      storage.close();
+    });
+
+  program
+    .command("strategy [name]")
+    .description(`Show or set the default routing strategy (${STRATEGIES.join(" | ")}) and provider order`)
+    .option("--order <ids>", "comma-separated provider preference order (free-first paid fallback, manual, tie-break); '' to clear")
+    .option("--max-attempts <n>", "max providers tried for one read-only capability call", (v) => parseInt(v, 10))
+    .action((name: string | undefined, o: { order?: string; maxAttempts?: number }) => {
+      const cfg = loadConfig();
+      const r = { ...(cfg.routing ?? {}) };
+      if (name !== undefined) {
+        if (!(STRATEGIES as readonly string[]).includes(name)) throw new Error(`Unknown strategy "${name}". Use one of: ${STRATEGIES.join(", ")}`);
+        r.strategy = name as RoutingStrategy;
+      }
+      if (o.order !== undefined) {
+        const ids = o.order.split(",").map((x) => x.trim()).filter(Boolean);
+        for (const id of ids) getProvider(cfg, id);
+        r.providerOrder = ids.length ? ids : undefined;
+      }
+      if (o.maxAttempts !== undefined) {
+        if (!Number.isInteger(o.maxAttempts) || o.maxAttempts < 1 || o.maxAttempts > 10) throw new Error("--max-attempts must be 1-10");
+        r.maxAttempts = o.maxAttempts;
+      }
+      if (name !== undefined || o.order !== undefined || o.maxAttempts !== undefined) {
+        cfg.routing = r;
+        saveConfig(cfg);
+      }
+      out(`strategy: ${r.strategy ?? "free-first"}${r.strategy ? "" : " (default)"}`);
+      out(`provider order: ${r.providerOrder?.join(", ") ?? "(config order)"}`);
+      out(`max attempts: ${r.maxAttempts ?? 3}`);
+    });
+
+  const budget = program.command("budget").description("Global spending limits (on top of each provider's own per-call limit)");
+  budget
+    .command("show", { isDefault: true })
+    .description("Show limits and spend in the current window")
+    .action(() => {
+      const { router, storage } = openRuntime({ verbose: false });
+      const b = router.budgetView();
+      out(`per call: ${b.maxPerCallUsd == null ? "provider limits only" : `$${b.maxPerCallUsd}`}`);
+      out(`total: ${b.maxTotalUsd == null ? "no cap" : `$${b.maxTotalUsd} per ${b.window}`}`);
+      out(`spent this ${b.window === "all" ? "lifetime" : b.window}: $${b.spentUsd}${b.remainingUsd == null ? "" : `, left $${b.remainingUsd}`}`);
+      storage.close();
+    });
+  budget
+    .command("set")
+    .description("Set global limits")
+    .option("--max-per-call-usd <usd>", "global per-call ceiling", parseUsd)
+    .option("--max-total-usd <usd>", "total spend cap per window", parseUsd)
+    .addOption(new Option("--window <w>", "window for the total cap").choices(["day", "month", "all"]))
+    .option("--clear", "remove all global limits")
+    .action((o: { maxPerCallUsd?: number; maxTotalUsd?: number; window?: "day" | "month" | "all"; clear?: boolean }) => {
+      const cfg = loadConfig();
+      const b = o.clear ? {} : { ...(cfg.budget ?? {}) };
+      if (o.maxPerCallUsd !== undefined) b.maxPerCallUsd = o.maxPerCallUsd;
+      if (o.maxTotalUsd !== undefined) b.maxTotalUsd = o.maxTotalUsd;
+      if (o.window) b.window = o.window;
+      cfg.budget = Object.keys(b).length ? b : undefined;
+      saveConfig(cfg);
+      out(`saved: ${JSON.stringify(cfg.budget ?? {})}`);
     });
 
   program
@@ -357,7 +516,9 @@ export async function main(argv: string[]): Promise<void> {
     .action((o: { limit: number }) => {
       const { storage } = openRuntime({ verbose: false });
       for (const r of storage.recentCalls(o.limit).reverse()) {
-        out(`${r.ts} ${String(r.status).padEnd(7)} ${r.provider}/${r.tool}${r.cost_usd != null ? ` $${r.cost_usd}` : ""}${r.reason ? ` - ${r.reason}` : ""}`);
+        out(
+          `${r.ts} ${String(r.status).padEnd(7)} ${r.provider}/${r.tool}${r.cost_usd != null ? ` $${r.cost_usd}` : ""}${r.request_id ? ` [${r.request_id}${r.attempt ? `#${r.attempt}` : ""}]` : ""}${r.reason ? ` - ${r.reason}` : ""}`,
+        );
       }
       storage.close();
     });
