@@ -45,6 +45,12 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(external_navigation_plugin())
         .invoke_handler(tauri::generate_handler![bridge::agent_switch, bridge::bridge_info])
+        .setup(|_| {
+            log::info!("Agent Switch CLI: {:?}", bridge::resolve_cli());
+            // Clients installed from an older app version run ~/.agent-switch/bin/agent-switch; keep it current.
+            std::thread::spawn(bridge::refresh_stable_binary);
+            Ok(())
+        })
         .on_page_load(|webview, payload| {
             if webview.label() == "main" && matches!(payload.event(), PageLoadEvent::Finished) {
                 log::info!("main webview finished loading");

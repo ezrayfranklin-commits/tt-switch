@@ -8,6 +8,7 @@ import { claudeJsonPath, readClaudeServers } from "../clients/claude-code.js";
 import { SERVER_KEY, type ServeEntry } from "../clients/common.js";
 import { CLIENT_IDS, CLIENTS, getClient } from "../clients/index.js";
 import { stableNodePath } from "../clients/node-path.js";
+import { isStandalone, stableBinaryPath, syncBinary } from "../clients/standalone.js";
 import { importClaudeServers, importServers } from "../clients/import.js";
 import {
   backupsDir,
@@ -96,16 +97,23 @@ function printComparison(c: CapabilityComparison): void {
  * The command an MCP client should run to start this gateway. The Node path is one that survives Node
  * upgrades (see stableNodePath), unless `node` is given. A custom AGENT_SWITCH_HOME is written into the
  * entry, because clients such as Codex do not pass their whole environment to MCP servers.
+ *
+ * The desktop app's standalone binary has no separate Node or script: the entry runs the copy that
+ * `install` keeps in `<data dir>/bin/agent-switch` (see standalone.ts and ADR 0004).
  */
 export function serveEntry(node?: string): ServeEntry {
+  const env: Record<string, string> = {};
+  if (process.env.AGENT_SWITCH_HOME) env.AGENT_SWITCH_HOME = path.resolve(process.env.AGENT_SWITCH_HOME);
+  if (isStandalone()) {
+    if (node) throw new Error("--node does not apply to the standalone binary, which has Node built in.");
+    return { command: stableBinaryPath(), args: ["serve"], env };
+  }
   const cli = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "index.js");
   let command = stableNodePath();
   if (node) {
     command = path.resolve(node);
     if (!fs.existsSync(command)) throw new Error(`Node not found at ${command}.`);
   }
-  const env: Record<string, string> = {};
-  if (process.env.AGENT_SWITCH_HOME) env.AGENT_SWITCH_HOME = path.resolve(process.env.AGENT_SWITCH_HOME);
   return { command, args: [cli, "serve"], env };
 }
 
@@ -383,6 +391,7 @@ export async function main(argv: string[]): Promise<void> {
       const client = getClient(clientId);
       ensureDir(dataDir());
       const entry = serveEntry(o.node);
+      if (isStandalone() && !o.dryRun) syncBinary(process.execPath, entry.command);
       const r = client.install(entry, { backupDir: backupsDir(), dryRun: o.dryRun });
       if (o.json) printJson({ client: client.id, action: "install", dryRun: Boolean(o.dryRun), ...r, entry, checkCommand: client.checkCommand });
       else if (o.dryRun) out(r.changed ? `Would write to ${r.file}:\n${client.preview(entry)}` : `Already installed in ${r.file}.`);

@@ -180,11 +180,17 @@ export interface CallLog {
 }
 
 export interface BridgeInfo {
-  node: string
+  /** "standalone": the CLI bundled in the app (Node built in); "node": the repo checkout (dev). */
+  mode: "standalone" | "node"
+  node: string | null
   cli: string
   cli_exists: boolean
+  /** Copy that `install` points MCP clients at (<data dir>/bin/agent-switch). */
+  stable_binary: string | null
   data_dir: string | null
   claude_config_dir: string | null
+  codex_home: string | null
+  pi_dir: string | null
 }
 
 export class NotInDesktopError extends Error {

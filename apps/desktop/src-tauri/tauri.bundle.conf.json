@@ -1,0 +1,17 @@
+{
+  "build": {
+    "beforeBuildCommand": "npm run build && npm run sidecar"
+  },
+  "bundle": {
+    "externalBin": [
+      "binaries/agent-switch"
+    ],
+    "resources": {
+      "binaries/NODE-LICENSE.txt": "NODE-LICENSE.txt"
+    },
+    "macOS": {
+      "signingIdentity": "-",
+      "entitlements": "Entitlements.plist"
+    }
+  }
+}

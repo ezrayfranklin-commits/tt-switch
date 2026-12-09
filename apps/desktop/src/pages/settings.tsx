@@ -115,15 +115,22 @@ export function SettingsPage() {
         <Card>
           <CardHeader>
             <CardTitle>核心连接</CardTitle>
-            <CardDescription>桌面应用通过本机 CLI 读取和修改配置（agent-switch … --json）。</CardDescription>
+            <CardDescription>
+              {bridge.data.mode === "standalone"
+                ? "桌面应用调用随应用附带的 CLI（内置 Node，无需另装），读取和修改配置（agent-switch … --json）。"
+                : "开发模式：桌面应用通过仓库里的 CLI 读取和修改配置（node dist/cli/index.js … --json）。"}
+            </CardDescription>
           </CardHeader>
           <CardContent className="space-y-1 font-mono text-xs text-muted-foreground">
-            <div>node: {bridge.data.node}</div>
+            {bridge.data.node ? <div>node: {bridge.data.node}</div> : null}
             <div>
               cli: {bridge.data.cli} {bridge.data.cli_exists ? "" : "（不存在，请先在仓库根目录 npm run build）"}
             </div>
+            {bridge.data.stable_binary ? <div>客户端启动的副本: {bridge.data.stable_binary}</div> : null}
             <div>AGENT_SWITCH_HOME: {bridge.data.data_dir ?? "~/.agent-switch（默认）"}</div>
             <div>CLAUDE_CONFIG_DIR: {bridge.data.claude_config_dir ?? "~（默认）"}</div>
+            <div>CODEX_HOME: {bridge.data.codex_home ?? "~/.codex（默认）"}</div>
+            <div>PI_CODING_AGENT_DIR: {bridge.data.pi_dir ?? "~/.pi/agent（默认）"}</div>
           </CardContent>
         </Card>
       ) : null}

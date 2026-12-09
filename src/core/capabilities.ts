@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import * as sea from "node:sea";
 import { fileURLToPath } from "node:url";
 import { Ajv } from "ajv";
 
@@ -42,9 +43,39 @@ export interface Capability {
   implementations: Implementation[];
 }
 
-/** registry/ at the package root (works from src/ and dist/). */
+/** Prefix for registry files embedded in the desktop app's standalone binary (SEA assets, ADR 0004). */
+const SEA_PREFIX = "sea:";
+
+function inSea(): boolean {
+  try {
+    return sea.isSea();
+  } catch {
+    return false;
+  }
+}
+
+/** registry/ at the package root (works from src/ and dist/). In the standalone binary, the embedded copy. */
 export function defaultRegistryDir(): string {
+  if (inSea()) return `${SEA_PREFIX}registry`;
   return path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../registry");
+}
+
+function readText(file: string): string {
+  return file.startsWith(SEA_PREFIX) ? sea.getAsset(file.slice(SEA_PREFIX.length), "utf8") : fs.readFileSync(file, "utf8");
+}
+
+/** Sorted `*.json` names directly in `dir`; [] if it does not exist. */
+function jsonFiles(dir: string): string[] {
+  if (dir.startsWith(SEA_PREFIX)) {
+    const prefix = `${dir.slice(SEA_PREFIX.length)}/`;
+    return sea
+      .getAssetKeys()
+      .filter((k) => k.startsWith(prefix) && k.endsWith(".json") && !k.slice(prefix.length).includes("/"))
+      .map((k) => k.slice(prefix.length))
+      .sort();
+  }
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir).filter((x) => x.endsWith(".json")).sort();
 }
 
 const ajv = new Ajv({ allErrors: true, strict: false });
@@ -113,13 +144,12 @@ export class CapabilityRegistry {
   /** Load every `capabilities/*.json` under each dir. Later dirs override earlier ones by id. Invalid files throw. */
   static load(dirs: string[] = [defaultRegistryDir()]): CapabilityRegistry {
     const schemaFile = path.join(defaultRegistryDir(), "schema", "capability.schema.json");
-    const schema = JSON.parse(fs.readFileSync(schemaFile, "utf8")) as Record<string, unknown>;
+    const schema = JSON.parse(readText(schemaFile)) as Record<string, unknown>;
     const caps: Capability[] = [];
     for (const dir of dirs) {
       const capDir = path.join(dir, "capabilities");
-      if (!fs.existsSync(capDir)) continue;
-      for (const f of fs.readdirSync(capDir).filter((x) => x.endsWith(".json")).sort()) {
-        const cap = JSON.parse(fs.readFileSync(path.join(capDir, f), "utf8")) as Capability;
+      for (const f of jsonFiles(capDir)) {
+        const cap = JSON.parse(readText(path.join(capDir, f))) as Capability;
         const problems = lintCapability(cap, schema);
         if (problems.length) throw new Error(`Invalid capability file ${path.join(capDir, f)}: ${problems.join("; ")}`);
         caps.push(cap);
