@@ -49,6 +49,8 @@ agent-switch restore codex --list       # backups in ~/.agent-switch/backups, ne
 agent-switch restore codex              # put the newest backup back (the current file is backed up too)
 ```
 
+The entry runs Node through a path that survives upgrades: with Homebrew it is `/opt/homebrew/bin/node` (or `<prefix>/opt/<formula>/bin/node`), not the versioned Cellar folder, so `brew upgrade` does not break it. Other Node installs keep their own path; with nvm or similar, pass `--node <path>`. An entry written by an older version is updated in place by running `install` again.
+
 Config folders follow each client's own override: `CLAUDE_CONFIG_DIR`, `CODEX_HOME` (must already exist), `PI_CODING_AGENT_DIR`. Install writes the user-level config only; `import --project <dir>` also reads the project-level one. Agent Switch edits the files itself instead of calling `codex mcp add` / `pi mcp add`, because those make no backup and drop your own settings on re-add; see [ADR 0003](docs/adr/0003-codex-and-pi-clients.md).
 
 ## Usage

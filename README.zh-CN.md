@@ -49,6 +49,8 @@ agent-switch restore codex --list       # 列出 ~/.agent-switch/backups 里的�
 agent-switch restore codex              # 恢复最新一份备份，恢复前当前文件也会备份
 ```
 
+条目里的 Node 用升级后仍有效的路径：Homebrew 装的 Node 写 `/opt/homebrew/bin/node`（或 `<前缀>/opt/<formula>/bin/node`），不写带版本号的 Cellar 目录，`brew upgrade` 后不用重装。其他方式装的 Node 保持原路径；用 nvm 等工具时可以加 `--node <路径>` 指定。旧版本写的条目重新运行一次 `install` 就会原位更新。
+
 配置目录沿用各客户端自己的环境变量：`CLAUDE_CONFIG_DIR`、`CODEX_HOME`（目录须已存在）、`PI_CODING_AGENT_DIR`。安装只写用户级配置；`import --project <目录>` 还会读取项目级配置。Agent Switch 自己改配置文件，不调用 `codex mcp add` 或 `pi mcp add`，因为这两个命令不备份，重装时还会丢掉你在条目上加的设置，详见 [ADR 0003](docs/adr/0003-codex-and-pi-clients.md)。
 
 ## 使用
