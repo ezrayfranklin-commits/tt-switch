@@ -127,6 +127,10 @@ describe("CLI (built dist, temp HOME)", () => {
     expect(cli(["install", "claude"]).out).toMatch(/Already installed/);
     expect(fs.readdirSync(path.join(home, ".agent-switch", "backups")).length).toBe(1);
     expect(cli(["uninstall", "claude"]).out).toMatch(/Removed/);
+    expect(cli(["restore", "claude", "--list"]).out.trim().split("\n")).toHaveLength(2);
+    const oldest = cli(["restore", "claude", "--list"]).out.trim().split("\n").pop()!;
+    expect(cli(["restore", "claude", "--from", oldest]).out).toMatch(/Restored/);
+    expect(JSON.parse(fs.readFileSync(claudeFile(), "utf8"))).toEqual({ keep: true });
   });
 
   it("provider add/set/test/remove with key from stdin; key never printed", () => {
