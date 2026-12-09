@@ -1,0 +1,109 @@
+{
+  "$schema": "../schema/capability.schema.json",
+  "id": "web.scrape",
+  "version": 1,
+  "title": "Scrape a web page to Markdown",
+  "description": "Fetch one public HTML page and return its main content as Markdown, with the page title when the upstream gives one.",
+  "keywords": ["web", "scrape", "page", "markdown", "fetch", "crawl", "url"],
+  "sideEffect": false,
+  "safeRetry": true,
+  "cacheable": true,
+  "input": {
+    "type": "object",
+    "properties": {
+      "url": { "type": "string", "minLength": 1, "description": "Absolute http(s) URL." }
+    },
+    "required": ["url"],
+    "additionalProperties": false
+  },
+  "output": {
+    "type": "object",
+    "properties": {
+      "url": { "type": ["string", "null"] },
+      "title": { "type": ["string", "null"] },
+      "markdown": { "type": "string" }
+    },
+    "required": ["markdown"]
+  },
+  "implementations": [
+    {
+      "id": "branddev",
+      "upstream": "POST https://api.context.dev/v1/web/scrape",
+      "params": { "url": "url" },
+      "fixed": { "formats": { "markdown": true } },
+      "output": { "url": "url", "title": "metadata.title", "markdown": "markdown.data" },
+      "providers": {
+        "treg": {
+          "tool": "branddev.web.scrape",
+          "verification": "contract+example",
+          "evidence": "https://treg.to/catalog/endpoints/branddev.web.scrape: POST /web/scrape, body url*/formats*({markdown:true}|...)/maxAgeMs, example_response {url, markdown{data}, metadata{title}}",
+          "checkedAt": "2026-12-09"
+        },
+        "o11": {
+          "tool": "branddev.web.scrape",
+          "verification": "contract",
+          "evidence": "go.o11.ai tool reference: POST https://api.context.dev/v1/web/scrape, same body schema, effect=read, availability=configured, capturedPrice 2200 micros",
+          "checkedAt": "2026-12-09"
+        }
+      }
+    },
+    {
+      "id": "scrapegraphai",
+      "upstream": "POST https://v2-api.scrapegraphai.com/api/scrape",
+      "params": { "url": "url" },
+      "fixed": { "formats": [{ "type": "markdown" }], "allowedTypes": ["text/html"] },
+      "output": { "markdown": "results.markdown.data.0" },
+      "providers": {
+        "treg": {
+          "tool": "scrapegraphai.web.scrape",
+          "verification": "contract+example",
+          "evidence": "https://treg.to/catalog/endpoints/scrapegraphai.web.scrape: POST /api/scrape, body url*/formats*([{type:markdown}])/allowedTypes*([text/html]), example_response results.markdown.data[0]",
+          "checkedAt": "2026-12-09"
+        },
+        "o11": {
+          "tool": "scrapegraphai.web.scrape",
+          "verification": "contract",
+          "evidence": "go.o11.ai tool reference: POST https://v2-api.scrapegraphai.com/api/scrape, same body schema, effect=read, availability=configured; capturedPrice micros null",
+          "checkedAt": "2026-12-09"
+        }
+      }
+    },
+    {
+      "id": "olostep",
+      "upstream": "POST https://api.olostep.com/v1/scrapes",
+      "params": { "url": "url_to_scrape" },
+      "fixed": { "formats": ["markdown"] },
+      "output": { "url": "url", "title": "result.page_metadata.title", "markdown": "result.markdown_content" },
+      "providers": {
+        "treg": {
+          "tool": "olostep.web.scrape",
+          "verification": "contract+example",
+          "evidence": "https://treg.to/catalog/endpoints/olostep.web.scrape: POST /v1/scrapes, body url_to_scrape*/formats/max_age/remove_images/transformer/links_on_page, example_response {url, result{markdown_content, page_metadata{title}}}",
+          "checkedAt": "2026-12-09"
+        },
+        "o11": {
+          "tool": "olostep.web.scrape",
+          "verification": "contract",
+          "evidence": "go.o11.ai tool reference: POST https://api.olostep.com/v1/scrapes, same body schema, effect=read, availability=configured; capturedPrice micros null",
+          "checkedAt": "2026-12-09"
+        }
+      }
+    },
+    {
+      "id": "crawl4ai-tools",
+      "upstream": "POST crawl4ai /tools/scrape (Treg route)",
+      "notes": "Only Treg lists this route; o11's crawl4ai.web.scrape points at /scrape and is excluded.",
+      "params": { "url": "url" },
+      "fixed": { "format": "md" },
+      "output": { "markdown": "data.markdown" },
+      "providers": {
+        "treg": {
+          "tool": "crawl4ai.web.scrape",
+          "verification": "contract+example",
+          "evidence": "https://treg.to/catalog/endpoints/crawl4ai.web.scrape: POST /tools/scrape, body url*/format(both|md|html)/proxy/country/parse/timeout, example_response data.markdown",
+          "checkedAt": "2026-12-09"
+        }
+      }
+    }
+  ]
+}

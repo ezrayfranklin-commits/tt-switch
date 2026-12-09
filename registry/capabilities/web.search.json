@@ -1,0 +1,123 @@
+{
+  "$schema": "../schema/capability.schema.json",
+  "id": "web.search",
+  "version": 1,
+  "title": "Web search",
+  "description": "Ranked web results (title, URL, snippet) for one plain-keyword query. Search operators such as site: are not guaranteed to act as filters on every implementation.",
+  "keywords": ["web", "search", "google", "serp", "internet", "results"],
+  "sideEffect": false,
+  "safeRetry": true,
+  "cacheable": true,
+  "input": {
+    "type": "object",
+    "properties": {
+      "query": { "type": "string", "minLength": 1, "maxLength": 512 },
+      "max_results": { "type": "integer", "minimum": 1, "maximum": 10, "default": 10 }
+    },
+    "required": ["query"],
+    "additionalProperties": false
+  },
+  "output": {
+    "type": "object",
+    "properties": {
+      "results": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "title": { "type": ["string", "null"] },
+            "url": { "type": "string" },
+            "snippet": { "type": ["string", "null"] }
+          },
+          "required": ["url"]
+        }
+      }
+    },
+    "required": ["results"]
+  },
+  "limit": { "input": "max_results", "output": "results" },
+  "implementations": [
+    {
+      "id": "perplexity",
+      "upstream": "POST https://api.perplexity.ai/search (search_type=web)",
+      "params": { "query": "query", "max_results": "max_results" },
+      "fixed": { "search_type": "web" },
+      "output": { "results": { "from": "results", "each": { "title": "title", "url": "url", "snippet": "snippet" } } },
+      "providers": {
+        "treg": {
+          "tool": "perplexity.web.search",
+          "verification": "contract+example",
+          "evidence": "https://treg.to/catalog/endpoints/perplexity.web.search: POST /search, body query*/search_type*(web)/max_results(1-20)/..., example_response results[{title,url,snippet,last_updated}]",
+          "checkedAt": "2026-12-09"
+        },
+        "o11": {
+          "tool": "perplexity.web.search",
+          "verification": "contract",
+          "evidence": "go.o11.ai tool reference: POST https://api.perplexity.ai/search, same body schema (search_type enum [web]), effect=read, availability=configured; capturedPrice micros null (price unknown without a key)",
+          "checkedAt": "2026-12-09"
+        }
+      }
+    },
+    {
+      "id": "perplexity-fast",
+      "upstream": "POST https://api.perplexity.ai/search (search_type=fast)",
+      "notes": "Same response shape as standard Perplexity search (per the catalog note), lower latency, lower price.",
+      "params": { "query": "query", "max_results": "max_results" },
+      "fixed": { "search_type": "fast" },
+      "output": { "results": { "from": "results", "each": { "title": "title", "url": "url", "snippet": "snippet" } } },
+      "providers": {
+        "treg": {
+          "tool": "perplexity.web.search.fast",
+          "verification": "contract+example",
+          "evidence": "https://treg.to/catalog/endpoints/perplexity.web.search.fast: POST /search, search_type enum [fast], example_response results[{title,url,snippet}]",
+          "checkedAt": "2026-12-09"
+        },
+        "o11": {
+          "tool": "perplexity.web.search.fast",
+          "verification": "contract",
+          "evidence": "go.o11.ai tool reference: POST https://api.perplexity.ai/search, search_type enum [fast], effect=read, availability=configured",
+          "checkedAt": "2026-12-09"
+        }
+      }
+    },
+    {
+      "id": "branddev",
+      "upstream": "POST https://api.context.dev/v1/web/search",
+      "notes": "Both catalogs fix numResults to 10; max_results is applied locally.",
+      "params": { "query": "query" },
+      "fixed": { "numResults": 10 },
+      "drop": ["max_results"],
+      "output": { "results": { "from": "results", "each": { "title": "title", "url": "url", "snippet": "description" } } },
+      "providers": {
+        "treg": {
+          "tool": "branddev.web.search",
+          "verification": "contract+example",
+          "evidence": "https://treg.to/catalog/endpoints/branddev.web.search: POST /web/search, body query*/numResults*(10)/includeDomains/excludeDomains, example_response results[{url,title,description}]",
+          "checkedAt": "2026-12-09"
+        },
+        "o11": {
+          "tool": "branddev.web.search",
+          "verification": "contract",
+          "evidence": "go.o11.ai tool reference: POST https://api.context.dev/v1/web/search, same body schema, effect=read, availability=configured, capturedPrice 2200 micros",
+          "checkedAt": "2026-12-09"
+        }
+      }
+    },
+    {
+      "id": "crawl4ai-tools",
+      "upstream": "GET crawl4ai /tools/search (Treg route)",
+      "notes": "Only Treg lists this route. o11's crawl4ai.web.search points at a different path (/search), so it is excluded (see excluded.json).",
+      "params": { "query": "q" },
+      "drop": ["max_results"],
+      "output": { "results": { "from": "rows", "each": { "title": "title", "url": "url", "snippet": "snippet" } } },
+      "providers": {
+        "treg": {
+          "tool": "crawl4ai.web.search",
+          "verification": "contract+example",
+          "evidence": "https://treg.to/catalog/endpoints/crawl4ai.web.search: GET /tools/search, queryParams q* (max 512 chars), example_response rows[{title,url,snippet,source}]",
+          "checkedAt": "2026-12-09"
+        }
+      }
+    }
+  ]
+}

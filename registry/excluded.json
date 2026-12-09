@@ -1,0 +1,25 @@
+{
+  "note": "Tools that look like a standard capability but were left out, with the reason. Checked against free public catalogs on 2026-12-09. A PR can move an entry into a capability once the reason no longer holds.",
+  "excluded": [
+    { "capability": "reddit.search", "provider": "treg,o11", "tool": "crawl4ai.reddit.search.posts", "reason": "Different upstream and output shape from ScrapeCreators; o11 lists it as availability=requires_adapter (\"Crawl4AI Cloud has not released this recipe\") with customer credentials required." },
+    { "capability": "reddit.search", "provider": "treg,o11", "tool": "anyapi.reddit.search", "reason": "Treg adds post-processing params (fields, max_items, summary, jq) that o11 does not have, so the response is wrapped by the aggregator and the default return shape is not confirmed to match." },
+    { "capability": "reddit.search", "provider": "treg", "tool": "tikhub.x.reddit-app-fetch-dynamic-search", "reason": "Reddit app API mirror with a different response shape; only one catalog lists it." },
+    { "capability": "reddit.search", "provider": "treg", "tool": "justoneapi.x.reddit-search-v1", "reason": "Different upstream and response shape; only one catalog lists it." },
+    { "capability": "reddit.search", "provider": "monid", "tool": "sft/free/reddit/search", "reason": "Free, but a different upstream; Monid publishes no input schema or example, so params and returns cannot be checked." },
+    { "capability": "reddit.search", "provider": "monid", "tool": "litescrape/reddit/search", "reason": "Different upstream; no public input schema or example response." },
+    { "capability": "reddit.search", "provider": "monid", "tool": "crawl4ai/reddit/search", "reason": "Tiered price that changes with details=true; different upstream; no public input schema." },
+    { "capability": "reddit.search", "provider": "monid", "tool": "everyinfra/reddit/search", "reason": "Only searches the past month and bills per result: different semantics and price model." },
+    { "capability": "reddit.search", "provider": "monid", "tool": "search1api/search", "reason": "Multi-source search (Reddit is one option), different input and output." },
+    { "capability": "reddit.search", "provider": "toolrouter", "tool": "reddit-search/search_reddit", "reason": "Input is only {query}; output not documented; ToolRouter lists paid skills without a price, so it could never be routed automatically." },
+    { "capability": "youtube.get_transcript", "provider": "treg,o11", "tool": "crawl4ai.youtube.video.captions", "reason": "Different upstream and shape (rows[].segments[] in seconds, no plain text); o11 lists it as requires_adapter." },
+    { "capability": "youtube.get_transcript", "provider": "treg,o11", "tool": "anyapi.youtube.video_transcript", "reason": "Aggregator wraps the response (output.data, plus fields/max_items/summary/jq on Treg); return shape differs between catalogs." },
+    { "capability": "youtube.get_transcript", "provider": "treg", "tool": "tikhub / dataforseo YouTube transcript endpoints", "reason": "Different upstreams and response shapes; only one catalog lists them." },
+    { "capability": "web.search", "provider": "o11", "tool": "crawl4ai.web.search", "reason": "o11 calls https://api.crawl4ai.com/search, Treg calls /tools/search: different upstream path, so the returns are not confirmed equal. The Treg route is included." },
+    { "capability": "web.search", "provider": "treg", "tool": "exa.web.search", "reason": "Default results have no snippet field, and the listed price ($0.1/call) depends on the contents option." },
+    { "capability": "web.search", "provider": "treg", "tool": "parallel.web.search", "reason": "Input is search_queries[] plus a required mode, and results carry excerpts[] instead of a snippet: different semantics." },
+    { "capability": "web.search", "provider": "treg", "tool": "treg.web.search", "reason": "No example response in the catalog, so the return shape cannot be checked." },
+    { "capability": "web.scrape", "provider": "o11", "tool": "crawl4ai.web.scrape", "reason": "o11 calls /scrape, Treg calls /tools/scrape (Treg also adds timeout): different upstream path. The Treg route is included." },
+    { "capability": "web.scrape", "provider": "treg,o11", "tool": "anyapi.web.scrape", "reason": "Treg adds post-processing params (fields, max_items, summary, jq); o11 requires customer credentials." },
+    { "capability": "web.scrape", "provider": "treg", "tool": "firecrawl.web.scrape", "reason": "Requires a parsers array whose valid values are not documented in the catalog; o11 does not list it." }
+  ]
+}

@@ -1,0 +1,75 @@
+{
+  "$schema": "../schema/capability.schema.json",
+  "id": "youtube.get_transcript",
+  "version": 1,
+  "title": "Get a YouTube video transcript",
+  "description": "Public captions of a YouTube video or Short: plain text plus timed segments. Missing captions return null text (ScrapeCreators charges 0 credits then).",
+  "keywords": ["youtube", "transcript", "captions", "subtitles", "video"],
+  "sideEffect": false,
+  "safeRetry": true,
+  "cacheable": true,
+  "input": {
+    "type": "object",
+    "properties": {
+      "url": { "type": "string", "minLength": 1, "description": "YouTube video or Short URL." },
+      "language": { "type": "string", "description": "Two-letter language code, e.g. en. If that language is not available the transcript is null." }
+    },
+    "required": ["url"],
+    "additionalProperties": false
+  },
+  "output": {
+    "type": "object",
+    "properties": {
+      "video_id": { "type": ["string", "null"] },
+      "language": { "type": ["string", "null"] },
+      "text": { "type": ["string", "null"] },
+      "segments": {
+        "type": ["array", "null"],
+        "items": {
+          "type": "object",
+          "properties": {
+            "text": { "type": "string" },
+            "start_ms": { "type": ["string", "number", "null"] },
+            "end_ms": { "type": ["string", "number", "null"] }
+          }
+        }
+      }
+    },
+    "required": ["text"]
+  },
+  "implementations": [
+    {
+      "id": "scrapecreators",
+      "upstream": "GET https://api.scrapecreators.com/v1/youtube/video/transcript",
+      "notes": "Upstream OpenAPI returns {videoId, transcript[{text,startMs,endMs,startTimeText}], transcript_only_text, language}. o11 also exposes the upstream original_audio flag; the standard input does not use it.",
+      "params": { "url": "url", "language": "language" },
+      "output": {
+        "video_id": "videoId",
+        "language": "language",
+        "text": "transcript_only_text",
+        "segments": { "from": "transcript", "each": { "text": "text", "start_ms": "startMs", "end_ms": "endMs" } }
+      },
+      "providers": {
+        "treg": {
+          "tool": "scrapecreators.x.v1-youtube-video-transcript",
+          "verification": "contract",
+          "evidence": "https://treg.to/catalog/endpoints/scrapecreators.x.v1-youtube-video-transcript: GET /v1/youtube/video/transcript, params url*/language/cache_max_age; output checked against https://docs.scrapecreators.com/openapi.json example",
+          "checkedAt": "2026-12-09"
+        },
+        "o11": {
+          "tool": "scrapecreators.x.v1-youtube-video-transcript",
+          "verification": "contract",
+          "evidence": "go.o11.ai tool reference: GET https://api.scrapecreators.com/v1/youtube/video/transcript, queryParams url*/language/original_audio/cache_max_age, effect=read, availability=configured",
+          "checkedAt": "2026-12-09"
+        },
+        "monid": {
+          "tool": "scrapecreators/youtube/video-transcript",
+          "verification": "docs-summary",
+          "evidence": "api.monid.ai/public/v1/providers/scrapecreators/endpoints/youtube/video-transcript: GET, summary lists videoId, transcript segments (text, startMs, endMs, startTimeText), transcript_only_text, language; params language/original_audio/cache_max_age",
+          "checkedAt": "2026-12-09",
+          "argsEnvelope": "queryParams"
+        }
+      }
+    }
+  ]
+}

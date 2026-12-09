@@ -1,0 +1,21 @@
+{
+ "source": "https://docs.scrapecreators.com/openapi.json GET /v1/youtube/video/transcript 200 example (trimmed)",
+ "body": {
+  "success": true,
+  "credits_remaining": 1000000,
+  "credits_charged": 1,
+  "videoId": "bjVIDXPP7Uk",
+  "type": "video",
+  "url": "https://www.youtube.com/watch?v=bjVIDXPP7Uk",
+  "transcript": [
+   {
+    "text": "welcome back to the hell farm and the",
+    "startMs": "160",
+    "endMs": "1920",
+    "startTimeText": "0:00"
+   }
+  ],
+  "transcript_only_text": "welcome back to the hell farm and the backyard trails we built these jumps two years ago and last year we just kind of rebuilt them and this year......",
+  "language": "English"
+ }
+}

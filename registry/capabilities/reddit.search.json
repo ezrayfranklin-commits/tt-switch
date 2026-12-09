@@ -1,0 +1,96 @@
+{
+  "$schema": "../schema/capability.schema.json",
+  "id": "reddit.search",
+  "version": 1,
+  "title": "Search Reddit posts",
+  "description": "Site-wide Reddit post search for a query. Returns posts with title, subreddit, score, comment count and link, plus a cursor for the next page.",
+  "keywords": ["reddit", "search", "posts", "subreddit", "discussion"],
+  "sideEffect": false,
+  "safeRetry": true,
+  "cacheable": true,
+  "input": {
+    "type": "object",
+    "properties": {
+      "query": { "type": "string", "minLength": 1, "description": "Search query." },
+      "sort": { "type": "string", "enum": ["relevance", "new", "top", "comment_count"], "description": "Prefer relevance; new is chronological and often off-topic." },
+      "timeframe": { "type": "string", "enum": ["all", "day", "week", "month", "year"] },
+      "after": { "type": "string", "description": "Cursor from the previous page's `after`." }
+    },
+    "required": ["query"],
+    "additionalProperties": false
+  },
+  "output": {
+    "type": "object",
+    "properties": {
+      "posts": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": { "type": "string" },
+            "title": { "type": "string" },
+            "subreddit": { "type": "string" },
+            "author": { "type": ["string", "null"] },
+            "score": { "type": ["number", "null"] },
+            "num_comments": { "type": ["number", "null"] },
+            "url": { "type": ["string", "null"] },
+            "permalink": { "type": ["string", "null"] },
+            "created_utc": { "type": ["number", "null"] },
+            "selftext": { "type": ["string", "null"] }
+          },
+          "required": ["title"]
+        }
+      },
+      "after": { "type": ["string", "null"] }
+    },
+    "required": ["posts"]
+  },
+  "implementations": [
+    {
+      "id": "scrapecreators",
+      "upstream": "GET https://api.scrapecreators.com/v1/reddit/search",
+      "notes": "filter is fixed to posts so the output is always posts. trim is left at the upstream default (false).",
+      "params": { "query": "query", "sort": "sort", "timeframe": "timeframe", "after": "after" },
+      "fixed": { "filter": "posts" },
+      "output": {
+        "posts": {
+          "from": "posts",
+          "each": {
+            "id": "id",
+            "title": "title",
+            "subreddit": "subreddit",
+            "author": "author",
+            "score": "score",
+            "num_comments": "num_comments",
+            "url": "url",
+            "permalink": "permalink",
+            "created_utc": "created_utc",
+            "selftext": "selftext"
+          }
+        },
+        "after": "after"
+      },
+      "providers": {
+        "treg": {
+          "tool": "scrapecreators.reddit.search.posts",
+          "verification": "contract+example",
+          "evidence": "https://treg.to/catalog/endpoints/scrapecreators.reddit.search.posts: GET /v1/reddit/search, params query*/sort/filter/timeframe/after/trim, example_response {posts[], after}",
+          "checkedAt": "2026-12-09"
+        },
+        "o11": {
+          "tool": "scrapecreators.reddit.search.posts",
+          "verification": "contract",
+          "evidence": "go.o11.ai tool reference: GET https://api.scrapecreators.com/v1/reddit/search, queryParams identical to Treg (query*/filter/sort/timeframe/after/trim), effect=read, availability=configured; response not captured",
+          "checkedAt": "2026-12-09"
+        },
+        "monid": {
+          "tool": "scrapecreators/reddit/search",
+          "verification": "docs-summary",
+          "evidence": "api.monid.ai/public/v1/providers/scrapecreators/endpoints/reddit/search: GET, summary lists posts (title, selftext, subreddit, author, score, num_comments, created_utc, permalink, url) and after; params filter/sort/timeframe/trim/after; no public input schema",
+          "checkedAt": "2026-12-09",
+          "argsEnvelope": "queryParams"
+        }
+      }
+    }
+  ]
+}
