@@ -12,6 +12,8 @@
 - 支持的供应商：[Treg](https://treg.to)、[Monid](https://monid.ai)、[o11](https://o11.ai)、[ToolRouter](https://toolrouter.com)、任意 MCP 服务器（stdio、HTTP、SSE），以及用于测试的 Mock。各平台对比见 [供应商对比](docs/research/provider-comparison.md)
 - 首次运行时导入 Claude Code 里已经配置的 MCP 服务器
 - 付费调用默认阻止，价格未知或未授权的供应商不会产生费用
+- 标准能力（`web.search`、`web.scrape`、`reddit.search`、`youtube.get_transcript`）：跨供应商比价，按固定规则选择供应商，策略有仅免费、免费优先、最低价和手动
+- 全局预算上限；每次调用带请求 ID，重试不会重复扣费；只有只读工具会自动换供应商，并记录日志
 - 本地运行，密钥只存在 `~/.agent-switch/secrets.json`（权限 600），不进入日志
 
 ## 安装
@@ -62,16 +64,40 @@ agent-switch provider set fs --billing free                       # MCP 服务�
 
 带 `-mcp` 的预设封装平台官方 MCP 服务器，只开放白名单里的工具，账户、密钥、充值和团队类工具一律隐藏。Monid 的 MCP 只支持 OAuth，agent-switch 暂不支持，所以 Monid 走 HTTP API。开启付费后，单次上限会传给平台（Monid 用 `maxCost`，o11 用 `maxCostMicros`）；未授权时传 0，平台只会执行免费调用。
 
+### 标准能力和路由
+
+标准能力指多个供应商都在卖、只是工具名不同的同一件事，例如 `reddit.search`。每个能力是 [registry/capabilities](registry/capabilities) 下的一个 JSON 文件，包含输入输出 Schema 和每个供应商的参数映射。只收录调用同一上游接口、参数一致的工具；看起来相似但被排除的工具及原因见 [registry/excluded.json](registry/excluded.json)。设计说明见 [ADR 0002](docs/adr/0002-capabilities-and-routing.md)。
+
+```bash
+agent-switch capabilities                         # 列出能力及各自的实现
+agent-switch compare reddit.search                # 各供应商价格对比，不发起调用
+agent-switch route web.search --strategy lowest-cost   # 会选哪个供应商，以及原因
+agent-switch call web.search --args '{"query":"mcp"}' --request-id my-1   # 用同一个 ID 重试不会重复扣费
+
+agent-switch strategy lowest-cost --order treg,o11    # 默认策略和供应商优先顺序
+agent-switch budget set --max-per-call-usd 0.01 --max-total-usd 2 --window month
+agent-switch budget                                   # 查看上限和当前周期已花费金额
+```
+
+| 策略 | 选择方式 |
+| --- | --- |
+| `free-only` | 只用免费工具 |
+| `free-first`（默认） | 先用免费工具，再按你设定的供应商顺序使用已授权的付费工具 |
+| `lowest-cost` | 选已知价格最低的；价格未知的不会被选中 |
+| `manual` | 只按你给的供应商顺序（`--provider a --provider b`，或 `strategy manual --order a,b`） |
+
+每个价格都标明来源：`official-live`（官方实时）、`local-estimate`（本地估算）、`manual`（手动）或 `unknown`（未知）。没有配置密钥的供应商仍会出现在对比表里，标为“需要 Key”，但不会被调用。只读能力失败时会换下一个供应商，每次尝试都写入日志。有副作用的能力，或者结果状态未知的调用，不会自动换供应商。在 MCP 里，`search_tools` 会额外返回 `capabilities` 比价结果，`call_tool` 支持 `capability`、`strategy`、`providers` 和 `request_id` 参数。原来的 `供应商/工具` 调用方式不变。
+
 之后可以直接对 Claude Code 说：“找一个能搜索 Reddit 的工具，查一下关于 MCP 的热门帖子。”
 
 ## 开发
 
 ```bash
 npm test            # 单元测试和集成测试，无需联网
-npm run test:real   # 免费的真实测试：Treg、Monid、o11、ToolRouter 公开目录，ToolRouter MCP 工具列表，真实运行 claude mcp list
+npm run test:real   # 免费的真实测试：Treg、Monid、o11、ToolRouter 公开目录，实时比价，ToolRouter MCP 工具列表，真实运行 claude mcp list
 ```
 
-目录：`src/core`（数据模型、策略、索引、路由）、`src/adapters`、`src/gateway`（MCP 服务器）、`src/clients`（Claude Code 配置）、`src/cli`。详见 [docs/adr](docs/adr) 和 [PROJECT_STATUS.md](PROJECT_STATUS.md)。
+目录：`src/core`（数据模型、策略、索引、能力、路由规则、路由器）、`registry`（能力数据）、`src/adapters`、`src/gateway`（MCP 服务器）、`src/clients`（Claude Code 配置）、`src/cli`。详见 [docs/adr](docs/adr) 和 [PROJECT_STATUS.md](PROJECT_STATUS.md)。
 
 ## 许可证
 

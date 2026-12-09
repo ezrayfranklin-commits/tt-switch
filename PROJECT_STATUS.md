@@ -1,6 +1,6 @@
 # Agent Switch 项目状态
 
-更新于 2026-12-09（接入 Monid、o11、ToolRouter）。v0.1 已能在本地运行，代码已提交到本地 Git，未推送，也没有远端。
+更新于 2026-12-09（标准能力、跨供应商比价路由、预算和幂等）。v0.1 已能在本地运行，代码已提交到本地 Git，未推送，也没有远端。
 
 ## 已完成
 
@@ -22,15 +22,25 @@
 - Claude Code 集成（`src/clients`）：
   - 一键安装和卸载到 `~/.claude.json` 用户级配置，写入前备份、原子写入，保留其他字段和 600 权限，支持 `CLAUDE_CONFIG_DIR`。
   - 首次运行时导入已有的 MCP 服务器，环境变量和请求头存入 secrets.json。
-- 命令行包括 `init`、`provider presets|add|list|set|test|balance|remove`、`import claude`、`install|uninstall claude`、`index`、`search`、`describe`、`call`、`logs`、`serve`。
+- 标准能力和比价路由（[ADR 0002](docs/adr/0002-capabilities-and-routing.md)）：
+  - 能力数据放在 `registry/`：`web.search`、`web.scrape`、`reddit.search`、`youtube.get_transcript`，各有输入输出 Schema、参数映射、输出映射和 `sideEffect`、`safeRetry`、`cacheable` 标记。用户可在 `~/.agent-switch/registry/` 放同 ID 文件覆盖。
+  - 只收录调用同一上游、参数一致的工具，每个绑定写明核验级别（contract+example、contract、docs-summary）和证据。被排除的 20 个相似工具及原因见 `registry/excluded.json`。
+  - 四种确定性策略：Free Only、Free First（默认）、Lowest Cost、Manual。价格来源标为 official-live、local-estimate、manual 或 unknown；价格未知的工具不会被自动选中付费调用；没有密钥的供应商在比价中显示“需要 Key”，从不调用。
+  - 预算：全局单次上限和总额上限（按日、月或全部），超出时在调用前阻止；单次上限取全局和供应商上限中较小的值并传给平台。
+  - 幂等：每次调用有请求 ID（可自带），同一 ID 已成功时直接返回上次结果，不再发送；进行中或状态未知时拒绝重发；失败后可用同一 ID 重试。每次尝试把 `as-<请求ID>-<序号>` 作为幂等键发给 Treg（`Idempotency-Key`）、o11（`idempotencyKey`）和 Monid（`idempotency-key`）。
+  - 故障转移：只读能力按顺序换供应商并写日志；有副作用的能力或执行状态未知的调用不自动换。
+  - MCP：`search_tools` 返回 `capabilities` 比价，`describe_tool` 接受能力 ID，`call_tool` 支持 `capability`、`strategy`、`providers`、`request_id` 并返回选中的供应商和原因。原生调用不变。
+  - 顺带修复：o11 公开工具参考的入参解析；`requires_adapter` 的 o11 工具标为不可用。
+- 命令行包括 `init`、`provider presets|add|list|set|test|balance|remove`、`import claude`、`install|uninstall claude`、`index`、`search`、`describe`、`call`（工具或能力）、`capabilities`、`compare`、`route`、`strategy`、`budget show|set`、`logs`、`serve`。
 - 已写好中英文 README 和 Apache-2.0 许可证。
 
 ## 测试结果
 
-运行 `npm test` 共 83 项通过，3 项真实测试默认跳过（真实测试文件另有 4 项也默认跳过）。运行 `npm run test:real` 共 6 项通过，1 项跳过（Treg 付费调用）。
+运行 `npm test` 共 133 项通过，8 项真实测试默认跳过。运行 `npm run test:real` 共 7 项通过，1 项跳过（Treg 付费调用）。
 
 **已通过的真实测试**
 
+- 跨供应商实时比价（`tests/real/routing.test.ts`，2026-12-09，无密钥、无调用）：从 Treg、o11、Monid 公开目录取价，`reddit.search` 三家都是 ScrapeCreators，Treg 和 Monid 为 $0.00188 official-live，o11 为 $0.00188 local-estimate，全部显示“需要 Key”，调用在发出前被阻止，花费为 0。`web.search` 比出 Treg 上 crawl4ai $0.00015、perplexity-fast $0.001、branddev $0.002534、perplexity $0.005，o11 上 branddev $0.0022（估算），o11 perplexity 价格未知。编译后的 CLI 在临时 HOME 中跑通 `capabilities`、`compare`、`route`、`call <能力>`、`strategy`、`budget`。
 - Treg 公开目录的搜索、描述和连接测试，免费且不需要 token。
 - 真实的 Claude Code 2.1.337 能识别安装的条目，`claude mcp list` 显示 `✔ Connected`。测试用临时的 `CLAUDE_CONFIG_DIR`，没有改动本机真实配置。
 - Claude Code 对话内端到端演示（2026-12-09，Ezra 授权使用 Claude 额度）：用 `claude -p` 加 `--strict-mcp-config` 只加载 Agent Switch，模型依次调用了四次工具，共 5 轮，Claude 用量 $0.0723。详细记录见 [docs/testing/claude-code-e2e-2026-12-09.md](docs/testing/claude-code-e2e-2026-12-09.md)。
@@ -53,7 +63,10 @@
 - 脱敏、FTS5 搜索（前缀匹配、排序、中文 LIKE 兜底、注入字符）。
 - 路由：参数校验在调用前进行，被阻止的调用不会到达适配器；单个供应商故障不影响其他供应商，失败的索引 60 秒内不重试。
 - Treg 适配器用模拟 HTTP 测试 GET 和 POST 调用、token 请求头、费用读取、错误信息不含 token、连接测试只访问免费目录。
-- 网关端到端测试（内存传输），以及模块依赖方向检查。
+- 网关端到端测试（内存传输），以及模块依赖方向检查。网关能力路径：`search_tools` 比价、`describe_tool` 接受能力 ID、`call_tool` 按能力调用并说明原因、同一请求 ID 重放不重复调用、错误策略名被拒绝。
+- 能力注册表：Schema 校验、示例响应映射到标准输出、映射完整性、排除清单格式、本地覆盖。
+- 路由（31 项以上）：四种策略的排序和并列规则；需要 Key、未授权、不可用、价格未知的候选处理；预算单次上限、总额上限（能力调用和原生调用）、上报费用计入；只读能力故障转移的顺序和每次尝试的幂等键、`maxAttempts`、`not_sent` 不计次数、`noFailover` 停止；有副作用的能力失败或状态未知时不换供应商；幂等重放、参数不同拒绝、键顺序无关、进行中拒绝、失败后重试、原生调用幂等、非法 ID；输出不符 Schema 时原样返回。
+- 适配器：Treg、o11、Monid 转发幂等键，失败分类为 not_sent、failed、unknown。
 - Monid（模拟 HTTP）：价格映射（免费、按次、按结果加固定费、未知）、公开搜索不带密钥、公开详情和 inspect、参数按 body/queryParams/pathParams 分组、`maxCost` 以数字传入、202 轮询、费用单位换算、BLOCKED 和 MAX_COST_EXCEEDED、余额、401 不泄露密钥。
 - o11（模拟 HTTP）：估算价和实时价、`rankIds`、索引缓存、有无密钥两条搜索路径、`maxCostMicros`、`get_invocation` 等待、`billedMicros`、失败回执、余额。
 - ToolRouter（模拟 HTTP）：技能展开、免费放行和付费阻止（即使开启付费）、搜索和 404、调用、异步任务轮询、402 错误、缺少密钥、余额。
@@ -65,6 +78,9 @@
 - o11 官方 MCP 的工具名（`O11_MCP_RULES`）来自文档，没有密钥无法列出工具核对，未经验证。
 - Monid、o11、ToolRouter 的所有带密钥接口（inspect、run/call、余额、find_tools）只有模拟测试，响应字段按官方 OpenAPI 编写。
 - 在 Windows 和 Linux 上运行，以及 `npm link` 全局安装。
+- 标准能力的真实调用：没有任何账号，所有绑定的输出映射只用目录里的示例响应（Treg）或合同（o11）验证过。o11 和 Monid 包装后的返回体（`result`、`output`）是否就是上游原样返回，需要真实调用确认后再填 `outputRoot`。
+- 各平台对幂等键的实际去重行为（Treg、o11、Monid 文档都说支持，未实测）。
+- 结果缓存：`cacheable` 只是数据字段，还没有实现。
 
 **因缺少权限或密钥而阻塞的测试**
 
@@ -89,6 +105,7 @@
 2. Ezra 提供 Monid、o11、ToolRouter 密钥后，先做免费的真实调用（Monid `sft`、ToolRouter 免费技能）和余额查询，再用有密钥的 o11 MCP 核对 `O11_MCP_RULES` 的工具名。
 3. 为 Treg 实现余额查询（`GET /orgs/<id>/balance`）。
 4. 补写 Provider Adapter 开发文档、Issue 和 PR 模板、贡献指南。
-5. 添加免费额度和低价优先的路由（需要先有价格比较数据），以及预算汇总。
-6. 支持更多客户端（Codex、Gemini CLI），再评估是否做 Tauri 图形界面（另写 ADR）。
-7. 发布到 npm 或公开仓库前须获得 Ezra 授权。
+5. 有账号后，用最便宜的只读能力（如 Treg crawl4ai `web.search`，$0.00015）各做一次真实调用，确认输出映射、`outputRoot` 和幂等键去重。
+6. Ezra 决定 ADR 0002 的三个待定问题：默认策略、Free First 的付费回退顺序、是否允许只在一家目录收录的实现。
+7. 支持更多客户端（Codex、Gemini CLI），再评估是否做 Tauri 图形界面（另写 ADR）。
+8. 发布到 npm 或公开仓库前须获得 Ezra 授权。

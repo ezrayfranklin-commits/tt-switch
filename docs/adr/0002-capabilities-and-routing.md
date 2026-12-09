@@ -107,7 +107,8 @@ o11 的 receipt 有 `unknown` 状态，文档要求“保留 call ID，让钱包
 - `src/core/capabilities.ts`：注册表加载、校验、参数与输出映射（纯函数）。
 - `src/core/routing.ts`：候选状态判定和四种策略的排序（纯函数）。
 - `src/core/router.ts`：比价、调用、预算、幂等、故障转移的编排。
-- 适配器只新增两件事：`hasCredentials()` 和转发 `CallOptions.idempotencyKey`。`core` 仍不依赖适配器。
+- 适配器只新增三件事：`hasCredentials()`、转发 `CallOptions.idempotencyKey`、把失败归类为 `not_sent`、`failed` 或 `unknown`（Treg 451 另标 `noFailover`）。`core` 仍不依赖适配器。
+- 映射后的结果会按能力的输出 Schema 再校验一次。不符合时说明供应商改了返回格式，此时原样返回供应商结果，标 `mapped: false` 并写日志，不返回一份字段全空的标准结果。
 
 ## 不做的事
 

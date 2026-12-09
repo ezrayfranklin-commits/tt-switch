@@ -12,6 +12,8 @@ Status: v0.1, works locally, not yet published to npm.
 - Providers: [Treg](https://treg.to), [Monid](https://monid.ai), [o11](https://o11.ai), [ToolRouter](https://toolrouter.com), any MCP server (stdio / HTTP / SSE), and a Mock provider for testing. See the [provider comparison](docs/research/provider-comparison.md)
 - Imports the MCP servers already configured in Claude Code on first run
 - Paid calls are blocked by default: unknown prices and unauthorized providers never get charged
+- Standard capabilities (`web.search`, `web.scrape`, `reddit.search`, `youtube.get_transcript`) with a price comparison across providers and deterministic routing: Free Only, Free First, Lowest Cost, Manual
+- Global budget caps, request IDs so a retry is never charged twice, and logged failover for read-only tools only
 - Runs locally. Keys stay in `~/.agent-switch/secrets.json` (mode 600) and never reach the logs
 
 ## Install
@@ -62,16 +64,40 @@ agent-switch provider set fs --billing free                       # MCP servers 
 
 The `-mcp` presets wrap the platform's official MCP server and expose only an allowlist; account, key, top-up and team tools stay hidden. Monid's MCP needs OAuth, which agent-switch does not do yet, so Monid uses its HTTP API. When paid calls are allowed, the per-call ceiling is passed to the platform (`maxCost` for Monid, `maxCostMicros` for o11); with no authorization it sends 0, so only free runs go through.
 
+### Standard capabilities and routing
+
+A capability is one job that several providers sell under different tool names, e.g. `reddit.search`. Each one is a JSON file in [registry/capabilities](registry/capabilities) with input/output schemas and a mapping per provider. Only tools that hit the same upstream API with the same parameters are listed; look-alikes that were rejected, and why, are in [registry/excluded.json](registry/excluded.json). See [ADR 0002](docs/adr/0002-capabilities-and-routing.md).
+
+```bash
+agent-switch capabilities                         # list capabilities and their implementations
+agent-switch compare reddit.search                # price table across providers, no call made
+agent-switch route web.search --strategy lowest-cost   # which provider would be used, and why
+agent-switch call web.search --args '{"query":"mcp"}' --request-id my-1   # reuse the id to retry safely
+
+agent-switch strategy lowest-cost --order treg,o11    # default strategy and provider preference
+agent-switch budget set --max-per-call-usd 0.01 --max-total-usd 2 --window month
+agent-switch budget                                   # limits and spend in the current window
+```
+
+| Strategy | Picks |
+| --- | --- |
+| `free-only` | only free tools |
+| `free-first` (default) | free tools first, then authorized paid tools in your provider order |
+| `lowest-cost` | cheapest known price; unknown prices are never picked |
+| `manual` | your provider order only (`--provider a --provider b`, or `strategy manual --order a,b`) |
+
+Each price shows its source: `official-live`, `local-estimate`, `manual` or `unknown`. A provider without a key still appears in the table as "需要 Key (key required)" but is never called. Read-only capabilities fail over to the next provider and log each attempt. Capabilities with side effects, or a call whose outcome is unknown, never fail over automatically. In MCP, `search_tools` adds a `capabilities` comparison and `call_tool` accepts `capability`, `strategy`, `providers` and `request_id`. Native `provider/tool` calls work as before.
+
 Then ask Claude Code something like "find a tool that searches Reddit and get the top posts about MCP".
 
 ## Development
 
 ```bash
 npm test            # unit + integration tests (offline)
-npm run test:real   # free real checks: Treg/Monid/o11/ToolRouter public catalogs, ToolRouter MCP list, real `claude mcp list`
+npm run test:real   # free real checks: Treg/Monid/o11/ToolRouter public catalogs, live price comparison, ToolRouter MCP list, real `claude mcp list`
 ```
 
-Layout: `src/core` (model, policy, index, router) · `src/adapters` · `src/gateway` (MCP server) · `src/clients` (Claude Code config) · `src/cli`. See [docs/adr](docs/adr) and [PROJECT_STATUS.md](PROJECT_STATUS.md).
+Layout: `src/core` (model, policy, index, capabilities, routing, router) · `registry` (capability data) · `src/adapters` · `src/gateway` (MCP server) · `src/clients` (Claude Code config) · `src/cli`. See [docs/adr](docs/adr) and [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 ## License
 
