@@ -61,6 +61,39 @@ describe("o11 adapter (mocked HTTP)", () => {
     expect(o11Price(undefined, "official-live").billing.value).toBe("unknown");
   });
 
+  it("reads JSON-Schema input groups (queryParams/body) and marks requires_adapter tools unavailable", () => {
+    // Shape of scrapecreators.reddit.search.posts and crawl4ai.youtube.video.captions in the real tool reference (2026-12).
+    const t = o11RefToTool({
+      id: "scrapecreators.reddit.search.posts",
+      request: {
+        method: "GET",
+        input: {
+          queryParams: {
+            type: "object",
+            properties: { query: { type: "string", minLength: 1 }, sort: { type: "string", enum: ["relevance", "new"], example: "relevance" } },
+            required: ["query"],
+            additionalProperties: false,
+          },
+        },
+      },
+      execution: { effect: "read", availability: "configured" },
+      capturedPrice: { micros: "1880", basis: "variable" },
+    });
+    expect(t.inputSchema).toEqual({
+      type: "object",
+      properties: { query: { type: "string", minLength: 1 }, sort: { type: "string", enum: ["relevance", "new"], examples: ["relevance"] } },
+      required: ["query"],
+    });
+    expect(t.unavailable).toBeUndefined();
+    const u = o11RefToTool({
+      id: "crawl4ai.youtube.video.captions",
+      request: { input: { body: { type: "object", properties: { video: { type: "string" } }, required: ["video"] } } },
+      execution: { availability: "requires_adapter", unavailableReason: "not released" },
+    });
+    expect(u.inputSchema).toMatchObject({ required: ["video"] });
+    expect(u.unavailable).toBe("o11 availability=requires_adapter: not released");
+  });
+
   it("policy: estimate-priced paid tool still needs authorization and a cap", () => {
     expect(decide(cfg(), o11RefToTool(REF)).allowed).toBe(false);
     expect(decide(cfg({ authorization: { allowPaid: true, maxCostPerCallUsd: 0.05 } }), o11RefToTool(REF)).allowed).toBe(true);

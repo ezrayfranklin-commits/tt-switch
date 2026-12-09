@@ -40,10 +40,22 @@ export interface O11ToolRef {
   request?: {
     method?: string;
     bodyType?: string;
-    input?: { body?: Record<string, ContractParam>; query?: Record<string, ContractParam>; path?: Record<string, ContractParam>; note?: string };
+    /**
+     * Real references (2026-12) use `queryParams` / `pathParams` / `body`, each either a flat
+     * `{name: {type, required, ...}}` map or a JSON-Schema object (`{type: "object", properties, required}`).
+     * Older captures used `query` / `path`.
+     */
+    input?: {
+      body?: ParamGroup;
+      queryParams?: ParamGroup;
+      pathParams?: ParamGroup;
+      query?: ParamGroup;
+      path?: ParamGroup;
+      note?: string;
+    };
   };
   authentication?: { requiresCustomerCredentials?: boolean; credentialProvider?: string };
-  execution?: { effect?: string; availability?: string };
+  execution?: { effect?: string; availability?: string; unavailableReason?: string };
   capturedPrice?: O11Price | null;
   pricingNote?: string;
   notes?: string[];
@@ -106,15 +118,31 @@ export function o11Price(p: O11Price | null | undefined, source: "official-live"
   };
 }
 
+type ParamGroup = Record<string, unknown>;
+
+/** Flatten one input group (flat param map or JSON-Schema object) into properties + required. */
+function readGroup(g: ParamGroup | undefined, properties: Record<string, unknown>, required: string[]): void {
+  if (!g || typeof g !== "object") return;
+  if (g.type === "object" && g.properties && typeof g.properties === "object") {
+    for (const [k, s] of Object.entries(g.properties as Record<string, Record<string, unknown>>)) {
+      const { example, ...rest } = s ?? {};
+      properties[k] = example !== undefined ? { ...rest, examples: [example] } : rest;
+    }
+    if (Array.isArray(g.required)) required.push(...(g.required as string[]));
+    return;
+  }
+  for (const [k, p] of Object.entries(g as Record<string, ContractParam>)) {
+    if (!p || typeof p !== "object") continue;
+    properties[k] = paramSchema(p);
+    if (p.required) required.push(k);
+  }
+}
+
 export function o11RefToTool(t: O11ToolRef, live?: O11Price): ToolInfo {
   const properties: Record<string, unknown> = {};
   const required: string[] = [];
-  for (const group of [t.request?.input?.path, t.request?.input?.query, t.request?.input?.body]) {
-    for (const [k, p] of Object.entries(group ?? {})) {
-      properties[k] = paramSchema(p);
-      if (p.required) required.push(k);
-    }
-  }
+  const input = t.request?.input;
+  for (const group of [input?.pathParams ?? input?.path, input?.queryParams ?? input?.query, input?.body]) readGroup(group, properties, required);
   const { billing, price } = live ? o11Price(live, "official-live") : o11Price(t.capturedPrice, "local-estimate");
   const description = [
     t.description || t.name || t.id,
@@ -134,6 +162,9 @@ export function o11RefToTool(t: O11ToolRef, live?: O11Price): ToolInfo {
     billing,
     price,
     meta: { method: t.request?.method, availability: t.execution?.availability },
+    ...(t.execution?.availability && t.execution.availability !== "configured"
+      ? { unavailable: `o11 availability=${t.execution.availability}${t.execution.unavailableReason ? `: ${t.execution.unavailableReason}` : ""}` }
+      : {}),
   };
 }
 

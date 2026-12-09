@@ -48,6 +48,8 @@ export interface ToolInfo {
   billing: Sourced<Billing>;
   price: Sourced<Price>;
   quota?: Sourced<Quota>;
+  /** Set when the catalog lists the tool but says it cannot run now (e.g. o11 `requires_adapter`). */
+  unavailable?: string;
   /** Provider-specific data the adapter needs at call time (method, path, ...). */
   meta?: Record<string, unknown>;
 }
