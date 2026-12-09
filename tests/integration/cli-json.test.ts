@@ -42,7 +42,7 @@ describe("CLI --json outputs used by the desktop app", () => {
   it("clients, install and uninstall claude", () => {
     const before = json(["clients"]);
     expect(before.map((c: { id: string }) => c.id)).toEqual(["claude", "codex", "pi"]);
-    expect(before[0]).toMatchObject({ supported: true, installed: false });
+    expect(before[0]).toMatchObject({ label: "Claude Code", supported: true, installed: false, checkCommand: "claude mcp list" });
     expect(before[1]).toMatchObject({ supported: false, installed: null });
     expect(json(["install", "claude"])).toMatchObject({ action: "install", changed: true });
     expect(json(["clients"])[0]).toMatchObject({ installed: true, entry: { type: "stdio" } });

@@ -41,11 +41,14 @@ const out = (s = ""): void => {
 /** Machine-readable output for the desktop app and scripts. Always redacted. */
 const printJson = (v: unknown): void => out(JSON.stringify(redact(v), null, 2));
 
-/** Clients the desktop app knows about. Only Claude Code is supported on this branch. */
+/**
+ * Clients the desktop app lists. Field names follow the ClientTarget registry on main
+ * (id, label, checkCommand); Codex and Pi land with that branch, so here they are listed as unsupported.
+ */
 const CLIENTS = [
-  { id: "claude", name: "Claude Code", supported: true },
-  { id: "codex", name: "Codex", supported: false },
-  { id: "pi", name: "Pi", supported: false },
+  { id: "claude", label: "Claude Code", supported: true, checkCommand: "claude mcp list" },
+  { id: "codex", label: "Codex", supported: false, checkCommand: "codex mcp list" },
+  { id: "pi", label: "Pi", supported: false, checkCommand: "pi mcp list" },
 ] as const;
 
 async function readStdin(): Promise<string> {
@@ -414,7 +417,7 @@ export async function main(argv: string[]): Promise<void> {
         return { ...c, installed: Boolean(found), file, entry, note: null };
       });
       if (o.json) return printJson(rows);
-      for (const r of rows) out(`${r.id.padEnd(8)} ${r.name.padEnd(12)} ${!r.supported ? "not supported yet" : r.installed ? `installed (${r.file})` : "not installed"}`);
+      for (const r of rows) out(`${r.id.padEnd(8)} ${r.label.padEnd(12)} ${!r.supported ? "not supported yet" : r.installed ? `installed (${r.file})` : "not installed"}`);
     });
 
   // ---- tools (same code path as the MCP meta-tools)
