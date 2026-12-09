@@ -1,6 +1,6 @@
 # Agent Switch 项目状态
 
-更新于 2026-12-09。v0.1 已能在本地运行，代码已提交到本地 Git，未推送，也没有远端。
+更新于 2026-12-09（含 Claude Code 对话端到端演示）。v0.1 已能在本地运行，代码已提交到本地 Git，未推送，也没有远端。
 
 ## 已完成
 
@@ -27,6 +27,12 @@
 
 - Treg 公开目录的搜索、描述和连接测试，免费且不需要 token。
 - 真实的 Claude Code 2.1.337 能识别安装的条目，`claude mcp list` 显示 `✔ Connected`。测试用临时的 `CLAUDE_CONFIG_DIR`，没有改动本机真实配置。
+- Claude Code 对话内端到端演示（2026-12-09，Ezra 授权使用 Claude 额度）：用 `claude -p` 加 `--strict-mcp-config` 只加载 Agent Switch，模型依次调用了四次工具，共 5 轮，Claude 用量 $0.0723。详细记录见 [docs/testing/claude-code-e2e-2026-12-09.md](docs/testing/claude-code-e2e-2026-12-09.md)。
+  1. `search_tools {"query":"weather","provider":"mock"}`，找到 `mock/weather.lookup`，免费。
+  2. `describe_tool {"tool_id":"mock/weather.lookup"}`，返回参数定义 `{"city": string}`。
+  3. `call_tool {"tool_id":"mock/weather.lookup","arguments":{"city":"Paris"}}`，返回 `{"city":"Paris","tempC":21,"condition":"clear","mock":true}`，费用 $0。
+  4. `search_tools {"query":"reddit search posts","provider":"treg","limit":3}`，从 Treg 免费目录返回 3 个付费工具：$0.0009、$0.00188、$0.001，价格来源 official-live。没有发起任何 Treg 调用。
+  - 临时 `CLAUDE_CONFIG_DIR` 没有登录凭据，因此按协调者批准的方案 A 使用真实配置目录，运行前备份了 `~/.claude.json`。运行后 `mcpServers` 不变，唯一变化是新增使用计数 `pluginUsage["cc-plugin-telemetry@builtin"]`。
 - 通用 MCP 适配器真实启动 stdio 子进程（离线测试服务器），完成列出工具、调用和环境变量传递。
 - 编译后的 CLI 在临时 HOME 中完成以下流程：init 导入、install/uninstall、provider 增改删测、call 经过策略检查、logs 脱敏、serve 通过 stdio 走通 MCP。
 
@@ -40,7 +46,6 @@
 
 **尚未完成的测试**
 
-- 在 Claude Code 对话中由模型实际调用 `search_tools` 和 `call_tool`。这一步会消耗 Ezra 的 Claude 额度，未经授权没有做。目前只验证到 Claude Code 能连上服务器。
 - 远程 HTTP 和 SSE 上游 MCP 没有真实测试，只测了 stdio。
 - 在 Windows 和 Linux 上运行，以及 `npm link` 全局安装。
 
@@ -58,8 +63,7 @@
 ## 下一步
 
 1. Ezra 授权 Treg token 和单次付费上限后，补做一次付费调用的真实测试。
-2. 授权后在 Claude Code 对话里做一次完整的端到端演示。
-3. 补写 Provider Adapter 开发文档、Issue 和 PR 模板、贡献指南。
-4. 添加免费额度和低价优先的路由（需要先有价格比较数据），以及预算汇总。
-5. 支持更多客户端（Codex、Gemini CLI），再评估是否做 Tauri 图形界面（另写 ADR）。
-6. 发布到 npm 或公开仓库前须获得 Ezra 授权。
+2. 补写 Provider Adapter 开发文档、Issue 和 PR 模板、贡献指南。
+3. 添加免费额度和低价优先的路由（需要先有价格比较数据），以及预算汇总。
+4. 支持更多客户端（Codex、Gemini CLI），再评估是否做 Tauri 图形界面（另写 ADR）。
+5. 发布到 npm 或公开仓库前须获得 Ezra 授权。
