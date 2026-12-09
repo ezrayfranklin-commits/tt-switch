@@ -12,6 +12,7 @@ import { parse } from "@decimalturn/toml-patch";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { editCodexToml, installCodexServer, readCodexServers, uninstallCodexServer } from "../../src/clients/codex.js";
 import { installPiServer, readPiServers, uninstallPiServer } from "../../src/clients/pi.js";
+import { stableNodePath } from "../../src/clients/node-path.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const CLI = path.join(ROOT, "dist/cli/index.js");
@@ -255,7 +256,7 @@ describe("CLI codex / pi (built dist, temp HOME)", () => {
       expect(r.code).toBe(0);
       expect(r.out).toMatch(new RegExp(`Installed "agent-switch" .*check with: ${client} mcp list`));
       const servers = client === "codex" ? parse(fs.readFileSync(file(), "utf8")).mcp_servers : JSON.parse(fs.readFileSync(file(), "utf8")).mcpServers;
-      expect(servers["agent-switch"]).toMatchObject({ command: process.execPath, args: [CLI, "serve"], env: { AGENT_SWITCH_HOME: asDir() } });
+      expect(servers["agent-switch"]).toMatchObject({ command: stableNodePath(), args: [CLI, "serve"], env: { AGENT_SWITCH_HOME: asDir() } });
       expect(servers.fixture).toBeDefined();
       expect(cli(["install", client]).out).toMatch(/Already installed/);
       expect(cli(["uninstall", client]).out).toMatch(/Removed/);
@@ -272,6 +273,30 @@ describe("CLI codex / pi (built dist, temp HOME)", () => {
       expect(cli(["restore", client, "--from", "/etc/hosts"]).err).toMatch(/not a .* backup/);
     });
   }
+
+  it("all three clients get the same upgrade-proof Node path; --node overrides it; a changed path updates in place", () => {
+    env.CLAUDE_CONFIG_DIR = path.join(home, "claude");
+    fs.mkdirSync(env.CLAUDE_CONFIG_DIR);
+    const read = {
+      claude: () => JSON.parse(fs.readFileSync(path.join(home, "claude", ".claude.json"), "utf8")).mcpServers["agent-switch"],
+      codex: () => parse(fs.readFileSync(codexFile(), "utf8")).mcp_servers["agent-switch"],
+      pi: () => JSON.parse(fs.readFileSync(piFile(), "utf8")).mcpServers["agent-switch"],
+    };
+    const stable = stableNodePath();
+    // On Homebrew this is <prefix>/bin/node or <prefix>/opt/<formula>/bin/node, never a versioned Cellar folder.
+    if (fs.realpathSync(process.execPath).includes("/Cellar/")) expect(stable).not.toMatch(/\/Cellar\//);
+    expect(fs.realpathSync(stable)).toBe(fs.realpathSync(process.execPath));
+    const fakeNode = path.join(home, "bin", "node");
+    fs.mkdirSync(path.dirname(fakeNode));
+    fs.symlinkSync(process.execPath, fakeNode);
+    for (const client of ["claude", "codex", "pi"] as const) {
+      expect(cli(["install", client]).code).toBe(0);
+      expect(read[client]().command).toBe(stable);
+      expect(cli(["install", client, "--node", fakeNode]).out).toMatch(/Installed/);
+      expect(read[client]()).toMatchObject({ command: fakeNode, args: [CLI, "serve"] });
+      expect(cli(["install", client, "--node", path.join(home, "nope")]).err).toMatch(/Node not found/);
+    }
+  });
 
   it("unknown client is rejected", () => {
     expect(cli(["install", "cursor"]).err).toMatch(/Unknown client "cursor". Supported: claude, codex, pi/);

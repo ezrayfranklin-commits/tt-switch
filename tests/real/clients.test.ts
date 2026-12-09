@@ -11,6 +11,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "@decimalturn/toml-patch";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { stableNodePath } from "../../src/clients/node-path.js";
 
 const REAL = process.env.AGENT_SWITCH_REAL_TESTS === "1";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -62,7 +63,7 @@ describe.skipIf(!REAL || !has("codex"))("real: Codex sees and calls agent-switch
     expect((await as("install", "codex")).out).toMatch(/Installed "agent-switch"/);
     const list = JSON.parse((await run("codex", ["mcp", "list", "--json"])).out);
     expect(list).toContainEqual(
-      expect.objectContaining({ name: "agent-switch", enabled: true, transport: expect.objectContaining({ type: "stdio", command: process.execPath }) }),
+      expect.objectContaining({ name: "agent-switch", enabled: true, transport: expect.objectContaining({ type: "stdio", command: stableNodePath() }) }),
     );
     // Codex's own add/remove of another server must leave ours alone.
     expect((await run("codex", ["mcp", "add", "other", "--", "echo", "hi"])).code).toBe(0);

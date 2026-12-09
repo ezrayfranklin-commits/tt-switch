@@ -7,6 +7,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { installServer, readClaudeServers, uninstallServer } from "../../src/clients/claude-code.js";
+import { stableNodePath } from "../../src/clients/node-path.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const CLI = path.join(ROOT, "dist/cli/index.js");
@@ -123,7 +124,7 @@ describe("CLI (built dist, temp HOME)", () => {
     expect(r.out).toMatch(/Installed "agent-switch"/);
     const cfg = JSON.parse(fs.readFileSync(claudeFile(), "utf8"));
     expect(cfg.keep).toBe(true);
-    expect(cfg.mcpServers["agent-switch"]).toMatchObject({ type: "stdio", command: process.execPath, args: [CLI, "serve"] });
+    expect(cfg.mcpServers["agent-switch"]).toMatchObject({ type: "stdio", command: stableNodePath(), args: [CLI, "serve"] });
     expect(cli(["install", "claude"]).out).toMatch(/Already installed/);
     expect(fs.readdirSync(path.join(home, ".agent-switch", "backups")).length).toBe(1);
     expect(cli(["uninstall", "claude"]).out).toMatch(/Removed/);

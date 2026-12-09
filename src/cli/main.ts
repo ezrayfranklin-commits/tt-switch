@@ -7,6 +7,7 @@ import { createAdapter, getPreset, PRESETS } from "../adapters/index.js";
 import { claudeJsonPath, readClaudeServers } from "../clients/claude-code.js";
 import { SERVER_KEY, type ServeEntry } from "../clients/common.js";
 import { CLIENT_IDS, getClient } from "../clients/index.js";
+import { stableNodePath } from "../clients/node-path.js";
 import { importClaudeServers, importServers } from "../clients/import.js";
 import {
   backupsDir,
@@ -89,14 +90,20 @@ function printComparison(c: CapabilityComparison): void {
 }
 
 /**
- * The command an MCP client should run to start this gateway. A custom AGENT_SWITCH_HOME is written
- * into the entry, because clients such as Codex do not pass their whole environment to MCP servers.
+ * The command an MCP client should run to start this gateway. The Node path is one that survives Node
+ * upgrades (see stableNodePath), unless `node` is given. A custom AGENT_SWITCH_HOME is written into the
+ * entry, because clients such as Codex do not pass their whole environment to MCP servers.
  */
-export function serveEntry(): ServeEntry {
+export function serveEntry(node?: string): ServeEntry {
   const cli = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "index.js");
+  let command = stableNodePath();
+  if (node) {
+    command = path.resolve(node);
+    if (!fs.existsSync(command)) throw new Error(`Node not found at ${command}.`);
+  }
   const env: Record<string, string> = {};
   if (process.env.AGENT_SWITCH_HOME) env.AGENT_SWITCH_HOME = path.resolve(process.env.AGENT_SWITCH_HOME);
-  return { command: process.execPath, args: [cli, "serve"], env };
+  return { command, args: [cli, "serve"], env };
 }
 
 function printProvider(p: ProviderConfig): void {
@@ -314,10 +321,11 @@ export async function main(argv: string[]): Promise<void> {
     .argument("<client>", CLIENT_IDS)
     .description(`Add the "${SERVER_KEY}" MCP server to a client's user config (claude, codex or pi). Backs up first.`)
     .option("--dry-run", "print the entry without writing")
-    .action((clientId: string, o: { dryRun?: boolean }) => {
+    .option("--node <path>", "Node to run the server with (default: a path that survives Node upgrades)")
+    .action((clientId: string, o: { dryRun?: boolean; node?: string }) => {
       const client = getClient(clientId);
       ensureDir(dataDir());
-      const entry = serveEntry();
+      const entry = serveEntry(o.node);
       const r = client.install(entry, { backupDir: backupsDir(), dryRun: o.dryRun });
       if (o.dryRun) out(r.changed ? `Would write to ${r.file}:\n${client.preview(entry)}` : `Already installed in ${r.file}.`);
       else if (!r.changed) out(`Already installed in ${r.file}.`);
