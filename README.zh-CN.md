@@ -16,6 +16,7 @@
 - 标准能力（`web.search`、`web.scrape`、`reddit.search`、`youtube.get_transcript`）：跨供应商比价，按固定规则选择供应商，策略有仅免费、免费优先、最低价和手动
 - 全局预算上限；每次调用带请求 ID，重试不会重复扣费；只有只读工具会自动换供应商，并记录日志
 - 本地运行，密钥只存在 `~/.agent-switch/secrets.json`（权限 600），不进入日志
+- macOS 桌面应用（预览版）：供应商、能力比价、安装到 Claude Code、日志和花费、预算。见 [桌面应用](#桌面应用macos预览版)
 
 ## 安装
 
@@ -113,6 +114,19 @@ agent-switch budget                                   # 查看上限和当前周
 
 之后可以直接对 Claude Code 说：“找一个能搜索 Reddit 的工具，查一下关于 MCP 的热门帖子。”
 
+## 桌面应用（macOS，预览版）
+
+`apps/desktop` 是 Tauri 2 + React + shadcn/ui 做的桌面应用，有五个页面：供应商（状态、Key、余额、连接测试）、工具与能力（搜索工具、按标准能力比价、当前策略选了哪家以及原因）、客户端（Claude Code、Codex、Pi 的安装、卸载和从备份恢复）、日志与花费（调用记录、花费、预算上限）、设置（默认策略、预算）。界面通过命令行的 `--json` 输出工作，不另写业务逻辑。
+
+```bash
+npm run build && cd apps/desktop && npm install && npm run tauri dev
+npm run tauri build   # 生成未签名的本地 .app，在 src-tauri/target/release/bundle/macos/
+```
+
+![工具与能力](docs/screenshots/02-tools-compare.png)
+
+更多截图见 [docs/screenshots](docs/screenshots)。详见 [apps/desktop/README.md](apps/desktop/README.md)、[ADR 0004](docs/adr/0004-desktop-app.md)、[开源组件清单](apps/desktop/CREDITS.md)。
+
 ## 开发
 
 ```bash
@@ -123,7 +137,7 @@ AGENT_SWITCH_REAL_CONVERSATION=1 npm run test:real   # 另外用已登录的 Cod
                     # （会用掉账号额度；不改配置文件，测试前后比对哈希）
 ```
 
-目录：`src/core`（数据模型、策略、索引、能力、路由规则、路由器）、`registry`（能力数据）、`src/adapters`、`src/gateway`（MCP 服务器）、`src/clients`（Claude Code、Codex、Pi 配置）、`src/cli`。详见 [docs/adr](docs/adr) 和 [PROJECT_STATUS.md](PROJECT_STATUS.md)。
+目录：`src/core`（数据模型、策略、索引、能力、路由规则、路由器）、`registry`（能力数据）、`src/adapters`、`src/gateway`（MCP 服务器）、`src/clients`（Claude Code、Codex、Pi 配置）、`src/cli`、`apps/desktop`（Tauri 界面）。详见 [docs/adr](docs/adr) 和 [PROJECT_STATUS.md](PROJECT_STATUS.md)。
 
 ## 许可证
 
