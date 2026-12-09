@@ -39,10 +39,23 @@ export const providers: ProviderStatus[] = [
   },
 ]
 
+export const codexBackups = ["/tmp/as/backups/codex-config.toml.2026-12-09T10-00-02Z.bak", "/tmp/as/backups/codex-config.toml.2026-12-09T09-00-01Z.bak"]
+
 export const clients: ClientStatus[] = [
-  { id: "claude", label: "Claude Code", supported: true, checkCommand: "claude mcp list", installed: false, file: "/tmp/claude/.claude.json", entry: null, note: null },
-  { id: "codex", label: "Codex", supported: false, checkCommand: "codex mcp list", installed: null, file: null, entry: null, note: "not supported on this version yet" },
-  { id: "pi", label: "Pi", supported: false, checkCommand: "pi mcp list", installed: null, file: null, entry: null, note: "not supported on this version yet" },
+  { id: "claude", label: "Claude Code", supported: true, checkCommand: "claude mcp list", file: "/tmp/claude/.claude.json", configDirExists: true, installed: false, entry: null, backups: 0, error: null },
+  {
+    id: "codex",
+    label: "Codex",
+    supported: true,
+    checkCommand: "codex mcp list",
+    file: "/tmp/codex/config.toml",
+    configDirExists: true,
+    installed: true,
+    entry: { type: "stdio", command: "/opt/homebrew/bin/node", args: ["/repo/dist/cli/index.js", "serve"] },
+    backups: 2,
+    error: null,
+  },
+  { id: "pi", label: "Pi", supported: true, checkCommand: "pi mcp list", file: "/tmp/pi-agent/mcp.json", configDirExists: false, installed: false, entry: null, backups: 0, error: null },
 ]
 
 export const budget: BudgetView = { maxPerCallUsd: null, maxTotalUsd: 5, window: "month", spentUsd: 0.04, remainingUsd: 4.96 }

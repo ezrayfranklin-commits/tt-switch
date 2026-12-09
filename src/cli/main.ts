@@ -4,15 +4,11 @@ import { fileURLToPath } from "node:url";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { Command, Option } from "commander";
 import { createAdapter, getPreset, PRESETS } from "../adapters/index.js";
-import {
-  type ClaudeServerEntry,
-  claudeJsonPath,
-  installServer,
-  readClaudeServers,
-  SERVER_KEY,
-  uninstallServer,
-} from "../clients/claude-code.js";
-import { importClaudeServers } from "../clients/import.js";
+import { claudeJsonPath, readClaudeServers } from "../clients/claude-code.js";
+import { SERVER_KEY, type ServeEntry } from "../clients/common.js";
+import { CLIENT_IDS, CLIENTS, getClient } from "../clients/index.js";
+import { stableNodePath } from "../clients/node-path.js";
+import { importClaudeServers, importServers } from "../clients/import.js";
 import {
   backupsDir,
   configPath,
@@ -25,7 +21,7 @@ import {
   upsertProvider,
   validateProviderId,
 } from "../core/config.js";
-import { dataDir, ensureDir } from "../core/fsutil.js";
+import { atomicWrite, backupFile, dataDir, ensureDir, listBackups } from "../core/fsutil.js";
 import { redact, redactString } from "../core/redact.js";
 import { unroutableReason } from "../core/capabilities.js";
 import type { CapabilityComparison } from "../core/router.js";
@@ -40,16 +36,6 @@ const out = (s = ""): void => {
 
 /** Machine-readable output for the desktop app and scripts. Always redacted. */
 const printJson = (v: unknown): void => out(JSON.stringify(redact(v), null, 2));
-
-/**
- * Clients the desktop app lists. Field names follow the ClientTarget registry on main
- * (id, label, checkCommand); Codex and Pi land with that branch, so here they are listed as unsupported.
- */
-const CLIENTS = [
-  { id: "claude", label: "Claude Code", supported: true, checkCommand: "claude mcp list" },
-  { id: "codex", label: "Codex", supported: false, checkCommand: "codex mcp list" },
-  { id: "pi", label: "Pi", supported: false, checkCommand: "pi mcp list" },
-] as const;
 
 async function readStdin(): Promise<string> {
   if (process.stdin.isTTY) process.stderr.write("Paste the key, then press Enter and Ctrl-D: ");
@@ -106,10 +92,21 @@ function printComparison(c: CapabilityComparison): void {
   );
 }
 
-/** The command Claude Code should run to start this gateway. */
-export function serveEntry(): ClaudeServerEntry {
+/**
+ * The command an MCP client should run to start this gateway. The Node path is one that survives Node
+ * upgrades (see stableNodePath), unless `node` is given. A custom AGENT_SWITCH_HOME is written into the
+ * entry, because clients such as Codex do not pass their whole environment to MCP servers.
+ */
+export function serveEntry(node?: string): ServeEntry {
   const cli = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "index.js");
-  return { type: "stdio", command: process.execPath, args: [cli, "serve"], env: {} };
+  let command = stableNodePath();
+  if (node) {
+    command = path.resolve(node);
+    if (!fs.existsSync(command)) throw new Error(`Node not found at ${command}.`);
+  }
+  const env: Record<string, string> = {};
+  if (process.env.AGENT_SWITCH_HOME) env.AGENT_SWITCH_HOME = path.resolve(process.env.AGENT_SWITCH_HOME);
+  return { command, args: [cli, "serve"], env };
 }
 
 function printProvider(p: ProviderConfig): void {
@@ -146,7 +143,7 @@ export async function main(argv: string[]): Promise<void> {
       }
       saveConfig(cfg);
       out(`${first ? "Created" : "Updated"} ${configPath()}`);
-      out("Next: agent-switch provider list | agent-switch install claude");
+      out("Next: agent-switch provider list | agent-switch install claude (or codex, pi)");
     });
 
   // ---- provider
@@ -357,67 +354,104 @@ export async function main(argv: string[]): Promise<void> {
       }
     });
 
-  // ---- import / install
+  // ---- import / install / uninstall / restore (claude, codex, pi)
   program
     .command("import")
-    .argument("<client>", "claude")
-    .description("Import Claude Code MCP servers as upstream providers")
+    .argument("<client>", CLIENT_IDS)
+    .description("Import a client's MCP servers as upstream providers (claude, codex or pi)")
     .option("--dry-run", "show what would be imported")
-    .option("--project <dir>", "also import local/project-scope servers for this project")
-    .action((client: string, o: { dryRun?: boolean; project?: string }) => {
-      if (client !== "claude") throw new Error("Only 'claude' (Claude Code) is supported in v0.1");
+    .option("--project <dir>", "also import project-scope servers for this project")
+    .action((clientId: string, o: { dryRun?: boolean; project?: string }) => {
+      const client = getClient(clientId);
       const cfg = loadConfig();
-      const rep = importClaudeServers(cfg, readClaudeServers({ projectDir: o.project }), { dryRun: o.dryRun });
+      const rep = importServers(cfg, client.read({ projectDir: o.project }), { source: client.source, dryRun: o.dryRun });
       if (!o.dryRun) saveConfig(cfg);
       for (const i of rep.imported) out(`${o.dryRun ? "would import" : "imported"} ${i.id} (${i.transport}, ${i.from})`);
       for (const s of rep.skipped) out(`skipped ${s.name}: ${s.reason}`);
+      if (!rep.imported.length && !rep.skipped.length) out(`No MCP servers found in ${client.configFile()}.`);
       if (rep.imported.length) out("Billing of imported servers is unknown, so calls are blocked until you mark them: agent-switch provider set <id> --billing free");
     });
 
   program
     .command("install")
-    .argument("<client>", "claude")
-    .description(`Add the "${SERVER_KEY}" MCP server to Claude Code (user scope, ~/.claude.json). Backs up first.`)
+    .argument("<client>", CLIENT_IDS)
+    .description(`Add the "${SERVER_KEY}" MCP server to a client's user config (claude, codex or pi). Backs up first.`)
     .option("--dry-run", "print the entry without writing")
+    .option("--node <path>", "Node to run the server with (default: a path that survives Node upgrades)")
     .option("--json", "JSON output")
-    .action((client: string, o: { dryRun?: boolean; json?: boolean }) => {
-      if (client !== "claude") throw new Error("Only 'claude' (Claude Code) is supported in v0.1");
+    .action((clientId: string, o: { dryRun?: boolean; node?: string; json?: boolean }) => {
+      const client = getClient(clientId);
       ensureDir(dataDir());
-      const entry = serveEntry();
-      const r = installServer(entry, { backupDir: backupsDir(), dryRun: o.dryRun });
-      if (o.json) printJson({ client, action: "install", dryRun: Boolean(o.dryRun), ...r, entry });
-      else if (o.dryRun) out(`Would write mcpServers["${SERVER_KEY}"] in ${r.file}:\n${JSON.stringify(entry, null, 2)}`);
+      const entry = serveEntry(o.node);
+      const r = client.install(entry, { backupDir: backupsDir(), dryRun: o.dryRun });
+      if (o.json) printJson({ client: client.id, action: "install", dryRun: Boolean(o.dryRun), ...r, entry, checkCommand: client.checkCommand });
+      else if (o.dryRun) out(r.changed ? `Would write to ${r.file}:\n${client.preview(entry)}` : `Already installed in ${r.file}.`);
       else if (!r.changed) out(`Already installed in ${r.file}.`);
-      else out(`Installed "${SERVER_KEY}" in ${r.file}${r.backup ? ` (backup: ${r.backup})` : ""}. Restart Claude Code, then check with: claude mcp list`);
+      else
+        out(
+          `Installed "${SERVER_KEY}" in ${r.file}${r.backup ? ` (backup: ${r.backup})` : ""}. Restart ${client.label}, then check with: ${client.checkCommand}`,
+        );
     });
 
   program
     .command("uninstall")
-    .argument("<client>", "claude")
-    .description(`Remove the "${SERVER_KEY}" MCP server from Claude Code. Backs up first.`)
+    .argument("<client>", CLIENT_IDS)
+    .description(`Remove the "${SERVER_KEY}" MCP server from a client (claude, codex or pi). Backs up first.`)
     .option("--dry-run", "show without writing")
     .option("--json", "JSON output")
-    .action((client: string, o: { dryRun?: boolean; json?: boolean }) => {
-      if (client !== "claude") throw new Error("Only 'claude' (Claude Code) is supported in v0.1");
-      const r = uninstallServer({ backupDir: backupsDir(), dryRun: o.dryRun });
-      if (o.json) return printJson({ client, action: "uninstall", dryRun: Boolean(o.dryRun), ...r });
+    .action((clientId: string, o: { dryRun?: boolean; json?: boolean }) => {
+      const client = getClient(clientId);
+      const r = client.uninstall({ backupDir: backupsDir(), dryRun: o.dryRun });
+      if (o.json) return printJson({ client: client.id, action: "uninstall", dryRun: Boolean(o.dryRun), ...r });
       out(!r.changed ? "Not installed." : o.dryRun ? `Would remove from ${r.file}` : `Removed from ${r.file}${r.backup ? ` (backup: ${r.backup})` : ""}`);
     });
 
   program
+    .command("restore")
+    .argument("<client>", CLIENT_IDS)
+    .description("Put back a client config file from a backup made by install/uninstall (newest by default)")
+    .option("--list", "list backups, newest first")
+    .option("--from <file>", "restore this backup instead of the newest")
+    .option("--json", "JSON output")
+    .action((clientId: string, o: { list?: boolean; from?: string; json?: boolean }) => {
+      const client = getClient(clientId);
+      const backups = listBackups(backupsDir(), client.backupLabel());
+      if (o.list) {
+        if (o.json) return printJson({ client: client.id, file: client.configFile(), backups });
+        if (!backups.length) out(`No backups of ${client.configFile()} in ${backupsDir()}.`);
+        for (const b of backups) out(b);
+        return;
+      }
+      const from = o.from ? path.resolve(o.from) : backups[0];
+      if (!from) throw new Error(`No backups of ${client.configFile()} in ${backupsDir()}.`);
+      if (!backups.includes(from)) throw new Error(`${from} is not a ${client.label} backup in ${backupsDir()}. See: agent-switch restore ${client.id} --list`);
+      const file = client.configFile();
+      // Back up the current file too, so a restore can itself be undone.
+      const current = backupFile(file, backupsDir(), { label: client.backupLabel() });
+      atomicWrite(file, fs.readFileSync(from, "utf8"), 0o600);
+      if (o.json) return printJson({ client: client.id, action: "restore", file, from, previous: current ?? null });
+      out(`Restored ${file} from ${from}${current ? ` (previous version saved as ${current})` : ""}. Restart ${client.label}.`);
+    });
+
+  program
     .command("clients")
-    .description("Agent clients and whether Agent Switch is installed in each")
+    .description("MCP clients (claude, codex, pi) and whether Agent Switch is installed in each")
     .option("--json", "JSON output")
     .action((o: { json?: boolean }) => {
-      const rows = CLIENTS.map((c) => {
-        if (c.id !== "claude") return { ...c, installed: null, file: null, entry: null, note: "not supported on this version yet" };
-        const file = claudeJsonPath();
-        const found = readClaudeServers().find((s) => s.name === SERVER_KEY);
-        const entry = found ? { type: found.entry.type ?? null, command: found.entry.command ?? null, args: found.entry.args ?? [] } : null;
-        return { ...c, installed: Boolean(found), file, entry, note: null };
+      const rows = Object.values(CLIENTS).map((c) => {
+        const file = c.configFile();
+        const base = { id: c.id, label: c.label, supported: true, checkCommand: c.checkCommand, file, configDirExists: fs.existsSync(path.dirname(file)) };
+        const backups = listBackups(backupsDir(), c.backupLabel()).length;
+        try {
+          const found = c.read({}).find((s) => s.scope === "user" && s.name === SERVER_KEY);
+          const entry = found ? { type: found.entry.type ?? null, command: found.entry.command ?? null, args: found.entry.args ?? [] } : null;
+          return { ...base, installed: Boolean(found), entry, backups, error: null };
+        } catch (e) {
+          return { ...base, installed: null, entry: null, backups, error: (e as Error).message };
+        }
       });
       if (o.json) return printJson(rows);
-      for (const r of rows) out(`${r.id.padEnd(8)} ${r.label.padEnd(12)} ${!r.supported ? "not supported yet" : r.installed ? `installed (${r.file})` : "not installed"}`);
+      for (const r of rows) out(`${r.id.padEnd(8)} ${r.label.padEnd(12)} ${r.error ? `error: ${r.error}` : r.installed ? `installed (${r.file})` : "not installed"}`);
     });
 
   // ---- tools (same code path as the MCP meta-tools)

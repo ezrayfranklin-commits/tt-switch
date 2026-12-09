@@ -53,19 +53,40 @@ export interface ClientStatus {
   label: string
   supported: boolean
   checkCommand: string
+  file: string
+  /** False when the client's config folder is missing (e.g. Pi not installed); install will fail. */
+  configDirExists: boolean
+  /** null when the config file could not be read; see `error`. */
   installed: boolean | null
-  file: string | null
   entry: { type: string | null; command: string | null; args: string[] } | null
-  note: string | null
+  /** Number of backups install/uninstall/restore made of this client's config file. */
+  backups: number
+  error: string | null
 }
 
 export interface ClientWriteResult {
-  client: string
+  client: ClientId
   action: "install" | "uninstall"
   dryRun: boolean
   file: string
   changed: boolean
   backup: string | null
+}
+
+export interface BackupList {
+  client: ClientId
+  file: string
+  /** Absolute paths, newest first. */
+  backups: string[]
+}
+
+export interface RestoreResult {
+  client: ClientId
+  action: "restore"
+  file: string
+  from: string
+  /** Backup of the file as it was just before the restore, so the restore can be undone. */
+  previous: string | null
 }
 
 export interface SearchHit {
@@ -187,6 +208,8 @@ export const api = {
   install: (client: ClientId, dryRun = false) =>
     cli<ClientWriteResult & { entry?: unknown }>(["install", client, ...(dryRun ? ["--dry-run"] : [])]),
   uninstall: (client: ClientId) => cli<ClientWriteResult>(["uninstall", client]),
+  backups: (client: ClientId) => cli<BackupList>(["restore", client, "--list"]),
+  restore: (client: ClientId, from?: string) => cli<RestoreResult>(["restore", client, ...(from ? ["--from", from] : [])]),
   search: (query: string) => cli<SearchResult>(["search", ...query.split(/\s+/).filter(Boolean)]),
   capabilities: () => cli<CapabilityInfo[]>(["capabilities"]),
   route: (capability: string, strategy?: Strategy) =>

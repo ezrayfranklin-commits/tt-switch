@@ -25,6 +25,7 @@
     "test:real": "AGENT_SWITCH_REAL_TESTS=1 vitest run tests/real"
   },
   "dependencies": {
+    "@decimalturn/toml-patch": "3.3.5",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "ajv": "^8.20.0",
     "commander": "^15.1.0"

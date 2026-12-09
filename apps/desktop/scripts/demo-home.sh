@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Build an isolated, offline demo data dir for screenshots and manual testing.
-# Uses only Mock providers (no keys, no network, no money). Never touches ~/.agent-switch or ~/.claude.json.
+# Uses only Mock providers (no keys, no network, no money). Never touches ~/.agent-switch, ~/.claude.json,
+# ~/.codex or ~/.pi: every client config lives under the demo dir.
 #
 #   apps/desktop/scripts/demo-home.sh /tmp/as-demo
-#   AGENT_SWITCH_HOME=/tmp/as-demo/as CLAUDE_CONFIG_DIR=/tmp/as-demo/claude npm run tauri dev
+#   HOME=/tmp/as-demo/home AGENT_SWITCH_HOME=/tmp/as-demo/as CLAUDE_CONFIG_DIR=/tmp/as-demo/claude \
+#     CODEX_HOME=/tmp/as-demo/codex PI_CODING_AGENT_DIR=/tmp/as-demo/pi-agent npm run tauri dev
 set -euo pipefail
 
 DIR="${1:?usage: demo-home.sh <empty dir>}"
@@ -11,8 +13,8 @@ ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 CLI="$ROOT/dist/cli/index.js"
 [ -f "$CLI" ] || { echo "build the CLI first: (cd $ROOT && npm run build)" >&2; exit 1; }
 
-export AGENT_SWITCH_HOME="$DIR/as" CLAUDE_CONFIG_DIR="$DIR/claude"
-mkdir -p "$CLAUDE_CONFIG_DIR" "$AGENT_SWITCH_HOME/registry/capabilities"
+export HOME="$DIR/home" AGENT_SWITCH_HOME="$DIR/as" CLAUDE_CONFIG_DIR="$DIR/claude" CODEX_HOME="$DIR/codex" PI_CODING_AGENT_DIR="$DIR/pi-agent"
+mkdir -p "$HOME" "$CLAUDE_CONFIG_DIR" "$CODEX_HOME" "$PI_CODING_AGENT_DIR" "$AGENT_SWITCH_HOME/registry/capabilities"
 as() { node "$CLI" "$@"; }
 
 as init --no-import >/dev/null
@@ -76,4 +78,10 @@ as call mock/weather.lookup --args '{"city":"Hangzhou"}' >/dev/null || true
 as call mock-paid/image.generate --args '{"prompt":"a lighthouse"}' >/dev/null || true
 as call mock/image.generate --args '{"prompt":"a lighthouse"}' >/dev/null 2>&1 || true
 as call mock/mystery.paid >/dev/null 2>&1 || true
+# Clients: Claude Code installed; Codex installed with backups (a user-owned server stays untouched); Pi not installed.
+printf '# my Codex config\nmodel = "gpt-5"\n\n[mcp_servers.docs]\ncommand = "npx"\nargs = ["-y", "docs-mcp"]\n' >"$CODEX_HOME/config.toml"
+as install claude >/dev/null
+as install codex >/dev/null
+as uninstall codex >/dev/null
+as install codex >/dev/null
 echo "demo data in $DIR"

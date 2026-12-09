@@ -15,11 +15,12 @@ npm run tauri dev              # opens the app against ~/.agent-switch
 Try it with Mock data instead of your real config:
 
 ```bash
-scripts/demo-home.sh /tmp/as-demo         # Mock providers, a demo capability, a few logs; offline, no keys
-AGENT_SWITCH_HOME=/tmp/as-demo/as CLAUDE_CONFIG_DIR=/tmp/as-demo/claude npm run tauri dev
+scripts/demo-home.sh /tmp/as-demo         # Mock providers, a demo capability, a few logs, temp client configs; offline, no keys
+HOME=/tmp/as-demo/home AGENT_SWITCH_HOME=/tmp/as-demo/as CLAUDE_CONFIG_DIR=/tmp/as-demo/claude \
+  CODEX_HOME=/tmp/as-demo/codex PI_CODING_AGENT_DIR=/tmp/as-demo/pi-agent npm run tauri dev
 ```
 
-Environment: `AGENT_SWITCH_HOME`, `CLAUDE_CONFIG_DIR` (passed to the CLI), `AGENT_SWITCH_CLI` (path to `dist/cli/index.js`), `AGENT_SWITCH_NODE` (Node binary; defaults to Homebrew paths, then `PATH`).
+Environment: `AGENT_SWITCH_HOME`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `PI_CODING_AGENT_DIR` (passed to the CLI), `AGENT_SWITCH_CLI` (path to `dist/cli/index.js`), `AGENT_SWITCH_NODE` (Node binary; defaults to Homebrew paths, then `PATH`).
 
 ## Build a local .app
 
@@ -35,6 +36,6 @@ Unsigned and not notarized. It does not bundle Node or the CLI, so it only works
 ```bash
 npm test                                  # component tests (Vitest + Testing Library)
 npx eslint . && npx tsc -b
-cd src-tauri && cargo test --lib          # allowlist + real CLI through the bridge (needs root npm run build)
+cd src-tauri && cargo test --lib          # allowlist + real CLI through the bridge, incl. install/uninstall/restore of all three clients in temp dirs (needs root npm run build)
 python3 scripts/screenshots.py /tmp/as-demo ../../docs/screenshots   # after npm run build here
 ```

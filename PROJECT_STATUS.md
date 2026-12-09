@@ -1,6 +1,6 @@
 # Agent Switch 项目状态
 
-更新于 2026-12-09（新增 macOS 桌面界面预览版，见 ADR 0004；此前为标准能力、跨供应商比价路由、预算和幂等）。v0.1 已能在本地运行，代码已提交到本地 Git，未推送，也没有远端。
+更新于 2026-12-09（合并 main 的 Codex、Pi 客户端（ADR 0003）和 macOS 桌面界面预览版（ADR 0004），桌面客户端页可安装、卸载、恢复三个客户端）。v0.1 已能在本地运行，代码已提交到本地 Git，未推送，也没有远端。
 
 ## 已完成
 
@@ -22,6 +22,16 @@
 - Claude Code 集成（`src/clients`）：
   - 一键安装和卸载到 `~/.claude.json` 用户级配置，写入前备份、原子写入，保留其他字段和 600 权限，支持 `CLAUDE_CONFIG_DIR`。
   - 首次运行时导入已有的 MCP 服务器，环境变量和请求头存入 secrets.json。
+- Codex 和 Pi 集成（[ADR 0003](docs/adr/0003-codex-and-pi-clients.md)）：
+  - `install|uninstall|import|restore codex|pi`。Codex 写 `~/.codex/config.toml` 的 `[mcp_servers.agent-switch]`（支持 `CODEX_HOME`），Pi 写 `~/.pi/agent/mcp.json` 的 `mcpServers`（支持 `PI_CODING_AGENT_DIR`）。
+  - 自己改文件，不调用 `codex mcp add` 和 `pi mcp add`（Ezra 2026-12-09 确认）：官方命令不备份，Codex 重装会丢掉用户加的键并改文件权限，Pi 不是原子写入。
+  - TOML 用 `@decimalturn/toml-patch` 3.3.5（MIT，锁定版本）：首次安装把独立的表追加到末尾，前面内容逐字节不变；更新只改有差异的键，保留注释和用户加的键（如 `tool_timeout_sec`）；写前再解析比对，不一致就拒绝写入。卸载后文本与安装前一致。
+  - 写入前备份到 `~/.agent-switch/backups/`（`codex-config.toml.*.bak`、`pi-mcp.json.*.bak`，各保留 10 份），原子写入，保留原文件权限；内容没变不写；配置目录不存在时报错；文件解析失败时不改动，也不打印内容。
+  - 新增 `restore <客户端>`（Claude Code 也可用）：默认恢复最新备份，`--list` 列出，`--from` 指定；恢复前先备份当前文件。
+  - 导入读取用户级和 `--project` 项目级配置，计费为 unknown，标记免费前调用被阻止。复现不了的条目跳过并说明原因（Codex `bearer_token_env_var`、`env_http_headers`、`http_headers_helper`；Pi OAuth 和 `${NAME}`、`!命令` 展开）。`enabled = false` 导入后为停用。stdio 的 `cwd` 现在会传给上游。
+  - 实测 Codex 不把父进程的环境变量全部传给 MCP 服务器，所以安装条目在用户设置了 `AGENT_SWITCH_HOME` 时会把它写进 `env`（三个客户端都这样做）。
+  - 安装条目的 Node 路径（三个客户端，`src/clients/node-path.ts`，Ezra 2026-12-09 确认）：Homebrew 的 Node 写 `<前缀>/bin/node`（本机 `/opt/homebrew/bin/node`），不行再用 `<前缀>/opt/<formula>/bin/node`，不写带版本号的 Cellar 路径，`brew upgrade` 后不用重装；其他安装方式保持 `process.execPath`；`install <客户端> --node <路径>` 可以手动指定，路径不存在时报错。没有选 `npm link` 的 `agent-switch` 命令，因为它靠客户端的 PATH 找 `node`，从程序坞启动的图形客户端通常找不到。
+  - 共享类型放在 `src/clients/common.ts`，客户端注册表在 `src/clients/index.ts`，CLI 按客户端分派。
 - 标准能力和比价路由（[ADR 0002](docs/adr/0002-capabilities-and-routing.md)）：
   - 能力数据放在 `registry/`：`web.search`、`web.scrape`、`reddit.search`、`youtube.get_transcript`，各有输入输出 Schema、参数映射、输出映射和 `sideEffect`、`safeRetry`、`cacheable` 标记。用户可在 `~/.agent-switch/registry/` 放同 ID 文件覆盖。
   - 只收录调用同一上游、参数一致、且至少两家平台都提供的实现，每个绑定写明核验级别（contract+example、contract、docs-summary）和证据。被排除的 22 个工具及原因见 `registry/excluded.json`，其中 2 个是只有 Treg 收录的 crawl4ai（`web.search`、`web.scrape`），标 `rule: single-platform`。注册表 Schema 要求每个实现至少两家平台；路由里单平台实现标 `single_platform`，只比价不调用；没有合格实现的能力保留定义，标为不可路由（`routable: false`），调用直接拒绝。目前四个能力都可路由。
@@ -31,21 +41,35 @@
   - 故障转移：只读能力按顺序换供应商并写日志；有副作用的能力或执行状态未知的调用不自动换。
   - MCP：`search_tools` 返回 `capabilities` 比价，`describe_tool` 接受能力 ID，`call_tool` 支持 `capability`、`strategy`、`providers`、`request_id` 并返回选中的供应商和原因。原生调用不变。
   - 顺带修复：o11 公开工具参考的入参解析；`requires_adapter` 的 o11 工具标为不可用。
-- 命令行包括 `init`、`provider presets|add|list|set|test|balance|remove`、`import claude`、`install|uninstall claude`、`index`、`search`、`describe`、`call`（工具或能力）、`capabilities`、`compare`、`route`、`strategy`、`budget show|set`、`logs`、`serve`。
+- 命令行包括 `init`、`provider presets|add|list|set|test|balance|remove`、`import|install|uninstall|restore claude|codex|pi`、`index`、`search`、`describe`、`call`（工具或能力）、`capabilities`、`compare`、`route`、`strategy`、`budget show|set`、`logs`、`serve`。
 - 已写好中英文 README 和 Apache-2.0 许可证。
 - 桌面界面（`apps/desktop`，[ADR 0004](docs/adr/0004-desktop-app.md)，组件清单 [CREDITS.md](apps/desktop/CREDITS.md)）：
   - 模板 create-tauri-ui 1.2.2（MIT），Tauri 2 + React + Vite。组件全部用 shadcn CLI 生成（radix-nova 样式，和 CC Switch 一样基于 Radix），效果用 Magic UI 的 number-ticker、border-beam、blur-fade（MIT），另有 lucide、sonner、cmdk、recharts、TanStack Query。没有手写基础组件。
-  - 五个页面：供应商（状态、是否需要 Key、余额、连接测试）、工具与能力（搜索、按能力比价、所选供应商和原因，可切换策略）、客户端（Claude Code 一键安装/卸载，带确认；Codex、Pi 显示“即将支持”）、日志与花费（调用记录、花费、按日图表、预算上限）、设置（默认策略、预算、桥接信息）。另有 ⌘K 命令面板。
-  - 连接方式：Rust 桥接（`src-tauri/src/bridge.rs`）运行已构建的 CLI 加 `--json`，参数前缀白名单只放行界面用到的命令。为此给 CLI 补了 `--json` 输出（`provider presets|status|test|balance`、`clients`、`install|uninstall`、`search`、`capabilities`、`route`、`strategy`、`budget`、`logs`），核心代码未改。`clients --json` 字段与 main 上的 ClientTarget 注册表一致（`id`、`label`、`supported`、`checkCommand`）。
+  - 五个页面：供应商（状态、是否需要 Key、余额、连接测试）、工具与能力（搜索、按能力比价、所选供应商和原因，可切换策略）、客户端（Claude Code、Codex、Pi 安装/卸载带确认，可选一份备份恢复；配置目录不存在时禁用安装）、日志与花费（调用记录、花费、按日图表、预算上限）、设置（默认策略、预算、桥接信息）。另有 ⌘K 命令面板。
+  - 连接方式：Rust 桥接（`src-tauri/src/bridge.rs`）运行已构建的 CLI 加 `--json`，参数前缀白名单只放行界面用到的命令。为此给 CLI 补了 `--json` 输出（`provider presets|status|test|balance`、`clients`、`install|uninstall|restore`、`search`、`capabilities`、`route`、`strategy`、`budget`、`logs`），核心代码未改。`clients --json` 用 ClientTarget 注册表，另带 `file`、`configDirExists`、`installed`、`entry`、`backups`、`error`。
   - 打包：`npm run tauri build` 生成未签名、未公证的 `Agent Switch.app`（4.7 MB，ad-hoc 签名）。不打包 Node 和 CLI，只能在构建它的机器和仓库目录使用。
   - 截图：`docs/screenshots/`，Mock 演示数据（`apps/desktop/scripts/demo-home.sh`），无密钥。
 
 ## 测试结果
 
-运行 `npm test` 共 145 项通过，8 项真实测试默认跳过。运行 `npm run test:real` 共 7 项通过，1 项跳过（Treg 付费调用）。
+运行 `npm test` 共 166 项通过，14 项真实测试默认跳过。运行 `npm run test:real` 共 11 项通过，3 项跳过（Treg 付费调用，以及两项需要另设 `AGENT_SWITCH_REAL_CONVERSATION=1` 的真实对话）。
 
 **已通过的真实测试**
 
+- Codex 0.174.0 和 Pi 1.8.0（`tests/real/clients.test.ts`，2026-12-09，临时 `CODEX_HOME`、`PI_CODING_AGENT_DIR`、`AGENT_SWITCH_HOME`，不调用模型，无需登录，花费为 0）：
+  - `agent-switch install codex` 后 `codex mcp list --json` 显示 agent-switch 已启用，stdio 命令正确。
+  - Codex app-server（`mcpServerStatus/list`）启动并连上 agent-switch，列出 4 个工具；`mcpServer/tool/call` 调用 `call_tool` → `mock/echo`，返回 `hello from codex`。这是 Codex 直接调用工具，没有经过模型。
+  - `agent-switch install pi` 后 `pi mcp list --json` 显示 `connected`，4 个工具。
+  - 官方 `codex mcp add/remove other` 和 `pi mcp add/remove other` 改动文件后，我们的条目仍在；`uninstall pi` 后 Pi 不再列出它。
+  - 测试前后对真实 `~/.codex/config.toml` 和 `~/.pi/agent/mcp.json` 只取修改时间和大小（不读内容），确认没有变化。
+
+- Codex 和 Pi 真实对话调用 Mock 工具（2026-12-09，Ezra 授权，用本机已登录的账号和默认模型，各一次简短对话）：
+  - 不改任何配置文件。Codex 用 `codex exec --ephemeral -s read-only` 加临时 `-c mcp_servers.agent-switch.command/args/env/default_tools_approval_mode="approve"` 参数挂载 Agent Switch。Pi 在临时工作目录写项目级 `.pi/mcp.json`（`exposure: "direct"`），用 `pi -p --no-session --approve` 只对这一次运行信任项目配置。Agent Switch 用临时 `AGENT_SWITCH_HOME`（`init --no-import`）。
+  - 提示词要求模型调用一次 `call_tool`，参数为 `tool_id: "mock/echo"`。两个模型都只调用了一次，返回原文：Codex 得到 `hello from codex conversation`，Pi 得到 `hello from pi conversation`，Agent Switch 记录的费用都是 $0。
+  - Codex（ChatGPT 登录，配置里的默认模型 `gpt-6.2-astra`）：输入 53,516 tokens（缓存 41,600），输出 118（推理 45）。订阅计费，看不到金额。第一次运行时临时目录忘了 `init`，模型照样调用了工具，但 Agent Switch 回答 `Unknown or disabled provider "mock"`（输入 53,444，输出 89）。补上 `init` 后重跑才算通过，所以 Codex 实际用了两次。
+  - Pi（默认供应商 `evoltoken-vn-dual`，模型 `claude-opus-5-5`）：两次模型请求共 14,455 + 14,549 tokens（大部分是缓存读写），输出 173 + 10。Pi 显示费用 0，并标 `totalFromProvider: false`，即没有这个模型的价格，看不到实际金额。
+  - 前后对 `~/.codex` 和 `~/.pi/agent` 的全部 8,925 个文件做了 SHA-256（32 MB 以上的文件比大小和修改时间）。配置文件全部没变：`~/.codex/config.toml`、`config.toml.bak`、`auth.json`、`hooks.json`、`AGENTS.md`、`version.json`、`chrome-native-hosts*.json`、`~/.pi/agent/mcp.json`、`settings.json`、`models.json`、`auth.json`。变化的只有运行时文件：Codex 的 `logs_2.sqlite*`、`state_5.sqlite-*`、`thread_history_1.sqlite-*`、`sqlite/codex.db-*`、`.codex-global-state.sqlite`、`models_cache.json`、`cache/codex_apps_tools/*.json`、`tmp/arg0-macos/*` 和 `.tmp/.staging/marketplace-*` 临时文件，以及其他正在运行的会话写入的 1 个 Codex 会话记录和 2 个 Pi 会话记录。这两次运行本身没有保存会话。
+  - 复现用 `tests/real/conversation.test.ts`，需要同时设置 `AGENT_SWITCH_REAL_TESTS=1` 和 `AGENT_SWITCH_REAL_CONVERSATION=1`，测试前后会比对配置文件哈希。这个文件按手动运行的命令编写，只做过类型检查，没有再跑一遍，以免多用额度。
 - 跨供应商实时比价（`tests/real/routing.test.ts`，2026-12-09，无密钥、无调用）：从 Treg、o11、Monid 公开目录取价，`reddit.search` 三家都是 ScrapeCreators，Treg 和 Monid 为 $0.00188 official-live，o11 为 $0.00188 local-estimate，全部显示“需要 Key”，调用在发出前被阻止，花费为 0。`web.search`（移除 Treg 独有的 crawl4ai 后）比出 Treg 上 perplexity-fast $0.001、branddev $0.002534、perplexity $0.005，o11 上 branddev $0.0022（估算），o11 perplexity 和 perplexity-fast 价格未知；测试同时确认比价中没有 crawl4ai，且每个实现都来自至少两家平台。编译后的 CLI 在临时 HOME 中跑通 `capabilities`、`compare`、`route`、`call <能力>`、`strategy`、`budget`。
 - Treg 公开目录的搜索、描述和连接测试，免费且不需要 token。
 - 真实的 Claude Code 2.1.337 能识别安装的条目，`claude mcp list` 显示 `✔ Connected`。测试用临时的 `CLAUDE_CONFIG_DIR`，没有改动本机真实配置。
@@ -63,12 +87,15 @@
 - 通用 MCP 适配器真实启动 stdio 子进程（离线测试服务器），完成列出工具、调用和环境变量传递。
 - 编译后的 CLI 在临时 HOME 中完成以下流程：init 导入、install/uninstall、provider 增改删测、call 经过策略检查、logs 脱敏、serve 通过 stdio 走通 MCP。
 
-- 桌面界面（2026-12-09）：`npm run tauri dev` 在 macOS 上真实启动，窗口标题 “Agent Switch”，日志显示 `main webview finished loading`；`npm run tauri build` 生成 `.app`，用 Mock 演示目录启动后窗口在屏。Rust 测试 `runs_real_cli_with_mock` 经桥接真实运行编译后的 CLI（临时目录），取到 `provider status`、`search`、`clients` 的 JSON，`call` 被拒绝。`cli-json` 集成测试真实运行 CLI 的各个 `--json` 输出。
+- 桌面界面（2026-12-09）：`npm run tauri dev` 在 macOS 上真实启动，窗口标题 “Agent Switch”，日志显示 `main webview finished loading`；`npm run tauri build` 生成 `.app`，用 Mock 演示目录启动后窗口在屏。Rust 测试 `runs_real_cli_with_mock` 经桥接真实运行编译后的 CLI（`HOME` 和三个客户端配置目录都是临时目录），取到 `provider status`、`search`、`clients` 的 JSON，对 Claude Code、Codex、Pi 依次安装、卸载、列备份、从备份恢复，`call` 被拒绝；测试前后真实 `~/.claude.json`、`~/.codex/config.toml`、`~/.pi/agent/mcp.json` 修改时间不变。`cli-json` 集成测试真实运行 CLI 的各个 `--json` 输出。
 
 **已通过的模拟测试**
 
-- 桌面界面组件测试 10 项（Vitest + Testing Library，替换 `src/lib/api.ts`）：侧栏五个页面和切页、命令面板跳转并搜索、供应商列表和连接测试、路由结果和候选表、客户端安装确认和 Codex/Pi 占位、预算保存和清空、负数校验、按日统计。Rust 白名单测试 1 项。ESLint、`tsc -b` 无报错。
-- 桌面截图 9 张：无头 Chrome 打开生产构建，IPC 换成本地 HTTP，同样执行真实 CLI 的 `--json` 命令，数据是 Mock 演示目录。不是原生窗口截图。
+- Node 路径（`tests/unit/node-path.test.ts` 4 项，加 `cli-codex-pi.test.ts` 1 项）：Homebrew 下优先 `bin/node`，模拟 `brew upgrade` 后选出的路径仍有效；`bin/node` 指向别处或不存在时用 `opt/<formula>`；非 Homebrew、没有链接、路径不存在时保持原路径。三个客户端安装后 `command` 都是固定路径，`--node` 能覆盖并原位更新，路径不存在时报错。
+- Codex 和 Pi 配置读写（`tests/integration/cli-codex-pi.test.ts`，15 项，临时目录）：首次安装保留注释、行尾注释、其他服务器、profiles 和日期值，原文逐字节保留；备份内容等于原文件；保留 644 权限；重复安装不写不备份；路径变化时原位更新并保留用户加的 `tool_timeout_sec` 和注释、Pi 的 `exposure` 和缩进；卸载后文本复原，再卸载无改动；空文件、内联表、点号键形式的 `mcp_servers`；TOML 或 JSON 损坏时拒绝写入；配置目录不存在时报错；用户级和项目级读取；无法复现的鉴权方式被跳过。
+- CLI（编译后，临时 HOME）：`import codex|pi` 导入后密钥只在 secrets.json，客户端文件不变，调用先被阻止，`--billing free` 后经上游 stdio 子进程调用成功，重复导入不重复；`install --dry-run` 不写文件；`install`、重复 `install`、`uninstall`、重复 `uninstall`；`restore --list`、恢复最新、`--from` 恢复到原文件、拒绝非备份文件；未知客户端报错。
+- 桌面界面组件测试 11 项（Vitest + Testing Library，替换 `src/lib/api.ts`）：侧栏五个页面和切页、命令面板跳转并搜索、供应商列表和连接测试、路由结果和候选表、客户端安装/卸载确认和无配置目录时禁用、选择备份恢复、预算保存和清空、负数校验、按日统计。Rust 白名单测试 1 项。ESLint、`tsc -b` 无报错。
+- 桌面截图 10 张（含 `08-clients-restore.png`）：无头 Chrome 打开生产构建，IPC 换成本地 HTTP，同样执行真实 CLI 的 `--json` 命令，数据是 Mock 演示目录。不是原生窗口截图。
 
 - 策略：免费放行；计费未知、价格未知、未授权、超出上限、只开启付费但没设上限，这几种都会阻止。
 - 脱敏、FTS5 搜索（前缀匹配、排序、中文 LIKE 兜底、注入字符）。
@@ -85,6 +112,11 @@
 
 **尚未完成的测试**
 
+- `tests/real/conversation.test.ts` 本身没有运行过（同样的命令已手动运行通过）。下次有授权的真实对话时直接用它。
+
+- Codex 和 Pi 的项目级配置只测了读取（模拟），没有在真实客户端里验证项目信任和覆盖顺序。
+- Codex 的远程 HTTP 条目（`url`、`http_headers`）导入只有模拟测试。
+
 - 远程 SSE 上游 MCP 没有真实测试（HTTP 已用 ToolRouter MCP 测过列出工具）。
 - o11 官方 MCP 的工具名（`O11_MCP_RULES`）来自文档，没有密钥无法列出工具核对，未经验证。
 - Monid、o11、ToolRouter 的所有带密钥接口（inspect、run/call、余额、find_tools）只有模拟测试，响应字段按官方 OpenAPI 编写。
@@ -92,9 +124,10 @@
 - 标准能力的真实调用：没有任何账号，所有绑定的输出映射只用目录里的示例响应（Treg）或合同（o11）验证过。o11 和 Monid 包装后的返回体（`result`、`output`）是否就是上游原样返回，需要真实调用确认后再填 `outputRoot`。
 - 各平台对幂等键的实际去重行为（Treg、o11、Monid 文档都说支持，未实测）。
 - 结果缓存：`cacheable` 只是数据字段，还没有实现。
-- 桌面界面：没有在真实窗口里手动点完所有按钮（安装 Claude Code、保存预算等只在组件测试和 CLI 测试里覆盖）；Codex、Pi 的安装要等 main 合并后再测。
+- 桌面界面：没有在真实窗口里手动点完所有按钮（安装 Claude Code、保存预算等只在组件测试和 CLI 测试里覆盖）；Codex、Pi 的安装、卸载、恢复已经过 CLI 和 Rust 桥接真实运行（临时目录），没有在窗口里点击。
 
 **因缺少权限或密钥而阻塞的测试**
+
 
 - Treg 付费调用（`tests/real` 中的 paid 用例）。需要 Ezra 授权并提供 `TREG_TOKEN`，还要设置 `AGENT_SWITCH_REAL_PAID=1`。按规定没有读取 `~/.treg/config.json`。
 - Monid：需要 Ezra 注册并在控制台创建 API key（或运行 `monid setup`），之后可免费测试 `sft/free/reddit/search` 的真实调用和余额。Monid 官方 MCP 需要 OAuth 登录，agent-switch 暂不支持。
@@ -110,7 +143,8 @@
 - ToolRouter 付费技能价格未知，o11 官方 MCP 的 `call` 和 ToolRouter MCP 的 `use_tool`、`route` 价格也未知，都会被策略阻止。o11 HTTP 适配器有实时价格，适合付费调用。
 - MCP 协议没有价格字段，导入的上游服务器计费为 unknown，默认会被阻止，需要用户用 `provider set <id> --billing free` 标记。
 - Node 22 上的 `node:sqlite` 是实验特性，CLI 已屏蔽相关警告。
-- 只支持 Claude Code 用户级配置。导入时会读取 local 和 project 级配置，但安装只写入用户级。
+- 三个客户端都只安装到用户级配置。导入时会读取项目级配置（Claude Code 还有 local 级），但安装只写入用户级。Pi 中同名的项目级条目会覆盖用户级条目。
+- 安装条目里的 Node 路径只对 Homebrew 有升级保护。nvm、fnm 这类按版本分目录的安装，升级后要重新 `install` 或用 `--node` 指定。旧版本写入的带版本号的条目，需要重新运行一次 `install` 才会换成固定路径。`brew unlink` Node 后固定路径会失效。
 - 桌面应用依赖本机 Node 和仓库里的 `dist/cli/index.js`，不能单独分发；未签名，别的 Mac 打开会被 Gatekeeper 拦截。前端 JS 约 1 MB，未拆包。
 
 ## 下一步
@@ -120,6 +154,6 @@
 3. 为 Treg 实现余额查询（`GET /orgs/<id>/balance`）。
 4. 补写 Provider Adapter 开发文档、Issue 和 PR 模板、贡献指南。
 5. 有账号后，用最便宜的只读能力（如 Treg perplexity-fast `web.search`，$0.001）各做一次真实调用，确认输出映射、`outputRoot` 和幂等键去重。
-6. 支持更多客户端（Codex、Gemini CLI）。main 的 Codex/Pi 合并后，桌面客户端页无需改动即可启用。
+6. 支持更多客户端（Gemini CLI 等），桌面客户端页按 `clients --json` 自动列出。
 7. 桌面应用：屏幕解锁后补原生窗口截图；Ezra 决定分发方式（打包 Node sidecar 还是要求先装 CLI）和是否签名公证。
 8. 发布到 npm 或公开仓库前须获得 Ezra 授权。

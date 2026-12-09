@@ -27,10 +27,13 @@ ROOT = Path(__file__).resolve().parents[3]
 DIST = ROOT / "apps/desktop/dist"
 CLI = ROOT / "dist/cli/index.js"
 # Same first-argument allowlist idea as src-tauri/src/bridge.rs (read-only pages need only these).
-ALLOWED = {"provider", "clients", "search", "capabilities", "route", "strategy", "budget", "logs"}
+# `restore` is here only for the backup list in the restore dialog; the script never clicks restore.
+ALLOWED = {"provider", "clients", "restore", "search", "capabilities", "route", "strategy", "budget", "logs"}
 
 demo, out = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
-env = {**os.environ, "AGENT_SWITCH_HOME": str(demo / "as"), "CLAUDE_CONFIG_DIR": str(demo / "claude")}
+# Every config location points into the demo dir; the real ~/.claude.json, ~/.codex and ~/.pi are never read.
+env = {**os.environ, "HOME": str(demo / "home"), "AGENT_SWITCH_HOME": str(demo / "as"), "CLAUDE_CONFIG_DIR": str(demo / "claude"),
+       "CODEX_HOME": str(demo / "codex"), "PI_CODING_AGENT_DIR": str(demo / "pi-agent")}
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -87,6 +90,7 @@ SHOTS = [
     ("02-tools-compare", "tools", None),
     ("03-tools-search", "tools", "search"),
     ("04-clients", "clients", None),
+    ("08-clients-restore", "clients", "restore"),
     ("05-logs-spend", "logs", None),
     ("06-settings", "settings", None),
     ("07-command-palette", "providers", "palette"),
@@ -110,6 +114,9 @@ with sync_playwright() as pw:
                 page.get_by_role("tab", name="工具搜索").click()
                 page.get_by_label("搜索工具").fill("weather")
                 page.get_by_role("button", name="搜索", exact=True).click()
+            elif extra == "restore":
+                page.get_by_role("button", name="恢复 Codex 配置").click()
+                page.get_by_text("最新").wait_for()
             elif extra == "palette":
                 page.keyboard.press("Meta+k")
                 page.keyboard.type("image")

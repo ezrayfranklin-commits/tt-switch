@@ -1,6 +1,6 @@
 import { setSecret, upsertProvider } from "../core/config.js";
 import type { AppConfig, ProviderConfig, UpstreamTransport } from "../core/types.js";
-import { type FoundServer, isAgentSwitchEntry } from "./claude-code.js";
+import { type FoundServer, isAgentSwitchEntry } from "./common.js";
 
 export interface ImportReport {
   imported: Array<{ id: string; from: string; transport: string }>;
@@ -19,22 +19,31 @@ export function slugify(name: string): string {
 function toTransport(f: FoundServer): UpstreamTransport | string {
   const e = f.entry;
   const type = (e.type ?? (e.command ? "stdio" : e.url ? "http" : "")).toLowerCase();
-  if (type === "stdio") return e.command ? { type: "stdio", command: e.command, args: Array.isArray(e.args) ? e.args.map(String) : [] } : "stdio entry without command";
+  if (type === "stdio") {
+    if (!e.command) return "stdio entry without command";
+    const t: UpstreamTransport = { type: "stdio", command: e.command, args: Array.isArray(e.args) ? e.args.map(String) : [] };
+    if (typeof e.cwd === "string" && e.cwd) t.cwd = e.cwd;
+    return t;
+  }
   if (type === "http" || type === "streamable-http") return e.url ? { type: "http", url: e.url } : "http entry without url";
   if (type === "sse") return e.url ? { type: "sse", url: e.url } : "sse entry without url";
   return `transport "${type || "?"}" not supported in v0.1`;
 }
 
 /**
- * Turn Claude Code MCP servers into "mcp" providers. Env vars and headers (which often hold keys)
+ * Turn MCP servers found in a client config (Claude Code, Codex, Pi) into "mcp" providers. Env vars and headers (which often hold keys)
  * go to secrets.json, never config.json. Billing stays unknown until the user marks it.
  * Re-importing the same server updates it in place.
  */
-export function importClaudeServers(cfg: AppConfig, found: FoundServer[], opts: { dryRun?: boolean } = {}): ImportReport {
+export function importServers(cfg: AppConfig, found: FoundServer[], opts: { source: string; dryRun?: boolean }): ImportReport {
   const report: ImportReport = { imported: [], skipped: [] };
   for (const f of found) {
     if (isAgentSwitchEntry(f.name, f.entry)) {
       report.skipped.push({ name: f.name, reason: "this is Agent Switch itself" });
+      continue;
+    }
+    if (f.entry.unsupported) {
+      report.skipped.push({ name: f.name, reason: f.entry.unsupported });
       continue;
     }
     const transport = toTransport(f);
@@ -42,7 +51,7 @@ export function importClaudeServers(cfg: AppConfig, found: FoundServer[], opts: 
       report.skipped.push({ name: f.name, reason: transport });
       continue;
     }
-    const from = `claude-code:${f.scope}:${f.name}`;
+    const from = `${opts.source}:${f.scope}:${f.name}`;
     let id = slugify(f.name);
     const existing = cfg.providers.find((p) => p.id === id);
     if (existing && existing.importedFrom !== from) {
@@ -57,7 +66,7 @@ export function importClaudeServers(cfg: AppConfig, found: FoundServer[], opts: 
       id,
       name: f.name,
       kind: "mcp",
-      enabled: prev?.enabled ?? true,
+      enabled: prev?.enabled ?? f.entry.enabled !== false,
       billing: prev?.billing,
       authorization: prev?.authorization ?? { allowPaid: false },
       transport,
@@ -72,4 +81,9 @@ export function importClaudeServers(cfg: AppConfig, found: FoundServer[], opts: 
     report.imported.push({ id, from, transport: transport.type });
   }
   return report;
+}
+
+/** Claude Code import (kept for existing callers). */
+export function importClaudeServers(cfg: AppConfig, found: FoundServer[], opts: { dryRun?: boolean } = {}): ImportReport {
+  return importServers(cfg, found, { source: "claude-code", ...opts });
 }

@@ -10,7 +10,7 @@ import { ClientsPage } from "@/pages/clients"
 import { callsPerDay } from "@/pages/logs"
 import { ProvidersPage } from "@/pages/providers"
 import { RouteView } from "@/pages/tools"
-import { budget, route } from "@/test/fixtures"
+import { budget, codexBackups, route } from "@/test/fixtures"
 import { renderWithQuery } from "@/test/render"
 
 vi.mock("@/lib/api", async (importOriginal) => (await import("@/test/mock-api")).mockApiModule(importOriginal as never))
@@ -75,16 +75,33 @@ describe("Tools & capabilities", () => {
 })
 
 describe("Clients", () => {
-  it("installs into Claude Code after confirmation; Codex and Pi are placeholders", async () => {
+  it("installs and uninstalls after confirmation; Pi without a config folder cannot install", async () => {
     const user = userEvent.setup()
     renderWithQuery(<ClientsPage />)
-    expect(await screen.findByRole("button", { name: "安装到 Codex" })).toBeDisabled()
-    expect(screen.getByRole("button", { name: "安装到 Pi" })).toBeDisabled()
-    expect(screen.getAllByText("即将支持")).toHaveLength(2)
+    expect(await screen.findByRole("button", { name: "安装到 Pi" })).toBeDisabled()
+    expect(screen.getByText("没找到配置目录，请先安装 Pi。")).toBeInTheDocument()
+    expect(screen.getByText("/tmp/codex/config.toml")).toBeInTheDocument()
+
     await user.click(screen.getByRole("button", { name: "安装到 Claude Code" }))
     expect(api.install).not.toHaveBeenCalled()
     await user.click(await screen.findByRole("button", { name: "安装" }))
     await waitFor(() => expect(api.install).toHaveBeenCalledWith("claude"))
+
+    await user.click(screen.getByRole("button", { name: "卸载 Codex" }))
+    await user.click(await screen.findByRole("button", { name: "卸载" }))
+    await waitFor(() => expect(api.uninstall).toHaveBeenCalledWith("codex"))
+  })
+
+  it("restores a chosen backup; no backups means no restore", async () => {
+    const user = userEvent.setup()
+    renderWithQuery(<ClientsPage />)
+    expect(await screen.findByRole("button", { name: "恢复 Claude Code 配置" })).toBeDisabled()
+    await user.click(screen.getByRole("button", { name: "恢复 Codex 配置" }))
+    await waitFor(() => expect(api.backups).toHaveBeenCalledWith("codex"))
+    expect(await screen.findByText("最新")).toBeInTheDocument()
+    await user.click(screen.getByRole("radio", { name: "codex-config.toml.2026-12-09T09-00-01Z.bak" }))
+    await user.click(screen.getByRole("button", { name: "恢复" }))
+    await waitFor(() => expect(api.restore).toHaveBeenCalledWith("codex", codexBackups[1]))
   })
 })
 

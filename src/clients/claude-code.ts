@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { atomicWrite, backupFile } from "../core/fsutil.js";
+import { type FoundServer, isAgentSwitchEntry, type McpServerEntry, SERVER_KEY, type WriteOptions, type WriteResult } from "./common.js";
 
 /**
  * Claude Code MCP config.
@@ -12,23 +13,9 @@ import { atomicWrite, backupFile } from "../core/fsutil.js";
  *  - CLAUDE_CONFIG_DIR moves .claude.json into that directory.
  */
 
-export interface ClaudeServerEntry {
-  type?: string;
-  command?: string;
-  args?: string[];
-  env?: Record<string, string>;
-  url?: string;
-  headers?: Record<string, string>;
-  [k: string]: unknown;
-}
-
-export interface FoundServer {
-  name: string;
-  scope: "user" | "local" | "project";
-  entry: ClaudeServerEntry;
-}
-
-export const SERVER_KEY = "agent-switch";
+export type ClaudeServerEntry = McpServerEntry;
+export type { FoundServer, WriteResult };
+export { isAgentSwitchEntry, SERVER_KEY };
 
 export function claudeJsonPath(): string {
   const dir = process.env.CLAUDE_CONFIG_DIR;
@@ -72,26 +59,13 @@ export function readClaudeServers(opts: { file?: string; projectDir?: string } =
   return out;
 }
 
-/** True if an entry launches Agent Switch itself (never import it, that would loop). */
-export function isAgentSwitchEntry(name: string, e: ClaudeServerEntry): boolean {
-  if (name === SERVER_KEY) return true;
-  const cmd = [e.command ?? "", ...(e.args ?? [])].join(" ");
-  return /agent-switch/.test(cmd) && /\bserve\b/.test(cmd);
-}
-
-export interface WriteResult {
-  file: string;
-  changed: boolean;
-  backup: string | null;
-}
-
 /**
  * Read-modify-write ~/.claude.json at user scope. Backs up first, writes atomically, keeps the file
  * mode and every other key. Retries if Claude Code rewrote the file between our read and write.
  */
 function updateUserServers(
   mutate: (servers: Record<string, ClaudeServerEntry>) => boolean,
-  opts: { file?: string; backupDir: string; dryRun?: boolean },
+  opts: WriteOptions,
 ): WriteResult {
   const file = opts.file ?? claudeJsonPath();
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -109,7 +83,7 @@ function updateUserServers(
   throw new Error(`${file} kept changing while writing; try again with Claude Code closed.`);
 }
 
-export function installServer(entry: ClaudeServerEntry, opts: { file?: string; backupDir: string; dryRun?: boolean }): WriteResult {
+export function installServer(entry: ClaudeServerEntry, opts: WriteOptions): WriteResult {
   return updateUserServers((servers) => {
     if (JSON.stringify(servers[SERVER_KEY]) === JSON.stringify(entry)) return false;
     servers[SERVER_KEY] = entry;
@@ -117,7 +91,7 @@ export function installServer(entry: ClaudeServerEntry, opts: { file?: string; b
   }, opts);
 }
 
-export function uninstallServer(opts: { file?: string; backupDir: string; dryRun?: boolean }): WriteResult {
+export function uninstallServer(opts: WriteOptions): WriteResult {
   return updateUserServers((servers) => {
     if (!(SERVER_KEY in servers)) return false;
     delete servers[SERVER_KEY];

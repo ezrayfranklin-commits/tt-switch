@@ -47,7 +47,7 @@ Agent Switch 的核心（`src/core`、适配器、路由、预算、日志）只
 **采用 A。** 具体做法：
 
 - `src/cli/main.ts` 给界面用到的命令补了 `--json` 输出（`provider presets|status|test|balance`、`clients`、`install|uninstall`、`search`、`capabilities`、`route`、`strategy`、`budget`、`logs`）。JSON 统一经过 `redact()` 脱敏。核心代码没有改动。
-- `apps/desktop/src-tauri/src/bridge.rs` 只暴露两个 Tauri 命令：`agent_switch(args)` 和 `bridge_info()`。`agent_switch` 先检查参数前缀白名单，只允许上面这些命令，以及 `install|uninstall` 的 `claude`、`codex`、`pi`。`call`、`serve`、`provider add`、`restore` 等都会在启动进程前被拒绝。参数里自带 `--json` 也会被拒绝，由桥接统一追加。
+- `apps/desktop/src-tauri/src/bridge.rs` 只暴露两个 Tauri 命令：`agent_switch(args)` 和 `bridge_info()`。`agent_switch` 先检查参数前缀白名单，只允许上面这些命令，以及 `install|uninstall|restore` 的 `claude`、`codex`、`pi`（`restore` 可带 `--list`、`--from`）。`call`、`serve`、`provider add`、`import` 等都会在启动进程前被拒绝。参数里自带 `--json` 也会被拒绝，由桥接统一追加。
 - 子进程继承应用的环境变量，所以 `AGENT_SWITCH_HOME`、`CLAUDE_CONFIG_DIR` 照常生效，测试和演示都用临时目录。
 - 错误时返回 CLI 的 stderr（CLI 已脱敏）。界面用 Alert 和 sonner 提示显示。
 - 前端 `src/lib/api.ts` 是唯一调用 `invoke` 的地方，类型和 CLI 的 JSON 一一对应，组件测试只需替换这一个模块。
@@ -56,7 +56,11 @@ Agent Switch 的核心（`src/core`、适配器、路由、预算、日志）只
 
 ### 3. Codex 和 Pi 客户端
 
-main 分支正在做 Codex 和 Pi 客户端（ClientTarget 注册表，字段 `id`、`label`、`checkCommand`）。本分支的 `clients --json` 已按同样字段输出，Codex 和 Pi 暂时是 `supported: false`，界面显示“即将支持”并禁用按钮。桥接白名单已经放行 `install|uninstall codex|pi`。main 合并后，`clients --json` 返回 `supported: true`，界面无需改动就能用。
+本 ADR 写于 main 的 Codex、Pi 客户端（ADR 0003）合并之前，当时 Codex 和 Pi 显示“即将支持”。合并后（2026-12-09）：
+
+- `clients --json` 直接用 main 的 ClientTarget 注册表，每行有 `id`、`label`、`supported`、`checkCommand`、`file`、`configDirExists`、`installed`、`entry`、`backups`（份数）、`error`。
+- `install|uninstall <客户端> --json` 返回 `changed`、`file`、`backup`；`restore <客户端> --list --json` 返回备份列表，`restore <客户端> [--from <文件>] --json` 返回 `from` 和恢复前另存的 `previous`。
+- 客户端页三张卡片一样：安装/卸载（确认对话框）、恢复备份（选一份，默认最新）。配置目录不存在时禁用安装并提示先装客户端；配置文件损坏时显示错误。
 
 ### 4. 打包
 
@@ -68,8 +72,8 @@ main 分支正在做 Codex 和 Pi 客户端（ClientTarget 注册表，字段 `i
 
 ### 5. 测试
 
-- 组件测试：Vitest + Testing Library + jsdom（`apps/desktop/src/**/*.test.ts(x)`），替换 `src/lib/api.ts` 为模拟实现，覆盖侧栏切页、命令面板、供应商连接测试、路由结果和候选表、客户端安装确认、预算表单校验、按日统计。
-- Rust：`cargo test --lib` 测白名单；另一个测试用临时目录真实运行编译后的 CLI，经过 `run_cli` 取 `provider status`、`search`、`clients` 的 JSON，并确认 `call` 被拒绝。
+- 组件测试：Vitest + Testing Library + jsdom（`apps/desktop/src/**/*.test.ts(x)`），替换 `src/lib/api.ts` 为模拟实现，覆盖侧栏切页、命令面板、供应商连接测试、路由结果和候选表、客户端安装/卸载确认和恢复备份、预算表单校验、按日统计。
+- Rust：`cargo test --lib` 测白名单；另一个测试用临时目录（`HOME`、`AGENT_SWITCH_HOME`、`CLAUDE_CONFIG_DIR`、`CODEX_HOME`、`PI_CODING_AGENT_DIR` 都指向临时目录）真实运行编译后的 CLI，经过 `run_cli` 取 `provider status`、`search`、`clients` 的 JSON，对三个客户端依次安装、卸载、列备份、从备份恢复，并确认 `call` 被拒绝。
 - 截图：`apps/desktop/scripts/screenshots.py` 用无头 Chrome 打开生产构建，把 Tauri IPC 换成本地 HTTP，同样执行 `node dist/cli/index.js <参数> --json`，数据来自 `scripts/demo-home.sh` 生成的 Mock 演示目录。原生窗口截图依赖屏幕解锁。
 
 ## 影响

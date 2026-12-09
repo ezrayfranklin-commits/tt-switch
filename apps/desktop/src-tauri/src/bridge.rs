@@ -20,6 +20,9 @@ const ALLOWED: &[&[&str]] = &[
     &["uninstall", "claude"],
     &["uninstall", "codex"],
     &["uninstall", "pi"],
+    &["restore", "claude"],
+    &["restore", "codex"],
+    &["restore", "pi"],
     &["search"],
     &["capabilities"],
     &["route"],
@@ -62,6 +65,8 @@ pub struct BridgeInfo {
     pub cli_exists: bool,
     pub data_dir: Option<String>,
     pub claude_config_dir: Option<String>,
+    pub codex_home: Option<String>,
+    pub pi_dir: Option<String>,
 }
 
 #[tauri::command]
@@ -73,6 +78,8 @@ pub fn bridge_info() -> BridgeInfo {
         cli: cli.display().to_string(),
         data_dir: std::env::var("AGENT_SWITCH_HOME").ok(),
         claude_config_dir: std::env::var("CLAUDE_CONFIG_DIR").ok(),
+        codex_home: std::env::var("CODEX_HOME").ok(),
+        pi_dir: std::env::var("PI_CODING_AGENT_DIR").ok(),
     }
 }
 
@@ -85,7 +92,8 @@ pub async fn agent_switch(args: Vec<String>) -> Result<String, String> {
         .map_err(|e| e.to_string())?
 }
 
-/// Blocking body of `agent_switch`. Inherits the app's environment (AGENT_SWITCH_HOME, CLAUDE_CONFIG_DIR).
+/// Blocking body of `agent_switch`. Inherits the app's environment
+/// (AGENT_SWITCH_HOME, CLAUDE_CONFIG_DIR, CODEX_HOME, PI_CODING_AGENT_DIR).
 pub fn run_cli(args: &[String]) -> Result<String, String> {
     if !is_allowed(args) {
         return Err(format!("command not allowed from the desktop app: {}", args.join(" ")));
@@ -128,7 +136,10 @@ mod tests {
         assert!(is_allowed(&v(&["install", "claude"])));
         assert!(is_allowed(&v(&["install", "codex", "--dry-run"])));
         assert!(!is_allowed(&v(&["install", "cursor"])));
-        assert!(!is_allowed(&v(&["restore", "claude"])));
+        assert!(is_allowed(&v(&["restore", "pi", "--list"])));
+        assert!(is_allowed(&v(&["restore", "codex", "--from", "/tmp/x.bak"])));
+        assert!(!is_allowed(&v(&["restore", "cursor"])));
+        assert!(!is_allowed(&v(&["import", "codex"])));
         assert!(!is_allowed(&v(&["provider", "add", "treg"])));
         assert!(!is_allowed(&v(&["call", "mock/echo"])));
         assert!(!is_allowed(&v(&["serve"])));
@@ -136,7 +147,9 @@ mod tests {
         assert!(!is_allowed(&v(&[])));
     }
 
-    /// Runs the real CLI through the bridge against a throwaway data dir (Mock provider, offline).
+    /// Runs the real CLI through the bridge against throwaway dirs (Mock provider, offline).
+    /// HOME, AGENT_SWITCH_HOME, CLAUDE_CONFIG_DIR, CODEX_HOME and PI_CODING_AGENT_DIR all point into
+    /// a temp folder, so the real ~/.claude.json, ~/.codex and ~/.pi are never touched.
     /// Skipped when the CLI has not been built (`npm run build` in the repo root).
     #[test]
     fn runs_real_cli_with_mock() {
@@ -147,9 +160,15 @@ mod tests {
         let home = std::env::temp_dir().join(format!("as-bridge-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         // SAFETY: single-threaded test setup before any child process starts.
+        for d in ["claude", "codex", "pi-agent"] {
+            std::fs::create_dir_all(home.join(d)).unwrap();
+        }
         unsafe {
+            std::env::set_var("HOME", &home);
             std::env::set_var("AGENT_SWITCH_HOME", home.join("as"));
             std::env::set_var("CLAUDE_CONFIG_DIR", home.join("claude"));
+            std::env::set_var("CODEX_HOME", home.join("codex"));
+            std::env::set_var("PI_CODING_AGENT_DIR", home.join("pi-agent"));
         }
         let init = Command::new(node_path())
             .arg(cli_path())
@@ -163,7 +182,23 @@ mod tests {
         let hits: serde_json::Value = serde_json::from_str(&run_cli(&v(&["search", "weather"])).unwrap()).unwrap();
         assert!(!hits["hits"].as_array().unwrap().is_empty());
         let clients: serde_json::Value = serde_json::from_str(&run_cli(&v(&["clients"])).unwrap()).unwrap();
-        assert_eq!(clients[0]["id"], "claude");
+        let ids: Vec<_> = clients.as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["claude", "codex", "pi"]);
+        let json = |args: &[&str]| -> serde_json::Value { serde_json::from_str(&run_cli(&v(args)).unwrap()).unwrap() };
+        for (i, id) in ["claude", "codex", "pi"].iter().enumerate() {
+            let file = clients[i]["file"].as_str().unwrap().to_string();
+            assert!(file.starts_with(home.to_str().unwrap()), "{id} config outside temp dir: {file}");
+            assert_eq!(json(&["install", id])["changed"], true);
+            assert_eq!(json(&["clients"])[i]["installed"], true);
+            let removed = json(&["uninstall", id]);
+            assert_eq!(removed["changed"], true);
+            assert_eq!(json(&["clients"])[i]["installed"], false);
+            let backups = json(&["restore", id, "--list"]);
+            assert_eq!(backups["backups"][0], removed["backup"]);
+            let from = removed["backup"].as_str().unwrap();
+            assert_eq!(json(&["restore", id, "--from", from])["from"], from);
+            assert_eq!(json(&["clients"])[i]["installed"], true, "{id} not back after restore");
+        }
         assert!(run_cli(&v(&["call", "mock/echo"])).unwrap_err().contains("not allowed"));
         let _ = std::fs::remove_dir_all(&home);
     }

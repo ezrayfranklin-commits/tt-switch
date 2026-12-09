@@ -2,7 +2,7 @@
 
 [English](README.md) | 中文
 
-给 Claude Code 用的单个 MCP 服务器。它能搜索并调用你配置的所有供应商的工具，不用再一个个手动配置。
+给 Claude Code、Codex 和 Pi 用的单个 MCP 服务器。它能搜索并调用你配置的所有供应商的工具，不用再一个个手动配置。
 
 状态：v0.1，可在本地运行，尚未发布到 npm。
 
@@ -10,7 +10,8 @@
 
 - 一个 MCP 入口，提供四个工具：`search_tools`、`describe_tool`、`call_tool`、`list_providers`
 - 支持的供应商：[Treg](https://treg.to)、[Monid](https://monid.ai)、[o11](https://o11.ai)、[ToolRouter](https://toolrouter.com)、任意 MCP 服务器（stdio、HTTP、SSE），以及用于测试的 Mock。各平台对比见 [供应商对比](docs/research/provider-comparison.md)
-- 首次运行时导入 Claude Code 里已经配置的 MCP 服务器
+- 可安装到 Claude Code、Codex（`~/.codex/config.toml`）和 Pi（`~/.pi/agent/mcp.json`）：写入前备份，原子写入，保留注释和你的其他服务器，`restore` 可恢复任意一份备份
+- 可导入 Claude Code（首次运行时自动导入）、Codex、Pi 里已经配置的 MCP 服务器
 - 付费调用默认阻止，价格未知或未授权的供应商不会产生费用
 - 标准能力（`web.search`、`web.scrape`、`reddit.search`、`youtube.get_transcript`）：跨供应商比价，按固定规则选择供应商，策略有仅免费、免费优先、最低价和手动
 - 全局预算上限；每次调用带请求 ID，重试不会重复扣费；只有只读工具会自动换供应商，并记录日志
@@ -27,9 +28,31 @@ npm install && npm run build && npm link   # 之后可直接使用 agent-switch 
 
 agent-switch init                # 创建 ~/.agent-switch，导入 Claude Code 的 MCP 服务器
 agent-switch install claude      # 写入 ~/.claude.json，写入前自动备份
+agent-switch install codex       # 在 ~/.codex/config.toml 加入 [mcp_servers.agent-switch]
+agent-switch install pi          # 写入 ~/.pi/agent/mcp.json
 ```
 
-重启 Claude Code 后运行 `claude mcp list`，应能看到 `agent-switch: ... ✔ Connected`。
+重启对应客户端后检查：
+
+| 客户端 | 检查命令 | 应看到 |
+| --- | --- | --- |
+| Claude Code | `claude mcp list` | `agent-switch: ... ✔ Connected` |
+| Codex | `codex mcp list` | `agent-switch ... enabled` |
+| Pi | `pi mcp list` | `agent-switch: connected, 4 tools` |
+
+每个客户端都支持 `uninstall`、`import` 和 `restore`：
+
+```bash
+agent-switch install codex --dry-run    # 只显示要写入的条目，不写文件
+agent-switch uninstall pi               # 只删除 agent-switch 这一条，删除前备份
+agent-switch import codex               # 把 Codex 的 MCP 服务器导入为供应商（标记为免费前不能调用）
+agent-switch restore codex --list       # 列出 ~/.agent-switch/backups 里的备份，最新的在前
+agent-switch restore codex              # 恢复最新一份备份，恢复前当前文件也会备份
+```
+
+条目里的 Node 用升级后仍有效的路径：Homebrew 装的 Node 写 `/opt/homebrew/bin/node`（或 `<前缀>/opt/<formula>/bin/node`），不写带版本号的 Cellar 目录，`brew upgrade` 后不用重装。其他方式装的 Node 保持原路径；用 nvm 等工具时可以加 `--node <路径>` 指定。旧版本写的条目重新运行一次 `install` 就会原位更新。
+
+配置目录沿用各客户端自己的环境变量：`CLAUDE_CONFIG_DIR`、`CODEX_HOME`（目录须已存在）、`PI_CODING_AGENT_DIR`。安装只写用户级配置；`import --project <目录>` 还会读取项目级配置。Agent Switch 自己改配置文件，不调用 `codex mcp add` 或 `pi mcp add`，因为这两个命令不备份，重装时还会丢掉你在条目上加的设置，详见 [ADR 0003](docs/adr/0003-codex-and-pi-clients.md)。
 
 ## 使用
 
@@ -93,7 +116,7 @@ agent-switch budget                                   # 查看上限和当前周
 
 ## 桌面应用（macOS，预览版）
 
-`apps/desktop` 是 Tauri 2 + React + shadcn/ui 做的桌面应用，有五个页面：供应商（状态、Key、余额、连接测试）、工具与能力（搜索工具、按标准能力比价、当前策略选了哪家以及原因）、客户端（一键安装到 Claude Code，Codex 和 Pi 即将支持）、日志与花费（调用记录、花费、预算上限）、设置（默认策略、预算）。界面通过命令行的 `--json` 输出工作，不另写业务逻辑。
+`apps/desktop` 是 Tauri 2 + React + shadcn/ui 做的桌面应用，有五个页面：供应商（状态、Key、余额、连接测试）、工具与能力（搜索工具、按标准能力比价、当前策略选了哪家以及原因）、客户端（Claude Code、Codex、Pi 的安装、卸载和从备份恢复）、日志与花费（调用记录、花费、预算上限）、设置（默认策略、预算）。界面通过命令行的 `--json` 输出工作，不另写业务逻辑。
 
 ```bash
 npm run build && cd apps/desktop && npm install && npm run tauri dev
@@ -108,10 +131,13 @@ npm run tauri build   # 生成未签名的本地 .app，在 src-tauri/target/rel
 
 ```bash
 npm test            # 单元测试和集成测试，无需联网
-npm run test:real   # 免费的真实测试：Treg、Monid、o11、ToolRouter 公开目录，实时比价，ToolRouter MCP 工具列表，真实运行 claude mcp list
+npm run test:real   # 免费的真实测试：Treg、Monid、o11、ToolRouter 公开目录，实时比价，ToolRouter MCP 工具列表，
+                    # 在临时配置目录中真实运行 claude mcp list、codex mcp list（另经 Codex app-server 调用一次工具）和 pi mcp list
+AGENT_SWITCH_REAL_CONVERSATION=1 npm run test:real   # 另外用已登录的 Codex 和 Pi 各做一次简短对话，让模型调用 Mock 工具
+                    # （会用掉账号额度；不改配置文件，测试前后比对哈希）
 ```
 
-目录：`src/core`（数据模型、策略、索引、能力、路由规则、路由器）、`registry`（能力数据）、`src/adapters`、`src/gateway`（MCP 服务器）、`src/clients`（Claude Code 配置）、`src/cli`、`apps/desktop`（Tauri 界面）。详见 [docs/adr](docs/adr) 和 [PROJECT_STATUS.md](PROJECT_STATUS.md)。
+目录：`src/core`（数据模型、策略、索引、能力、路由规则、路由器）、`registry`（能力数据）、`src/adapters`、`src/gateway`（MCP 服务器）、`src/clients`（Claude Code、Codex、Pi 配置）、`src/cli`、`apps/desktop`（Tauri 界面）。详见 [docs/adr](docs/adr) 和 [PROJECT_STATUS.md](PROJECT_STATUS.md)。
 
 ## 许可证
 

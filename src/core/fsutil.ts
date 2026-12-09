@@ -42,12 +42,16 @@ export function atomicWrite(file: string, data: string, mode = 0o600): void {
   }
 }
 
-/** Copy `file` into `backupDir` with a timestamp. Returns the backup path, or null if `file` is missing. */
-export function backupFile(file: string, backupDir: string, keep = 10): string | null {
+/**
+ * Copy `file` into `backupDir` as `<label>.<timestamp>.bak`. Returns the backup path, or null if `file`
+ * is missing. `label` defaults to the file name without a leading dot.
+ */
+export function backupFile(file: string, backupDir: string, opts: { keep?: number; label?: string } = {}): string | null {
   if (!fs.existsSync(file)) return null;
   ensureDir(backupDir);
+  const keep = opts.keep ?? 10;
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-  const base = path.basename(file).replace(/^\./, "");
+  const base = opts.label ?? backupLabel(file);
   const dest = path.join(backupDir, `${base}.${stamp}.bak`);
   fs.copyFileSync(file, dest);
   fs.chmodSync(dest, 0o600);
@@ -58,6 +62,21 @@ export function backupFile(file: string, backupDir: string, keep = 10): string |
     .sort();
   for (const f of old.slice(0, Math.max(0, old.length - keep))) fs.rmSync(path.join(backupDir, f), { force: true });
   return dest;
+}
+
+export function backupLabel(file: string): string {
+  return path.basename(file).replace(/^\./, "");
+}
+
+/** Backups made by `backupFile` for `label`, newest first. */
+export function listBackups(backupDir: string, label: string): string[] {
+  if (!fs.existsSync(backupDir)) return [];
+  return fs
+    .readdirSync(backupDir)
+    .filter((f) => f.startsWith(`${label}.`) && f.endsWith(".bak") && /^\d{4}-/.test(f.slice(label.length + 1)))
+    .sort()
+    .reverse()
+    .map((f) => path.join(backupDir, f));
 }
 
 export function readJson<T>(file: string, fallback: T): T {
