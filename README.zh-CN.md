@@ -122,7 +122,7 @@ agent-switch budget                                   # 查看上限和当前周
 
 ### 安装应用
 
-应用里自带命令行核心和 Node 运行时，不需要另装 Node，也不需要装命令行版。只支持 macOS，每个架构一个包（Apple 芯片 `aarch64`，Intel `x86_64`），安装后约 145 MB（zip 约 47 MB）。
+应用里自带命令行核心和 Node 运行时，不需要另装 Node，也不需要装命令行版。目前只支持 Apple 芯片（M1 及以后）的 Mac，没有 Intel 版。安装后约 145 MB（zip 约 47 MB）。
 
 1. 解压，把 `Agent Switch.app` 拖进“应用程序”（`/Applications`）。
 2. 打开它。第一次打开时 macOS 会拦下，提示“未打开‘Agent Switch’。Apple 无法验证‘Agent Switch’是否包含可能危害 Mac 安全或泄漏隐私的恶意软件”。用下面任一方法放行一次：

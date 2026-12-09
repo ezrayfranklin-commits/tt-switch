@@ -27,14 +27,14 @@ Which CLI the app runs: `AGENT_SWITCH_CLI` if set; a release build uses its bund
 ## Build the .app
 
 ```bash
-npm run sidecar            # only the bundled CLI: src-tauri/binaries/agent-switch-<target triple>
-npm run sidecar -- --arch x64   # or all; Intel build from an Apple silicon Mac
+npm run sidecar            # only the bundled CLI: src-tauri/binaries/agent-switch-aarch64-apple-darwin
 npm run app                # root npm run build + sidecar + tauri build
 # src-tauri/target/release/bundle/macos/Agent Switch.app  (about 145 MB)
-npm run app -- --target x86_64-apple-darwin   # Intel .app; needs `rustup target add x86_64-apple-darwin`
 ```
 
-`scripts/build-sidecar.mjs` bundles `dist/cli/index.js` with esbuild, downloads the official Node v26.15.0 for the target (checked against `SHASUMS256.txt`, cached in `~/.cache/agent-switch-node`) and turns it into a Node single executable application with `node --build-sea`. `npm run app` merges `src-tauri/tauri.bundle.conf.json` (sidecar, Node license, ad-hoc signing with `Entitlements.plist`), so plain `cargo build` and `tauri dev` do not need the sidecar.
+`scripts/build-sidecar.mjs` bundles `dist/cli/index.js` with esbuild, downloads the official Node v26.15.0 for darwin-arm64 (checked against `SHASUMS256.txt`, cached in `~/.cache/agent-switch-node`) and turns it into a Node single executable application with `node --build-sea`. `npm run app` merges `src-tauri/tauri.bundle.conf.json` (sidecar, Node license, ad-hoc signing with `Entitlements.plist`), so plain `cargo build` and `tauri dev` do not need the sidecar.
+
+Apple silicon (arm64) Macs only; there is no Intel build (Ezra, 2026-12-09). Build on an Apple silicon Mac.
 
 Not signed with a Developer ID and not notarized: see the root README for how users open it, and [ADR 0004](../../docs/adr/0004-desktop-app.md) section 4 for the reasons.
 

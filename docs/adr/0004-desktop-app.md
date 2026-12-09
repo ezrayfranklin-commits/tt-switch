@@ -81,9 +81,9 @@ Agent Switch 的核心（`src/core`、适配器、路由、预算、日志）只
 构建步骤（`apps/desktop/scripts/build-sidecar.mjs`，`npm run sidecar`）：
 
 1. esbuild 0.28.2 把 `dist/cli/index.js` 和依赖（MCP SDK、zod 等）打成一个 ESM 文件（约 1.4 MB，目标 node26，头部加 `createRequire` 以兼容 CommonJS 依赖）。
-2. 下载官方 Node v26.15.0（`node-v26.15.0-darwin-<arch>.tar.gz`），对照 `SHASUMS256.txt` 校验后缓存到 `~/.cache/agent-switch-node`。
-3. SEA 配置：`mainFormat: "module"`；`registry/**/*.json` 作为资源打进去（`src/core/capabilities.ts` 在 SEA 里用 `node:sea` 的 `getAsset` 读）；`useSnapshot`、`useCodeCache` 关闭，这样能在 arm64 机器上生成 x64 文件；`execArgvExtension: "none"`，忽略用户的 `NODE_OPTIONS`；关闭实验警告。
-4. 用本机的官方 Node 执行 `--build-sea`，`executable` 指向目标架构的 Node。生成后 ad-hoc 签名（`codesign -s -`），放到 `src-tauri/binaries/agent-switch-<三元组>`，并复制 Node 的 `LICENSE` 为 `NODE-LICENSE.txt`。
+2. 下载官方 Node v26.15.0（`node-v26.15.0-darwin-arm64.tar.xz`），对照 `SHASUMS256.txt` 校验后缓存到 `~/.cache/agent-switch-node`。
+3. SEA 配置：`mainFormat: "module"`；`registry/**/*.json` 作为资源打进去（`src/core/capabilities.ts` 在 SEA 里用 `node:sea` 的 `getAsset` 读）；`useSnapshot`、`useCodeCache` 关闭（启动时间够用，也少一个随 V8 版本变化的产物）；`execArgvExtension: "none"`，忽略用户的 `NODE_OPTIONS`；关闭实验警告。
+4. 用这份官方 Node 执行 `--build-sea`。生成后 ad-hoc 签名（`codesign -s -`），放到 `src-tauri/binaries/agent-switch-aarch64-apple-darwin`，并复制 Node 的 `LICENSE` 为 `NODE-LICENSE.txt`。
 5. `tauri.bundle.conf.json` 里配置 `externalBin: ["binaries/agent-switch"]`、`NODE-LICENSE.txt` 资源、`beforeBuildCommand: npm run build && npm run sidecar`。这些配置单独放一个文件，`npm run app` 才合并（`tauri build --config src-tauri/tauri.bundle.conf.json`）。这样 `cargo build`、`cargo test`、`tauri dev` 不需要先生成 sidecar。
 
 Node 版本选 v26.15.0（当前 LTS）。`node:sqlite` 在 v26 不再需要实验开关。
@@ -101,9 +101,11 @@ Node 版本选 v26.15.0（当前 LTS）。`node:sqlite` 在 v26 不再需要实�
 - 结果：客户端只依赖 `~/.agent-switch/bin/agent-switch`，App 挪走或删掉后已装的客户端照常能用；升级 App 后打开一次，副本就跟着升级。
 - 用 `node dist/cli/index.js` 跑的开发版行为不变，仍写 `node <脚本> serve`。
 
-#### 4.4 x64（Intel）
+#### 4.4 决定：只支持 Apple 芯片（arm64）的 Mac（Ezra，2026-12-09）
 
-可行。在 arm64 机器上用 x64 的官方 Node 当 `executable` 就能生成 x64 sidecar（不能用 V8 快照和代码缓存，所以两者都关了），在 Rosetta 下实测通过（见 4.7）。`npm run sidecar -- --arch x64|all` 生成；打 x64 的 `.app` 用 `npm run app -- --target x86_64-apple-darwin`，需要 Rust 的 `x86_64-apple-darwin` 目标。没有做通用二进制（universal）：sidecar 已经 140 MB，通用版会接近 290 MB，分两个架构下载更合理。
+不做 Intel（x86_64）版，也不做通用二进制。构建脚本只生成 `aarch64-apple-darwin` 的 sidecar，必须在 Apple 芯片的 Mac 上构建，`--target` 指定别的架构时直接报错。README 写明只支持 Apple 芯片。
+
+技术上 Intel 版可行：开发过程中在 arm64 机器上用 x64 官方 Node 生成过 x64 sidecar（143.9 MB），在 Rosetta 下跑通过 `tests/real/standalone.test.ts`。没打成 `.app`（本机 Rust 缺 `x86_64-apple-darwin` 目标），按决定也不再做，相关脚本选项已删除。以后要做时：脚本恢复 `--arch x64`（不能开 V8 快照和代码缓存），装 Rust 目标，`npm run app -- --target x86_64-apple-darwin`，另需真实 Intel Mac 测试。
 
 #### 4.5 签名
 
@@ -122,8 +124,8 @@ Node 版本选 v26.15.0（当前 LTS）。`node:sqlite` 在 v26 不再需要实�
 
 #### 4.7 实测（2026-12-09，macOS 27.0.1，arm64）
 
-- 体积：`Agent Switch.app` 145 MB（`du -sh`；其中 sidecar 140.3 MB、主程序 4.9 MB），zip 后约 47 MB。x64 sidecar 143.9 MB。
-- 没有 Node 的环境（`env -i`，`PATH=/usr/bin:/bin`，临时 `HOME`、`AGENT_SWITCH_HOME`、`CLAUDE_CONFIG_DIR`、`CODEX_HOME`、`PI_CODING_AGENT_DIR`）：用 `.app` 里的 sidecar、单独的 arm64 sidecar、x64 sidecar（Rosetta）分别跑 `tests/real/standalone.test.ts`，6 项全部通过：读内置能力表、列供应商、按能力比价、调用 Mock 工具、给三个客户端安装（都写成副本路径）、Claude Code `claude mcp list` 显示 Connected、Pi `pi mcp list` 连上 4 个工具、Codex `app-server` 连上并通过网关调用 `mock/echo`。
+- 体积：`Agent Switch.app` 145 MB（`du -sh`；其中 sidecar 140.3 MB、主程序 4.9 MB），`ditto` 压成 zip 46.7 MB，`hdiutil create -format UDZO`（zlib 9 级，带“应用程序”快捷方式）的 `.dmg` 47.7 MB（47,680,615 字节）。Tauri 配置仍只打 `.app`，`.dmg` 只是量体积，没有加进构建。
+- 没有 Node 的环境（`env -i`，`PATH=/usr/bin:/bin`，临时 `HOME`、`AGENT_SWITCH_HOME`、`CLAUDE_CONFIG_DIR`、`CODEX_HOME`、`PI_CODING_AGENT_DIR`）：用 `.app` 里的 sidecar 和单独构建的 sidecar 分别跑 `tests/real/standalone.test.ts`，6 项全部通过：读内置能力表、列供应商、按能力比价、调用 Mock 工具、给三个客户端安装（都写成副本路径）、Claude Code `claude mcp list` 显示 Connected、Pi `pi mcp list` 连上 4 个工具、Codex `app-server` 连上并通过网关调用 `mock/echo`。
 - App 本身：`open` 启动时只给 `PATH=/usr/bin:/bin`，日志显示用的是 `Standalone(.../Contents/MacOS/agent-switch)`，`provider status` 92 ms 返回；`~/.agent-switch/bin` 里的旧副本被更新。
 - 挪走 App：安装 Pi 后删除整个 `.app`，`pi mcp list` 仍显示 connected 和 4 个工具。
 - 隔离属性：把 `.app` 压成 zip，给 zip 加上 Safari 下载时的 `com.apple.quarantine`，用“归档实用工具”解压（隔离属性传到每个文件），`spctl` 结果为 rejected。`open` 后系统弹出“未打开‘Agent Switch’ / Apple 无法验证……是否包含恶意软件”，只有“完成”和“移到废纸篓”，`syspolicyd` 日志 “Terminating process due to Gatekeeper rejection”，App 运行在 App Translocation 路径下且没有启动。执行 `xattr -cr` 后签名仍有效，再 `open` 没有弹窗，从原路径启动，界面经 sidecar 正常调用 CLI。
@@ -138,7 +140,7 @@ Node 版本选 v26.15.0（当前 LTS）。`node:sqlite` 在 v26 不再需要实�
 ## 影响
 
 - 根目录 `npm test` 不包含桌面端测试；桌面端在 `apps/desktop` 下单独 `npm test`。
-- `.app` 从约 5 MB 变成 145 MB，几乎全是 Node 运行时。每个架构单独打包。
+- `.app` 从约 5 MB 变成 145 MB，几乎全是 Node 运行时。Intel Mac 用不了。
 - 客户端用的是 `~/.agent-switch/bin` 里的副本。卸载 App 不会删它；要彻底清理，需要先在 App 里卸载各客户端，再删 `~/.agent-switch/bin`。
 - Node 安全更新要重新打 App：改 `build-sidecar.mjs` 里的版本号和校验，重新 `npm run app`。
 - 前端打包后约 1 MB JS（gzip 315 kB），有 Vite 体积警告，第一版不拆包。

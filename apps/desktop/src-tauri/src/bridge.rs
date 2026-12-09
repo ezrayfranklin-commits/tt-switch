@@ -317,10 +317,9 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    /// The sidecar built by scripts/build-sidecar.mjs for this Mac, if present.
+    /// The sidecar built by scripts/build-sidecar.mjs (Apple silicon only, ADR 0004), if present.
     fn built_sidecar() -> Option<PathBuf> {
-        let triple = if cfg!(target_arch = "aarch64") { "aarch64-apple-darwin" } else { "x86_64-apple-darwin" };
-        let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("binaries").join(format!("agent-switch-{triple}"));
+        let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("binaries").join("agent-switch-aarch64-apple-darwin");
         p.is_file().then_some(p)
     }
 

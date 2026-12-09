@@ -122,7 +122,7 @@ Then ask Claude Code something like "find a tool that searches Reddit and get th
 
 ### Install the app
 
-The app carries the CLI and its own Node runtime, so you need neither Node nor the command-line install. It is macOS only, one build per architecture (Apple silicon `aarch64`, Intel `x86_64`), about 145 MB installed (about 47 MB zipped).
+The app carries the CLI and its own Node runtime, so you need neither Node nor the command-line install. It runs only on Macs with Apple silicon (M1 or later); there is no Intel build. It is about 145 MB installed (about 47 MB zipped).
 
 1. Unzip it and drag `Agent Switch.app` into `/Applications`.
 2. Open it. The first time, macOS stops it with "“Agent Switch” Not Opened … Apple could not verify “Agent Switch” is free of malware". Allow it once in either of these ways:

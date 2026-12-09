@@ -2,11 +2,12 @@
 // Build the standalone Agent Switch CLI that the desktop app ships as a Tauri sidecar (ADR 0004).
 //
 //   1. Bundle the compiled CLI (repo root dist/, run `npm run build` there first) into one ES module with esbuild.
-//   2. Download the official Node.js binary for each target from nodejs.org and check it against SHASUMS256.txt.
+//   2. Download the official Node.js binary (darwin-arm64) from nodejs.org and check it against SHASUMS256.txt.
 //   3. Run that Node's own `--build-sea` to make a single executable application, with registry/ as assets.
-//   4. Ad-hoc sign it (required on Apple Silicon) and write src-tauri/binaries/agent-switch-<target triple>.
+//   4. Ad-hoc sign it (required on Apple Silicon) and write src-tauri/binaries/agent-switch-aarch64-apple-darwin.
 //
-// Usage: node scripts/build-sidecar.mjs [--arch arm64|x64|all]   (default: the Tauri target, else this Mac's arch)
+// Usage: node scripts/build-sidecar.mjs   (on an Apple silicon Mac)
+// Apple silicon (arm64) only: Ezra decided on 2026-12-09 not to ship an Intel build (ADR 0004).
 // Offline after the first run: downloads are cached in ~/.cache/agent-switch-node.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -18,7 +19,8 @@ import { build } from "esbuild";
 
 /** Node release the sidecar is built on. Needs >= 25.5 for `--build-sea`; 26 is the current LTS line. */
 const NODE_VERSION = "v26.15.0";
-const TRIPLES = { arm64: "aarch64-apple-darwin", x64: "x86_64-apple-darwin" };
+const ARCH = "arm64";
+const TRIPLE = "aarch64-apple-darwin";
 
 const desktop = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const root = path.resolve(desktop, "../..");
@@ -26,13 +28,10 @@ const work = path.join(desktop, "build", "sidecar");
 const cache = path.join(os.homedir(), ".cache", "agent-switch-node");
 const outDir = path.join(desktop, "src-tauri", "binaries");
 
+if (process.platform !== "darwin" || process.arch !== ARCH) throw new Error("build the sidecar on an Apple silicon Mac (macOS arm64 only)");
 // `tauri build --target <triple>` passes the target to beforeBuildCommand as TAURI_ENV_TARGET_TRIPLE.
-const fromTauri = { "aarch64-apple-darwin": "arm64", "x86_64-apple-darwin": "x64" }[process.env.TAURI_ENV_TARGET_TRIPLE ?? ""];
-const argIdx = process.argv.indexOf("--arch");
-const want = argIdx > 0 ? process.argv[argIdx + 1] : (fromTauri ?? process.arch);
-const archs = want === "all" ? ["arm64", "x64"] : [want];
-for (const a of archs) if (!TRIPLES[a]) throw new Error(`unsupported arch ${a} (macOS arm64 or x64 only)`);
-if (process.platform !== "darwin") throw new Error("the sidecar build is macOS only for now");
+const target = process.env.TAURI_ENV_TARGET_TRIPLE;
+if (target && target !== TRIPLE) throw new Error(`unsupported target ${target}: the app is built for ${TRIPLE} only`);
 
 const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { stdio: "inherit", ...opts });
 
@@ -89,13 +88,11 @@ for (const f of fs.readdirSync(registry, { recursive: true })) {
   if (fs.statSync(abs).isFile() && f.endsWith(".json")) assets[`registry/${f.split(path.sep).join("/")}`] = abs;
 }
 
-for (const arch of archs) {
-  const node = officialNode(arch);
-  // `--build-sea` needs Node >= 25.5, so run the official Node for this Mac and point `executable` at the
-  // target's Node (cross-arch builds must not use a code cache or snapshot, both are off).
-  const builder = officialNode(process.arch);
-  const output = path.join(outDir, `agent-switch-${TRIPLES[arch]}`);
-  const config = path.join(work, `sea-${arch}.json`);
+{
+  // `--build-sea` needs Node >= 25.5, so the official Node builds its own single executable.
+  const node = officialNode(ARCH);
+  const output = path.join(outDir, `agent-switch-${TRIPLE}`);
+  const config = path.join(work, `sea-${ARCH}.json`);
   fs.writeFileSync(
     config,
     JSON.stringify(
@@ -115,9 +112,9 @@ for (const arch of archs) {
       2,
     ),
   );
-  run(builder, ["--build-sea", config]);
+  run(node, ["--build-sea", config]);
   run("codesign", ["--sign", "-", "--force", output]);
   const mb = (fs.statSync(output).size / 1048576).toFixed(1);
-  console.log(`sidecar ${TRIPLES[arch]}: ${path.relative(desktop, output)} (${mb} MB, Node ${NODE_VERSION})`);
+  console.log(`sidecar ${TRIPLE}: ${path.relative(desktop, output)} (${mb} MB, Node ${NODE_VERSION})`);
 }
-fs.copyFileSync(path.join(path.dirname(officialNode(archs[0])), "..", "LICENSE"), path.join(outDir, "NODE-LICENSE.txt"));
+fs.copyFileSync(path.join(path.dirname(officialNode(ARCH)), "..", "LICENSE"), path.join(outDir, "NODE-LICENSE.txt"));
