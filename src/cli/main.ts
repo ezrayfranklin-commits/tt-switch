@@ -29,7 +29,7 @@ import { dataDir, ensureDir } from "../core/fsutil.js";
 import { redact, redactString } from "../core/redact.js";
 import { unroutableReason } from "../core/capabilities.js";
 import type { CapabilityComparison } from "../core/router.js";
-import { STATUS_LABEL } from "../core/routing.js";
+import { explainChoice, STATUS_LABEL } from "../core/routing.js";
 import { type Billing, type ProviderConfig, type RoutingStrategy, type SecretRef, STRATEGIES } from "../core/types.js";
 import { createGatewayServer } from "../gateway/server.js";
 import { logErr, openRuntime } from "./runtime.js";
@@ -37,6 +37,16 @@ import { logErr, openRuntime } from "./runtime.js";
 const out = (s = ""): void => {
   process.stdout.write(s + "\n");
 };
+
+/** Machine-readable output for the desktop app and scripts. Always redacted. */
+const printJson = (v: unknown): void => out(JSON.stringify(redact(v), null, 2));
+
+/** Clients the desktop app knows about. Only Claude Code is supported on this branch. */
+const CLIENTS = [
+  { id: "claude", name: "Claude Code", supported: true },
+  { id: "codex", name: "Codex", supported: false },
+  { id: "pi", name: "Pi", supported: false },
+] as const;
 
 async function readStdin(): Promise<string> {
   if (process.stdin.isTTY) process.stderr.write("Paste the key, then press Enter and Ctrl-D: ");
@@ -142,7 +152,9 @@ export async function main(argv: string[]): Promise<void> {
   provider
     .command("presets")
     .description("List provider presets (endpoint, auth method, where to get a key)")
-    .action(() => {
+    .option("--json", "JSON output")
+    .action((o: { json?: boolean }) => {
+      if (o.json) return printJson(PRESETS);
       for (const p of PRESETS) {
         out(`${p.kind}  ${p.name}: ${p.description}`);
         if (p.endpoint) out(`    endpoint: ${p.endpoint}`);
@@ -223,6 +235,49 @@ export async function main(argv: string[]): Promise<void> {
     });
 
   provider
+    .command("status")
+    .description("Providers with key status and supported methods (never prints key values)")
+    .option("--json", "JSON output")
+    .action((o: { json?: boolean }) => {
+      const cfg = loadConfig();
+      const rows = cfg.providers.map((p) => {
+        const preset = PRESETS.find((x) => x.kind === p.kind);
+        let methods: string[] = [];
+        let hasKey: boolean | null = null;
+        let error: string | undefined;
+        try {
+          const a = createAdapter(p);
+          methods = a.capabilities().methods;
+          hasKey = a.hasCredentials ? a.hasCredentials() : null;
+        } catch (e) {
+          error = (e as Error).message;
+        }
+        return {
+          id: p.id,
+          name: p.name,
+          kind: p.kind,
+          enabled: p.enabled,
+          billing: p.billing ?? "default",
+          paidAllowed: p.authorization.allowPaid,
+          maxCostPerCallUsd: p.authorization.maxCostPerCallUsd ?? null,
+          needsKey: Boolean(preset?.keyEnv),
+          hasKey,
+          keyRef: describeSecretRef(p.auth),
+          signupUrl: preset?.signupUrl ?? null,
+          endpoint: p.transport ? (p.transport.type === "stdio" ? `stdio ${p.transport.command}` : p.transport.url) : (p.endpoint ?? null),
+          canTest: methods.includes("testConnection"),
+          canBalance: methods.includes("getBalance"),
+          methods,
+          importedFrom: p.importedFrom ?? null,
+          error,
+        };
+      });
+      if (o.json) return printJson(rows);
+      if (!rows.length) return out("No providers. Run: agent-switch init");
+      for (const r of rows) out(`${r.enabled ? "●" : "○"} ${r.id.padEnd(18)} key=${r.keyRef}${r.needsKey && !r.hasKey ? " (需要 Key / key required)" : ""} methods=${r.methods.join(",")}`);
+    });
+
+  provider
     .command("remove <id>")
     .description("Remove a provider and its stored secrets")
     .action((id: string) => {
@@ -265,12 +320,18 @@ export async function main(argv: string[]): Promise<void> {
   provider
     .command("test <id>")
     .description("Manual connection test (free, makes no paid calls)")
-    .action(async (id: string) => {
+    .option("--json", "JSON output")
+    .action(async (id: string, o: { json?: boolean }) => {
       const p = getProvider(loadConfig(), id);
       const adapter = createAdapter(p);
-      if (!adapter.testConnection) return out(`${id}: no connection test available`);
+      if (!adapter.testConnection) return o.json ? printJson({ id, supported: false, ok: false, message: "no connection test available" }) : out(`${id}: no connection test available`);
       const r = await adapter.testConnection();
       await adapter.close?.();
+      if (o.json) {
+        printJson({ id, supported: true, ...r });
+        if (!r.ok) process.exitCode = 1;
+        return;
+      }
       out(`${r.ok ? "OK  " : "FAIL"} ${id}: ${r.message}`);
       if (r.details) out(JSON.stringify(redact(r.details), null, 2));
       if (!r.ok) process.exitCode = 1;
@@ -279,12 +340,14 @@ export async function main(argv: string[]): Promise<void> {
   provider
     .command("balance <id>")
     .description("Read the provider account balance (free read, needs a key)")
-    .action(async (id: string) => {
+    .option("--json", "JSON output")
+    .action(async (id: string, o: { json?: boolean }) => {
       const p = getProvider(loadConfig(), id);
       const adapter = createAdapter(p);
-      if (!adapter.getBalance) return out(`${id}: balance not supported by this provider`);
+      if (!adapter.getBalance) return o.json ? printJson({ id, supported: false }) : out(`${id}: balance not supported by this provider`);
       try {
         const b = await adapter.getBalance();
+        if (o.json) return printJson({ id, supported: true, usd: b.value, source: b.source, note: b.note ?? null, checkedAt: b.checkedAt ?? null });
         out(`${id}: $${b.value} (${b.source}${b.note ? `, ${b.note}` : ""})`);
       } finally {
         await adapter.close?.();
@@ -313,12 +376,14 @@ export async function main(argv: string[]): Promise<void> {
     .argument("<client>", "claude")
     .description(`Add the "${SERVER_KEY}" MCP server to Claude Code (user scope, ~/.claude.json). Backs up first.`)
     .option("--dry-run", "print the entry without writing")
-    .action((client: string, o: { dryRun?: boolean }) => {
+    .option("--json", "JSON output")
+    .action((client: string, o: { dryRun?: boolean; json?: boolean }) => {
       if (client !== "claude") throw new Error("Only 'claude' (Claude Code) is supported in v0.1");
       ensureDir(dataDir());
       const entry = serveEntry();
       const r = installServer(entry, { backupDir: backupsDir(), dryRun: o.dryRun });
-      if (o.dryRun) out(`Would write mcpServers["${SERVER_KEY}"] in ${r.file}:\n${JSON.stringify(entry, null, 2)}`);
+      if (o.json) printJson({ client, action: "install", dryRun: Boolean(o.dryRun), ...r, entry });
+      else if (o.dryRun) out(`Would write mcpServers["${SERVER_KEY}"] in ${r.file}:\n${JSON.stringify(entry, null, 2)}`);
       else if (!r.changed) out(`Already installed in ${r.file}.`);
       else out(`Installed "${SERVER_KEY}" in ${r.file}${r.backup ? ` (backup: ${r.backup})` : ""}. Restart Claude Code, then check with: claude mcp list`);
     });
@@ -328,10 +393,28 @@ export async function main(argv: string[]): Promise<void> {
     .argument("<client>", "claude")
     .description(`Remove the "${SERVER_KEY}" MCP server from Claude Code. Backs up first.`)
     .option("--dry-run", "show without writing")
-    .action((client: string, o: { dryRun?: boolean }) => {
+    .option("--json", "JSON output")
+    .action((client: string, o: { dryRun?: boolean; json?: boolean }) => {
       if (client !== "claude") throw new Error("Only 'claude' (Claude Code) is supported in v0.1");
       const r = uninstallServer({ backupDir: backupsDir(), dryRun: o.dryRun });
+      if (o.json) return printJson({ client, action: "uninstall", dryRun: Boolean(o.dryRun), ...r });
       out(!r.changed ? "Not installed." : o.dryRun ? `Would remove from ${r.file}` : `Removed from ${r.file}${r.backup ? ` (backup: ${r.backup})` : ""}`);
+    });
+
+  program
+    .command("clients")
+    .description("Agent clients and whether Agent Switch is installed in each")
+    .option("--json", "JSON output")
+    .action((o: { json?: boolean }) => {
+      const rows = CLIENTS.map((c) => {
+        if (c.id !== "claude") return { ...c, installed: null, file: null, entry: null, note: "not supported on this version yet" };
+        const file = claudeJsonPath();
+        const found = readClaudeServers().find((s) => s.name === SERVER_KEY);
+        const entry = found ? { type: found.entry.type ?? null, command: found.entry.command ?? null, args: found.entry.args ?? [] } : null;
+        return { ...c, installed: Boolean(found), file, entry, note: null };
+      });
+      if (o.json) return printJson(rows);
+      for (const r of rows) out(`${r.id.padEnd(8)} ${r.name.padEnd(12)} ${!r.supported ? "not supported yet" : r.installed ? `installed (${r.file})` : "not installed"}`);
     });
 
   // ---- tools (same code path as the MCP meta-tools)
@@ -351,9 +434,16 @@ export async function main(argv: string[]): Promise<void> {
     .description("Search tools across providers")
     .option("--provider <id>")
     .option("--limit <n>", "max results", (v) => parseInt(v, 10), 10)
-    .action(async (q: string[], o: { provider?: string; limit: number }) => {
+    .option("--json", "JSON output")
+    .action(async (q: string[], o: { provider?: string; limit: number; json?: boolean }) => {
       const { router, storage } = openRuntime({ verbose: false });
       const { hits, errors } = await router.search(q.join(" "), { limit: o.limit, provider: o.provider });
+      if (o.json) {
+        printJson({ query: q.join(" "), hits, errors });
+        await router.close();
+        storage.close();
+        return;
+      }
       for (const h of hits) {
         const price = h.priceUsd == null ? `price unknown` : `$${h.priceUsd} ${h.priceModel ?? ""} (${h.priceSource})`;
         out(`${h.id}\n    ${h.billing} · ${price}\n    ${h.description}`);
@@ -405,8 +495,27 @@ export async function main(argv: string[]): Promise<void> {
   program
     .command("capabilities")
     .description("List standard capabilities (same job, several providers)")
-    .action(() => {
+    .option("--json", "JSON output")
+    .action((o: { json?: boolean }) => {
       const { router, storage } = openRuntime({ verbose: false });
+      if (o.json) {
+        printJson(
+          router.registry.list().map((c) => ({
+            id: c.id,
+            title: c.title,
+            description: c.description,
+            keywords: c.keywords ?? [],
+            sideEffect: c.sideEffect,
+            safeRetry: c.safeRetry,
+            cacheable: c.cacheable,
+            routable: unroutableReason(c) === null,
+            unroutableReason: unroutableReason(c),
+            implementations: c.implementations.map((i) => ({ id: i.id, upstream: i.upstream, platforms: Object.keys(i.providers) })),
+          })),
+        );
+        storage.close();
+        return;
+      }
       for (const c of router.registry.list()) {
         const impls = c.implementations.map((i) => `${i.id}[${Object.keys(i.providers).join(",")}]`).join(" ");
         const why = unroutableReason(c);
@@ -435,15 +544,24 @@ export async function main(argv: string[]): Promise<void> {
     .description("Show which provider would be called and in what order (dry run, no calls made)")
     .addOption(strategyOption())
     .option("--provider <id>", "for --strategy manual: provider ids in order (repeatable)", collect)
-    .action(async (capId: string, o: { strategy?: RoutingStrategy; provider?: string[] }) => {
+    .option("--json", "JSON output: the comparison plus the chosen tool and why")
+    .action(async (capId: string, o: { strategy?: RoutingStrategy; provider?: string[]; json?: boolean }) => {
       const { router, storage } = openRuntime({ verbose: false });
       const c = await router.compare(capId, { strategy: o.strategy, providers: o.provider });
-      if (!c.plan.order.length) {
+      if (o.json) {
+        const { plan, ...rest } = c;
+        const chosen = plan.order[0];
+        printJson({
+          ...rest,
+          chosen: chosen?.toolId ?? null,
+          explanation: chosen ? explainChoice(plan, chosen) : `No callable provider for ${capId} under ${c.strategy}.`,
+          statusLabels: STATUS_LABEL,
+        });
+      } else if (!c.plan.order.length) {
         out(`No callable provider for ${capId} under ${c.strategy}.`);
         for (const x of c.candidates) out(`  ${x.toolId}: ${STATUS_LABEL[x.status]} - ${x.reason}`);
         process.exitCode = 1;
       } else {
-        const { explainChoice } = await import("../core/routing.js");
         out(explainChoice(c.plan, c.plan.order[0]));
         c.plan.order.forEach((x, i) => out(`  ${i + 1}. ${x.toolId} (${x.billing === "free" ? "free" : `$${x.priceUsd} ${x.priceSource}`})`));
         if (c.sideEffect) out("Side-effect capability: only the first provider is tried.");
@@ -457,7 +575,8 @@ export async function main(argv: string[]): Promise<void> {
     .description(`Show or set the default routing strategy (${STRATEGIES.join(" | ")}) and provider order`)
     .option("--order <ids>", "comma-separated provider preference order (free-first paid fallback, manual, tie-break); '' to clear")
     .option("--max-attempts <n>", "max providers tried for one read-only capability call", (v) => parseInt(v, 10))
-    .action((name: string | undefined, o: { order?: string; maxAttempts?: number }) => {
+    .option("--json", "JSON output")
+    .action((name: string | undefined, o: { order?: string; maxAttempts?: number; json?: boolean }) => {
       const cfg = loadConfig();
       const r = { ...(cfg.routing ?? {}) };
       if (name !== undefined) {
@@ -477,6 +596,8 @@ export async function main(argv: string[]): Promise<void> {
         cfg.routing = r;
         saveConfig(cfg);
       }
+      if (o.json)
+        return printJson({ strategy: r.strategy ?? "free-first", isDefault: !r.strategy, providerOrder: r.providerOrder ?? [], maxAttempts: r.maxAttempts ?? 3, strategies: STRATEGIES });
       out(`strategy: ${r.strategy ?? "free-first"}${r.strategy ? "" : " (default)"}`);
       out(`provider order: ${r.providerOrder?.join(", ") ?? "(config order)"}`);
       out(`max attempts: ${r.maxAttempts ?? 3}`);
@@ -486,9 +607,15 @@ export async function main(argv: string[]): Promise<void> {
   budget
     .command("show", { isDefault: true })
     .description("Show limits and spend in the current window")
-    .action(() => {
+    .option("--json", "JSON output")
+    .action((o: { json?: boolean }) => {
       const { router, storage } = openRuntime({ verbose: false });
       const b = router.budgetView();
+      if (o.json) {
+        printJson(b);
+        storage.close();
+        return;
+      }
       out(`per call: ${b.maxPerCallUsd == null ? "provider limits only" : `$${b.maxPerCallUsd}`}`);
       out(`total: ${b.maxTotalUsd == null ? "no cap" : `$${b.maxTotalUsd} per ${b.window}`}`);
       out(`spent this ${b.window === "all" ? "lifetime" : b.window}: $${b.spentUsd}${b.remainingUsd == null ? "" : `, left $${b.remainingUsd}`}`);
@@ -501,14 +628,20 @@ export async function main(argv: string[]): Promise<void> {
     .option("--max-total-usd <usd>", "total spend cap per window", parseUsd)
     .addOption(new Option("--window <w>", "window for the total cap").choices(["day", "month", "all"]))
     .option("--clear", "remove all global limits")
-    .action((o: { maxPerCallUsd?: number; maxTotalUsd?: number; window?: "day" | "month" | "all"; clear?: boolean }) => {
+    .option("--no-max-per-call", "remove the global per-call ceiling")
+    .option("--no-max-total", "remove the total cap")
+    .option("--json", "JSON output")
+    .action((o: { maxPerCallUsd?: number; maxTotalUsd?: number; window?: "day" | "month" | "all"; clear?: boolean; maxPerCall?: boolean; maxTotal?: boolean; json?: boolean }) => {
       const cfg = loadConfig();
       const b = o.clear ? {} : { ...(cfg.budget ?? {}) };
       if (o.maxPerCallUsd !== undefined) b.maxPerCallUsd = o.maxPerCallUsd;
       if (o.maxTotalUsd !== undefined) b.maxTotalUsd = o.maxTotalUsd;
       if (o.window) b.window = o.window;
+      if (o.maxPerCall === false) delete b.maxPerCallUsd;
+      if (o.maxTotal === false) delete b.maxTotalUsd;
       cfg.budget = Object.keys(b).length ? b : undefined;
       saveConfig(cfg);
+      if (o.json) return printJson(cfg.budget ?? {});
       out(`saved: ${JSON.stringify(cfg.budget ?? {})}`);
     });
 
@@ -516,8 +649,14 @@ export async function main(argv: string[]): Promise<void> {
     .command("logs")
     .description("Recent calls (arguments are redacted)")
     .option("--limit <n>", "rows", (v) => parseInt(v, 10), 20)
-    .action((o: { limit: number }) => {
+    .option("--json", "JSON output (newest first)")
+    .action((o: { limit: number; json?: boolean }) => {
       const { storage } = openRuntime({ verbose: false });
+      if (o.json) {
+        printJson(storage.recentCalls(o.limit));
+        storage.close();
+        return;
+      }
       for (const r of storage.recentCalls(o.limit).reverse()) {
         out(
           `${r.ts} ${String(r.status).padEnd(7)} ${r.provider}/${r.tool}${r.cost_usd != null ? ` $${r.cost_usd}` : ""}${r.request_id ? ` [${r.request_id}${r.attempt ? `#${r.attempt}` : ""}]` : ""}${r.reason ? ` - ${r.reason}` : ""}`,
