@@ -66,7 +66,7 @@ The `-mcp` presets wrap the platform's official MCP server and expose only an al
 
 ### Standard capabilities and routing
 
-A capability is one job that several providers sell under different tool names, e.g. `reddit.search`. Each one is a JSON file in [registry/capabilities](registry/capabilities) with input/output schemas and a mapping per provider. Only tools that hit the same upstream API with the same parameters are listed; look-alikes that were rejected, and why, are in [registry/excluded.json](registry/excluded.json). See [ADR 0002](docs/adr/0002-capabilities-and-routing.md).
+A capability is one job that several providers sell under different tool names, e.g. `reddit.search`. Each one is a JSON file in [registry/capabilities](registry/capabilities) with input/output schemas and a mapping per provider. Only tools that hit the same upstream API with the same parameters, on at least two platforms, are listed; tools only one platform offers and look-alikes that were rejected, and why, are in [registry/excluded.json](registry/excluded.json). See [ADR 0002](docs/adr/0002-capabilities-and-routing.md).
 
 ```bash
 agent-switch capabilities                         # list capabilities and their implementations
@@ -82,11 +82,11 @@ agent-switch budget                                   # limits and spend in the 
 | Strategy | Picks |
 | --- | --- |
 | `free-only` | only free tools |
-| `free-first` (default) | free tools first, then authorized paid tools in your provider order |
-| `lowest-cost` | cheapest known price; unknown prices are never picked |
+| `free-first` (default) | free tools first; if none can be called, authorized paid tools from cheapest to most expensive (equal prices: your provider order). Unknown prices are never picked |
+| `lowest-cost` | cheapest known price (equal prices: your provider order); unknown prices are never picked |
 | `manual` | your provider order only (`--provider a --provider b`, or `strategy manual --order a,b`) |
 
-Each price shows its source: `official-live`, `local-estimate`, `manual` or `unknown`. A provider without a key still appears in the table as "需要 Key (key required)" but is never called. Read-only capabilities fail over to the next provider and log each attempt. Capabilities with side effects, or a call whose outcome is unknown, never fail over automatically. In MCP, `search_tools` adds a `capabilities` comparison and `call_tool` accepts `capability`, `strategy`, `providers` and `request_id`. Native `provider/tool` calls work as before.
+Each price shows its source: `official-live`, `local-estimate`, `manual` or `unknown`. A provider without a key still appears in the table as "需要 Key (key required)" but is never called. A capability with no implementation on two platforms stays listed but shows as not routable and is never called. Read-only capabilities fail over to the next provider and log each attempt. Capabilities with side effects, or a call whose outcome is unknown, never fail over automatically. In MCP, `search_tools` adds a `capabilities` comparison and `call_tool` accepts `capability`, `strategy`, `providers` and `request_id`. Native `provider/tool` calls work as before.
 
 Then ask Claude Code something like "find a tool that searches Reddit and get the top posts about MCP".
 

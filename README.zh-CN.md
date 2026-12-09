@@ -66,7 +66,7 @@ agent-switch provider set fs --billing free                       # MCP 服务�
 
 ### 标准能力和路由
 
-标准能力指多个供应商都在卖、只是工具名不同的同一件事，例如 `reddit.search`。每个能力是 [registry/capabilities](registry/capabilities) 下的一个 JSON 文件，包含输入输出 Schema 和每个供应商的参数映射。只收录调用同一上游接口、参数一致的工具；看起来相似但被排除的工具及原因见 [registry/excluded.json](registry/excluded.json)。设计说明见 [ADR 0002](docs/adr/0002-capabilities-and-routing.md)。
+标准能力指多个供应商都在卖、只是工具名不同的同一件事，例如 `reddit.search`。每个能力是 [registry/capabilities](registry/capabilities) 下的一个 JSON 文件，包含输入输出 Schema 和每个供应商的参数映射。只收录调用同一上游接口、参数一致，并且至少两家平台都提供的工具；只有一家平台提供的工具和看起来相似但被排除的工具，原因都写在 [registry/excluded.json](registry/excluded.json)。设计说明见 [ADR 0002](docs/adr/0002-capabilities-and-routing.md)。
 
 ```bash
 agent-switch capabilities                         # 列出能力及各自的实现
@@ -82,11 +82,11 @@ agent-switch budget                                   # 查看上限和当前周
 | 策略 | 选择方式 |
 | --- | --- |
 | `free-only` | 只用免费工具 |
-| `free-first`（默认） | 先用免费工具，再按你设定的供应商顺序使用已授权的付费工具 |
-| `lowest-cost` | 选已知价格最低的；价格未知的不会被选中 |
+| `free-first`（默认） | 先用免费工具；没有可用的免费工具时，按价格从低到高使用已授权的付费工具（同价时按你设定的供应商顺序）。价格未知的不会被选中 |
+| `lowest-cost` | 选已知价格最低的（同价时按你设定的供应商顺序）；价格未知的不会被选中 |
 | `manual` | 只按你给的供应商顺序（`--provider a --provider b`，或 `strategy manual --order a,b`） |
 
-每个价格都标明来源：`official-live`（官方实时）、`local-estimate`（本地估算）、`manual`（手动）或 `unknown`（未知）。没有配置密钥的供应商仍会出现在对比表里，标为“需要 Key”，但不会被调用。只读能力失败时会换下一个供应商，每次尝试都写入日志。有副作用的能力，或者结果状态未知的调用，不会自动换供应商。在 MCP 里，`search_tools` 会额外返回 `capabilities` 比价结果，`call_tool` 支持 `capability`、`strategy`、`providers` 和 `request_id` 参数。原来的 `供应商/工具` 调用方式不变。
+每个价格都标明来源：`official-live`（官方实时）、`local-estimate`（本地估算）、`manual`（手动）或 `unknown`（未知）。没有配置密钥的供应商仍会出现在对比表里，标为“需要 Key”，但不会被调用。没有任何实现满足“两家平台都提供”的能力仍会列出，但标为不可路由，不会被调用。只读能力失败时会换下一个供应商，每次尝试都写入日志。有副作用的能力，或者结果状态未知的调用，不会自动换供应商。在 MCP 里，`search_tools` 会额外返回 `capabilities` 比价结果，`call_tool` 支持 `capability`、`strategy`、`providers` 和 `request_id` 参数。原来的 `供应商/工具` 调用方式不变。
 
 之后可以直接对 Claude Code 说：“找一个能搜索 Reddit 的工具，查一下关于 MCP 的热门帖子。”
 

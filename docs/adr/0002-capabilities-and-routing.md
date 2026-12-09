@@ -33,7 +33,7 @@ v0.1 只能按 `<provider>/<tool>` 调用某一家的某个工具。同一个上
 1. **同一上游端点。** 两家目录指向同一上游的同一路径（例如都是 `api.scrapecreators.com/v1/reddit/search`）。路径不同的不算，即使同一家上游（crawl4ai 在 Treg 是 `/tools/search`，在 o11 是 `/search`）。
 2. **标准输入用到的参数，两边名字、类型、取值完全一样。** 标准输入不用的可选参数可以一边多一边少（例如 o11 多一个上游自带的 `original_audio`）。若一边多出的是聚合商自己的后处理参数（anyapi 在 Treg 上的 `fields/max_items/summary/jq`），说明返回被包装过，默认返回形状无法确认一致，排除。
 3. **返回能映射到标准输出。** 至少有一份示例返回（Treg `example_response` 或上游 OpenAPI 示例）能按映射规则得到标准输出。o11 目录的 `response.schemaStatus` 都是 `not_captured`，所以 o11 一侧的返回依据是“同一上游端点 + o11 文档说明原样转发”，在注册表里如实标注。
-4. **单一目录的实现**（只有 Treg 收录）可以收录，前提是该目录同时给了参数契约和示例返回，并在 `evidence` 里写明。
+4. **至少两家平台收录。** 一个实现必须有至少两家平台（Treg、o11、Monid 等）指向同一上游路径才算进标准能力。只有一家收录的实现（如 Treg 上的 crawl4ai `/tools/search`、`/tools/scrape`）即使契约和示例齐全，也移到 `registry/excluded.json`，标 `"rule": "single-platform"`，等第二家平台收录同一路径后再加回。（2026-12-09 Ezra 决定，见文末。）
 
 ### 幂等与重试语义（各家原生机制）
 
@@ -67,16 +67,19 @@ o11 的 receipt 有 `unknown` 状态，文档要求“保留 call ID，让钱包
 | `paid_not_authorized` 未授权付费 | 付费，但该供应商没开 `--allow-paid` | 否 |
 | `over_cap` / `over_budget` | 超过单次上限 / 超过总预算 | 否 |
 | `unavailable` 不可用 | 目录说暂不能执行（如 o11 `requires_adapter`）或查不到 | 否 |
+| `single_platform` 单平台实现 | 该实现只有一家平台收录（本地覆盖的注册表文件也会被校验拒绝，这里是兜底） | 否，只出现在比价里 |
 | `excluded_by_strategy` | 被当前策略排除（如 Free Only 下的付费工具） | 否 |
 
 排序规则：
 
 - **Free Only**：只保留免费候选。
-- **Free First**：免费候选在前；付费候选在后，按“供应商偏好顺序”（`routing.providerOrder`，默认是配置文件里的顺序）排列，同一供应商内再按价格。
+- **Free First**：免费候选在前；没有可调用的免费候选时，付费候选按价格从低到高回退，排序与 Lowest Cost 相同。价格未知的付费候选标 `price_unknown`，不参加自动付费路由。
 - **Lowest Cost**：所有价格已知的候选按价格从低到高。
 - **Manual**：只用用户给出的供应商顺序（调用参数 `providers` 或 `routing.providerOrder`），不在列表里的排除。
 
-同价时依次比较：价格来源可信度（official-live > manual > local-estimate）→ 供应商偏好顺序 → 工具 ID 字典序。相同输入永远得到相同顺序。
+同价时依次比较：供应商偏好顺序（`routing.providerOrder`，未列出的按配置文件顺序）→ 价格来源可信度（official-live > manual > local-estimate）→ 工具 ID 字典序。相同输入永远得到相同顺序。
+
+能力层面：如果一个能力的所有实现都不满足“至少两家平台”，能力定义保留（`implementations` 可以为空），但标为当前不可路由：`compare` / `search_tools` 返回 `routable: false` 和原因，`call` 直接拒绝，不发出任何请求。
 
 ### 3. 预算与扣费安全
 
@@ -122,8 +125,15 @@ o11 的 receipt 有 `unknown` 状态，文档要求“保留 call ID，让钱包
 - 没配 Key 也能看到完整比价，Agent 和用户能看出差价和“需要 Key”的原因。
 - 现在没有任何账号，o11 和 Monid 包装后的返回体（`rec.result`、`run.output`）是否就是上游原样返回，没有经过真实调用验证。注册表支持按供应商写 `outputRoot`，验证后再填。
 
-## 待 Ezra 决定
+## 已决定（Ezra，2026-12-09）
 
-1. 默认策略用 Free First 还是 Lowest Cost（当前默认 Free First）。
-2. Free First 的付费回退按供应商偏好顺序还是按价格（当前按偏好顺序，与 Lowest Cost 区分开）。
-3. 是否允许把只在一家目录收录的实现（如 Treg 上的 crawl4ai）纳入能力（当前允许，并标注证据）。
+1. **默认策略保持 Free First。**
+2. **Free First 的付费回退按价格从低到高**，与 Lowest Cost 排序相同；价格相同时再看供应商偏好顺序。价格未知的付费工具仍不参加自动付费路由。
+3. **只在一家平台收录的实现不算进标准能力，至少两家平台都提供才行。** 实现层面由注册表 Schema（`providers` 至少 2 项）和路由状态 `single_platform` 双重把关；能力层面没有合格实现时保留定义、标为不可路由。
+
+按此调整后的影响：
+
+- `web.search` 移除 Treg 独有的 `crawl4ai-tools`（Treg $0.00015，原本是最便宜的一项），剩 perplexity、perplexity-fast、branddev，都在 Treg 和 o11 两家。
+- `web.scrape` 移除 Treg 独有的 `crawl4ai-tools`，剩 branddev、scrapegraphai、olostep，都在 Treg 和 o11 两家。
+- `reddit.search`、`youtube.get_transcript` 不受影响（ScrapeCreators 在 Treg、o11、Monid 三家）。
+- 目前没有能力因此变成只剩一家平台或没有实现，四个能力都可路由。
