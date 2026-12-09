@@ -1,5 +1,6 @@
 import { redactString, registerSecret } from "../core/redact.js";
 import type { CallOptions, CallResult, ProviderAdapter, ProviderCapabilities, TestResult, ToolInfo } from "../core/types.js";
+import { type ContractParam, type FetchFn, paramSchema, truncate } from "./common.js";
 
 /**
  * Treg adapter (https://treg.to). Uses the public HTTP API:
@@ -10,8 +11,6 @@ import type { CallOptions, CallResult, ProviderAdapter, ProviderCapabilities, Te
  * The catalog has thousands of endpoints, so it is searched remotely instead of listed.
  */
 
-type FetchFn = typeof fetch;
-
 export interface TregOptions {
   id: string;
   baseUrl?: string;
@@ -20,14 +19,7 @@ export interface TregOptions {
   timeoutMs?: number;
 }
 
-interface TregParam {
-  type?: string;
-  required?: boolean;
-  note?: string;
-  enum?: unknown[];
-  example?: unknown;
-  format?: string;
-}
+type TregParam = ContractParam;
 
 interface TregCost {
   type?: string;
@@ -59,18 +51,6 @@ export interface TregEndpoint {
   status?: string | null;
   superseded_by?: string | null;
   input?: { queryParams?: Record<string, TregParam>; body?: Record<string, TregParam>; pathParams?: Record<string, TregParam>; bodyType?: string; note?: string };
-}
-
-const MAX_RESULT_CHARS = 100_000;
-const JSON_TYPES = new Set(["string", "number", "integer", "boolean", "array", "object"]);
-
-function paramSchema(p: TregParam): Record<string, unknown> {
-  const s: Record<string, unknown> = {};
-  if (p.type && JSON_TYPES.has(p.type)) s.type = p.type;
-  if (p.note) s.description = p.note;
-  if (Array.isArray(p.enum)) s.enum = p.enum;
-  if (p.example !== undefined) s.examples = [p.example];
-  return s;
 }
 
 export function endpointToTool(e: TregEndpoint): ToolInfo {
@@ -202,8 +182,7 @@ export class TregAdapter implements ProviderAdapter {
       body: method === "GET" ? undefined : JSON.stringify(body),
       signal: opts.signal ?? AbortSignal.timeout(this.timeoutMs),
     });
-    let text = await res.text();
-    if (text.length > MAX_RESULT_CHARS) text = text.slice(0, MAX_RESULT_CHARS) + `\n…[truncated ${text.length - MAX_RESULT_CHARS} chars]`;
+    const text = truncate(await res.text());
     const micro = res.headers.get("x-treg-cost-micro");
     const callId = res.headers.get("x-treg-call-id") ?? undefined;
     const costUsd =

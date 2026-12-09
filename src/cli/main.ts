@@ -115,7 +115,7 @@ export async function main(argv: string[]): Promise<void> {
 
   provider
     .command("add <preset>")
-    .description("Add a provider from a preset: mock | treg | mcp")
+    .description(`Add a provider from a preset: ${PRESETS.map((x) => x.kind).join(" | ")}`)
     .option("--id <id>", "provider id (default: preset name)")
     .option("--name <name>", "display name")
     .option("--endpoint <url>", "override the preset endpoint")
@@ -235,6 +235,21 @@ export async function main(argv: string[]): Promise<void> {
       out(`${r.ok ? "OK  " : "FAIL"} ${id}: ${r.message}`);
       if (r.details) out(JSON.stringify(redact(r.details), null, 2));
       if (!r.ok) process.exitCode = 1;
+    });
+
+  provider
+    .command("balance <id>")
+    .description("Read the provider account balance (free read, needs a key)")
+    .action(async (id: string) => {
+      const p = getProvider(loadConfig(), id);
+      const adapter = createAdapter(p);
+      if (!adapter.getBalance) return out(`${id}: balance not supported by this provider`);
+      try {
+        const b = await adapter.getBalance();
+        out(`${id}: $${b.value} (${b.source}${b.note ? `, ${b.note}` : ""})`);
+      } finally {
+        await adapter.close?.();
+      }
     });
 
   // ---- import / install

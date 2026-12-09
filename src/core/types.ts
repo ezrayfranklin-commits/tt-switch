@@ -59,7 +59,7 @@ export type AdapterMethod =
   | "describeTool"
   | "callTool"
   | "testConnection"
-  | "getBalance"; // reserved
+  | "getBalance";
 
 export interface ProviderCapabilities {
   methods: AdapterMethod[];
