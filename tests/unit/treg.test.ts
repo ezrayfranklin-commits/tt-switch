@@ -106,6 +106,22 @@ describe("treg adapter (mocked HTTP)", () => {
     expect(JSON.parse(String(call.init.body))).toEqual({ domain: "example.com", full_name: "Ann Lee" });
   });
 
+  it("forwards the idempotency key and classifies failures for routing", async () => {
+    const f = fakeFetch((url) =>
+      url.includes("/call/")
+        ? url.includes("blocked")
+          ? { status: 451, body: { error: "blocked" } }
+          : { status: 402, body: { error: "balance" }, headers: { "X-Treg-Error": "1", "X-Treg-Error-Code": "insufficient_balance" } }
+        : router(url),
+    );
+    const a = new TregAdapter({ id: "treg", token: TOKEN, fetch: f.fn });
+    const r = await a.callTool("scrapecreators.reddit.search.posts", { query: "x" }, { idempotencyKey: "as-req-1" });
+    expect((f.calls.find((c) => c.url.includes("/call/"))!.init.headers as Record<string, string>)["Idempotency-Key"]).toBe("as-req-1");
+    expect(r).toMatchObject({ ok: false, state: "not_sent", error: "treg HTTP 402 insufficient_balance" });
+    expect(a.hasCredentials()).toBe(true);
+    expect(new TregAdapter({ id: "treg" }).hasCredentials()).toBe(false);
+  });
+
   it("refuses to call without a token and makes no request", async () => {
     const f = fakeFetch(router);
     const a = new TregAdapter({ id: "treg", fetch: f.fn });

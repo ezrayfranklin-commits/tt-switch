@@ -148,6 +148,20 @@ describe("o11 adapter (mocked HTTP)", () => {
     expect(calls[1].body).toEqual({ id: "inv-1", waitSeconds: 25 });
   });
 
+  it("sends the idempotency key in the body and classifies call state", async () => {
+    const { fn, calls } = fakeFetch(() => ({ body: { id: "inv-9", state: "unknown", billedMicros: null } }));
+    const a = new O11Adapter({ id: "o11", apiKey: KEY, fetch: fn });
+    const r = await a.callTool("x", {}, { idempotencyKey: "as-req-2" });
+    expect(calls[0].body.idempotencyKey).toBe("as-req-2");
+    expect(r).toMatchObject({ ok: false, state: "unknown", providerCallId: "inv-9" });
+    const refused = fakeFetch(() => ({ status: 400, body: { error: "OVER_LIMIT" } }));
+    expect((await new O11Adapter({ id: "o11", apiKey: KEY, fetch: refused.fn }).callTool("x", {}, {})).state).toBe("not_sent");
+    const down = fakeFetch(() => ({ status: 503, body: "busy" }));
+    expect((await new O11Adapter({ id: "o11", apiKey: KEY, fetch: down.fn }).callTool("x", {}, {})).state).toBe("unknown");
+    expect((await new O11Adapter({ id: "o11", fetch: fn }).callTool("x", {}, {})).state).toBe("not_sent");
+    expect(new O11Adapter({ id: "o11", fetch: fn }).hasCredentials()).toBe(false);
+  });
+
   it("sends maxCostMicros 0 without authorization and reports failures", async () => {
     const { fn, calls } = fakeFetch(() => ({ status: 400, body: { error: "OVER_LIMIT", retryable: false } }));
     const r = await new O11Adapter({ id: "o11", apiKey: KEY, fetch: fn }).callTool("o11.free.echo", {}, {});

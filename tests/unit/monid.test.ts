@@ -129,6 +129,17 @@ describe("monid adapter (mocked HTTP)", () => {
     expect(calls[1].body).toMatchObject({ maxCost: 0, input: { body: { query: "x" } } });
   });
 
+  it("forwards the idempotency key header and classifies run state", async () => {
+    const { fn, calls } = fakeFetch((url) => (url.endsWith("/v1/inspect") ? { body: FREE } : { body: { runId: "r3", status: "FAILED" } }));
+    const a = new MonidAdapter({ id: "monid", apiKey: KEY, fetch: fn });
+    const r = await a.callTool("sft/free/reddit/search", { query: "x" }, { idempotencyKey: "as-req-3" });
+    expect(calls.find((c) => c.url.endsWith("/v1/run"))!.headers["idempotency-key"]).toBe("as-req-3");
+    expect(r).toMatchObject({ ok: false, state: "failed" });
+    const blocked = fakeFetch((url) => (url.endsWith("/v1/inspect") ? { body: FREE } : { body: { runId: "r4", status: "BLOCKED" } }));
+    expect((await new MonidAdapter({ id: "monid", apiKey: KEY, fetch: blocked.fn }).callTool("sft/free/reddit/search", {}, {})).state).toBe("not_sent");
+    expect(a.hasCredentials()).toBe(true);
+  });
+
   it("reports BLOCKED runs and refuses calls without a key", async () => {
     const { fn } = fakeFetch((url) => (url.endsWith("/v1/inspect") ? { body: FREE } : { body: { runId: "r2", status: "BLOCKED", reason: "budget" } }));
     const r = await new MonidAdapter({ id: "monid", apiKey: KEY, fetch: fn }).callTool("sft/free/reddit/search", { q: 1 }, {});
