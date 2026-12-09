@@ -16,11 +16,11 @@ Status: v0.1, works locally, not yet published to npm.
 - Standard capabilities (`web.search`, `web.scrape`, `reddit.search`, `youtube.get_transcript`) with a price comparison across providers and deterministic routing: Free Only, Free First, Lowest Cost, Manual
 - Global budget caps, request IDs so a retry is never charged twice, and logged failover for read-only tools only
 - Runs locally. Keys stay in `~/.agent-switch/secrets.json` (mode 600) and never reach the logs
-- macOS desktop app (preview): providers, capability price comparison, Claude Code install, logs and spend, budget. See [Desktop app](#desktop-app-macos-preview)
+- macOS desktop app (preview) with Node built in: providers, capability price comparison, install for Claude Code, Codex and Pi, logs and spend, budget. See [Desktop app](#desktop-app-macos-preview)
 
 ## Install
 
-Requires Node.js 22.13 or newer.
+Requires Node.js 22.13 or newer. The [desktop app](#install-the-app) needs no Node.
 
 ```bash
 git clone <this repo> agent-switch && cd agent-switch
@@ -118,12 +118,32 @@ Then ask Claude Code something like "find a tool that searches Reddit and get th
 
 `apps/desktop` is a Tauri 2 + React + shadcn/ui app with five pages: Providers (status, key, balance, connection test), Tools & capabilities (search, per-capability price comparison, which provider the strategy picks and why), Clients (install, uninstall and restore a backup for Claude Code, Codex and Pi), Logs & spend (calls, spend, budget caps) and Settings (default strategy, budget). It runs the CLI with `--json` and adds no logic of its own.
 
-```bash
-npm run build && cd apps/desktop && npm install && npm run tauri dev
-npm run tauri build   # unsigned local .app in src-tauri/target/release/bundle/macos/
-```
-
 ![Tools & capabilities](docs/screenshots/02-tools-compare.png)
+
+### Install the app
+
+The app carries the CLI and its own Node runtime, so you need neither Node nor the command-line install. It is macOS only, one build per architecture (Apple silicon `aarch64`, Intel `x86_64`), about 145 MB installed (about 47 MB zipped).
+
+1. Unzip it and drag `Agent Switch.app` into `/Applications`.
+2. Open it. The first time, macOS stops it with "“Agent Switch” Not Opened … Apple could not verify “Agent Switch” is free of malware". Allow it once in either of these ways:
+   - **System Settings:** click **Done**, open **System Settings > Privacy & Security**, scroll to **Security**, click **Open Anyway** next to "“Agent Switch” was blocked", confirm with **Open Anyway** and your password or Touch ID.
+   - **Terminal:**
+     ```bash
+     xattr -cr "/Applications/Agent Switch.app"
+     ```
+     This removes the quarantine flag the browser put on the download. Then open the app normally.
+
+Why: the app is not signed with an Apple Developer ID or notarized by Apple yet (like CC Switch in its early releases). Gatekeeper only lets downloaded apps through without asking when they are, so macOS asks you to decide. Only do this for a copy you got from this project. Background in [ADR 0004](docs/adr/0004-desktop-app.md), section 4.6.
+
+When you install Claude Code, Codex or Pi from the app, it copies its CLI to `~/.agent-switch/bin/agent-switch` and points the client there, so moving or deleting the app does not break the clients. Opening a newer app updates that copy. To remove everything, uninstall the clients in the app first, then delete the app and `~/.agent-switch/bin`.
+
+### Build it yourself
+
+```bash
+npm run build && cd apps/desktop && npm install
+npm run tauri dev   # development: uses the repo's dist/cli/index.js and your Node
+npm run app         # Agent Switch.app with the bundled CLI, in src-tauri/target/release/bundle/macos/
+```
 
 More screenshots in [docs/screenshots](docs/screenshots). Details: [apps/desktop/README.md](apps/desktop/README.md), [ADR 0004](docs/adr/0004-desktop-app.md), [credits](apps/desktop/CREDITS.md).
 

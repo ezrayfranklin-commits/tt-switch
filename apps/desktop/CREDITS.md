@@ -32,6 +32,8 @@ The desktop app is assembled from these open-source projects. Licenses were chec
 | TanStack Query 5 (`@tanstack/react-query`) | https://tanstack.com/query | MIT | Data fetching and cache, same as CC Switch |
 | Tauri 2 (`tauri`, `@tauri-apps/api`, `@tauri-apps/cli`, `tauri-plugin-log`, `tauri-plugin-opener`) | https://tauri.app | MIT OR Apache-2.0 | Desktop shell and IPC |
 | serde, serde_json | https://serde.rs | MIT OR Apache-2.0 | Bridge JSON |
+| Node.js v26.15.0 (official macOS binaries) | https://nodejs.org | MIT, plus the third-party licenses in its `LICENSE` (shipped as `Contents/Resources/NODE-LICENSE.txt`) | Runtime inside the bundled CLI (single executable application) |
+| esbuild 0.28.2 | https://esbuild.github.io | MIT | Bundles the CLI into one file for the sidecar (build time only) |
 
 ## Test tooling
 

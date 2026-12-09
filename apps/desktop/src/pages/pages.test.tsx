@@ -4,11 +4,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import App from "@/App"
 import { BudgetForm } from "@/components/budget-form"
+import { ThemeProvider } from "@/components/theme-provider"
 import { Toaster } from "@/components/ui/sonner"
 import { api } from "@/lib/api"
 import { ClientsPage } from "@/pages/clients"
 import { callsPerDay } from "@/pages/logs"
 import { ProvidersPage } from "@/pages/providers"
+import { SettingsPage } from "@/pages/settings"
 import { RouteView } from "@/pages/tools"
 import { budget, codexBackups, route } from "@/test/fixtures"
 import { renderWithQuery } from "@/test/render"
@@ -124,6 +126,30 @@ describe("Budget", () => {
     render(<BudgetForm budget={budget} onSaved={() => {}} />)
     await user.type(screen.getByLabelText("单次调用上限"), "-1")
     expect(screen.getByRole("button", { name: "保存预算" })).toBeDisabled()
+  })
+})
+
+describe("Settings", () => {
+  it("shows the bundled CLI and the copy clients run, without a Node path", async () => {
+    vi.mocked(api.bridgeInfo).mockResolvedValueOnce({
+      mode: "standalone",
+      node: null,
+      cli: "/Applications/Agent Switch.app/Contents/MacOS/agent-switch",
+      cli_exists: true,
+      stable_binary: "/Users/x/.agent-switch/bin/agent-switch",
+      data_dir: null,
+      claude_config_dir: null,
+      codex_home: null,
+      pi_dir: null,
+    })
+    renderWithQuery(
+      <ThemeProvider>
+        <SettingsPage />
+      </ThemeProvider>,
+    )
+    expect(await screen.findByText(/随应用附带的 CLI/)).toBeInTheDocument()
+    expect(screen.getByText(/客户端启动的副本: \/Users\/x\/.agent-switch\/bin\/agent-switch/)).toBeInTheDocument()
+    expect(screen.queryByText(/^node:/)).not.toBeInTheDocument()
   })
 })
 

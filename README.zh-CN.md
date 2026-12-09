@@ -16,11 +16,11 @@
 - 标准能力（`web.search`、`web.scrape`、`reddit.search`、`youtube.get_transcript`）：跨供应商比价，按固定规则选择供应商，策略有仅免费、免费优先、最低价和手动
 - 全局预算上限；每次调用带请求 ID，重试不会重复扣费；只有只读工具会自动换供应商，并记录日志
 - 本地运行，密钥只存在 `~/.agent-switch/secrets.json`（权限 600），不进入日志
-- macOS 桌面应用（预览版）：供应商、能力比价、安装到 Claude Code、日志和花费、预算。见 [桌面应用](#桌面应用macos预览版)
+- macOS 桌面应用（预览版，自带 Node）：供应商、能力比价、安装到 Claude Code、Codex 和 Pi、日志和花费、预算。见 [桌面应用](#桌面应用macos预览版)
 
 ## 安装
 
-需要 Node.js 22.13 或更高版本。
+需要 Node.js 22.13 或更高版本。[桌面应用](#安装应用)不需要 Node。
 
 ```bash
 git clone <本仓库地址> agent-switch && cd agent-switch
@@ -118,12 +118,32 @@ agent-switch budget                                   # 查看上限和当前周
 
 `apps/desktop` 是 Tauri 2 + React + shadcn/ui 做的桌面应用，有五个页面：供应商（状态、Key、余额、连接测试）、工具与能力（搜索工具、按标准能力比价、当前策略选了哪家以及原因）、客户端（Claude Code、Codex、Pi 的安装、卸载和从备份恢复）、日志与花费（调用记录、花费、预算上限）、设置（默认策略、预算）。界面通过命令行的 `--json` 输出工作，不另写业务逻辑。
 
-```bash
-npm run build && cd apps/desktop && npm install && npm run tauri dev
-npm run tauri build   # 生成未签名的本地 .app，在 src-tauri/target/release/bundle/macos/
-```
-
 ![工具与能力](docs/screenshots/02-tools-compare.png)
+
+### 安装应用
+
+应用里自带命令行核心和 Node 运行时，不需要另装 Node，也不需要装命令行版。只支持 macOS，每个架构一个包（Apple 芯片 `aarch64`，Intel `x86_64`），安装后约 145 MB（zip 约 47 MB）。
+
+1. 解压，把 `Agent Switch.app` 拖进“应用程序”（`/Applications`）。
+2. 打开它。第一次打开时 macOS 会拦下，提示“未打开‘Agent Switch’。Apple 无法验证‘Agent Switch’是否包含可能危害 Mac 安全或泄漏隐私的恶意软件”。用下面任一方法放行一次：
+   - **系统设置：** 点“完成”，打开“系统设置 > 隐私与安全性”，往下翻到“安全性”，在“已阻止‘Agent Switch’……”旁边点“仍要打开”，再在弹出的对话框里点“仍要打开”，输入密码或用触控 ID 确认。
+   - **终端：**
+     ```bash
+     xattr -cr "/Applications/Agent Switch.app"
+     ```
+     这条命令去掉浏览器给下载文件加的隔离属性（quarantine），之后正常双击打开。
+
+原因：应用目前没有用 Apple 开发者证书签名，也没有经过 Apple 公证（CC Switch 早期也是这样）。Gatekeeper 只对签名并公证过的下载应用直接放行，其余的要你自己决定。请只对从本项目拿到的安装包这样做。背景见 [ADR 0004](docs/adr/0004-desktop-app.md) 第 4.6 节。
+
+在应用里给 Claude Code、Codex 或 Pi 安装时，应用会把自带的命令行复制到 `~/.agent-switch/bin/agent-switch`，客户端配置指向这个副本，所以挪动或删除应用不会让客户端失效。打开新版应用时会顺带更新这个副本。要彻底移除，先在应用里卸载各客户端，再删除应用和 `~/.agent-switch/bin`。
+
+### 自己构建
+
+```bash
+npm run build && cd apps/desktop && npm install
+npm run tauri dev   # 开发模式：用仓库里的 dist/cli/index.js 和本机 Node
+npm run app         # 打出带命令行核心的 Agent Switch.app，在 src-tauri/target/release/bundle/macos/
+```
 
 更多截图见 [docs/screenshots](docs/screenshots)。详见 [apps/desktop/README.md](apps/desktop/README.md)、[ADR 0004](docs/adr/0004-desktop-app.md)、[开源组件清单](apps/desktop/CREDITS.md)。
 

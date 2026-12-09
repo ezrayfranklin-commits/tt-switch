@@ -6,16 +6,19 @@
 #   apps/desktop/scripts/demo-home.sh /tmp/as-demo
 #   HOME=/tmp/as-demo/home AGENT_SWITCH_HOME=/tmp/as-demo/as CLAUDE_CONFIG_DIR=/tmp/as-demo/claude \
 #     CODEX_HOME=/tmp/as-demo/codex PI_CODING_AGENT_DIR=/tmp/as-demo/pi-agent npm run tauri dev
+#
+# AGENT_SWITCH_BIN=<standalone binary> runs that instead of `node dist/cli/index.js` (no Node needed).
 set -euo pipefail
 
 DIR="${1:?usage: demo-home.sh <empty dir>}"
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 CLI="$ROOT/dist/cli/index.js"
-[ -f "$CLI" ] || { echo "build the CLI first: (cd $ROOT && npm run build)" >&2; exit 1; }
+BIN="${AGENT_SWITCH_BIN:-}"
+[ -n "$BIN" ] || [ -f "$CLI" ] || { echo "build the CLI first: (cd $ROOT && npm run build)" >&2; exit 1; }
 
 export HOME="$DIR/home" AGENT_SWITCH_HOME="$DIR/as" CLAUDE_CONFIG_DIR="$DIR/claude" CODEX_HOME="$DIR/codex" PI_CODING_AGENT_DIR="$DIR/pi-agent"
 mkdir -p "$HOME" "$CLAUDE_CONFIG_DIR" "$CODEX_HOME" "$PI_CODING_AGENT_DIR" "$AGENT_SWITCH_HOME/registry/capabilities"
-as() { node "$CLI" "$@"; }
+as() { if [ -n "$BIN" ]; then "$BIN" "$@"; else node "$CLI" "$@"; fi; }
 
 as init --no-import >/dev/null
 # A second Mock provider with paid calls authorized up to $0.05, so the comparison has paid candidates.
