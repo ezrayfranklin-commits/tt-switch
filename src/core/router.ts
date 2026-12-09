@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { Ajv } from "ajv";
-import { type Capability, CapabilityRegistry, checkSchema, mapInput, mapOutput } from "./capabilities.js";
+import { type Capability, CapabilityRegistry, checkSchema, mapInput, mapOutput, platformsOf, unroutableReason } from "./capabilities.js";
 import { type BudgetState, decide } from "./policy.js";
 import { redact, redactString } from "./redact.js";
 import { assessCandidate, type Candidate, explainChoice, planRoute, type RoutePlan } from "./routing.js";
@@ -37,6 +37,9 @@ export interface CapabilityComparison {
   sideEffect: boolean;
   safeRetry: boolean;
   cacheable: boolean;
+  /** False when no implementation is listed on at least two platforms (definition kept, nothing is called). */
+  routable: boolean;
+  unroutableReason?: string;
   strategy: RoutingStrategy;
   candidates: Candidate[];
   /** Tool ids in the order they would be tried. */
@@ -418,6 +421,7 @@ export class Router {
   /** Price comparison for one capability across every configured provider (no calls are made). */
   async compare(capabilityId: string, opts: { strategy?: RoutingStrategy; providers?: string[] } = {}): Promise<CapabilityComparison & { plan: RoutePlan }> {
     const cap = this.requireCapability(capabilityId);
+    const unroutable = unroutableReason(cap);
     const budget = this.budgetState();
     const jobs: Array<Promise<Candidate>> = [];
     for (const impl of cap.implementations) {
@@ -436,6 +440,7 @@ export class Router {
               infoError: error,
               hasKey: p.adapter.hasCredentials ? p.adapter.hasCredentials() : true,
               budget,
+              platforms: platformsOf(impl).length,
             }),
           ),
         );
@@ -455,6 +460,8 @@ export class Router {
       sideEffect: cap.sideEffect,
       safeRetry: cap.safeRetry,
       cacheable: cap.cacheable,
+      routable: unroutable === null,
+      ...(unroutable ? { unroutableReason: unroutable } : {}),
       strategy,
       candidates: plan.all,
       order: plan.order.map((c) => c.toolId),
@@ -476,6 +483,8 @@ export class Router {
 
     const inputError = checkSchema(cap.input, input, `Invalid input for ${cap.id}`);
     if (inputError) return fail(inputError);
+    const unroutable = unroutableReason(cap);
+    if (unroutable) return fail(`Capability ${cap.id} is not routable right now: ${unroutable}.`, { blocked: true });
 
     const claim = this.claimRequest(requestId, `capability:${cap.id}`, input);
     if ("replay" in claim) return claim.replay;

@@ -70,6 +70,7 @@ describe("gateway end to end (MCP client -> gateway -> mock + upstream MCP)", ()
   let router: Router;
   let client: Client;
   let mock: MockAdapter;
+  let mock2: MockAdapter;
 
   beforeAll(async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "as-gw-"));
@@ -167,21 +168,41 @@ describe("gateway: standard capabilities (offline, mock provider)", () => {
         upstream: "mock",
         params: { city: "city" },
         output: { city: "city", temp_c: "tempC" },
-        providers: { mock: { tool: "weather.lookup", verification: "contract+example", evidence: "test" } },
+        providers: {
+          mock: { tool: "weather.lookup", verification: "contract+example", evidence: "test" },
+          mock2: { tool: "weather.lookup", verification: "contract+example", evidence: "test" },
+        },
       },
     ],
+  };
+  // Only one platform lists it: kept as a definition, never routed.
+  const SOLO: Capability = {
+    ...WEATHER,
+    id: "weather.solo",
+    title: "Weather (single platform)",
+    implementations: [{ ...WEATHER.implementations[0], id: "solo", providers: { mock: WEATHER.implementations[0].providers.mock } }],
   };
   let dir: string;
   let storage: Storage;
   let router: Router;
   let client: Client;
   let mock: MockAdapter;
+  let mock2: MockAdapter;
 
   beforeAll(async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "as-gw-cap-"));
     storage = new Storage(path.join(dir, "db.sqlite"));
     mock = new MockAdapter("mock");
-    router = new Router(storage, [{ config: pcfg("mock", "mock"), adapter: mock }], () => {}, { registry: new CapabilityRegistry([WEATHER]) });
+    mock2 = new MockAdapter("mock2");
+    router = new Router(
+      storage,
+      [
+        { config: pcfg("mock", "mock"), adapter: mock },
+        { config: pcfg("mock2", "mock2"), adapter: mock2 },
+      ],
+      () => {},
+      { registry: new CapabilityRegistry([WEATHER, SOLO]) },
+    );
     const server = createGatewayServer(router);
     const [ct, st] = InMemoryTransport.createLinkedPair();
     await server.connect(st);
@@ -202,7 +223,11 @@ describe("gateway: standard capabilities (offline, mock provider)", () => {
 
   it("search_tools returns a per-capability price comparison next to native hits", async () => {
     const r = JSON.parse((await call("search_tools", { query: "weather" })).texts[0]);
-    expect(r.capabilities[0]).toMatchObject({ capability: "weather.current", route_order: ["mock/weather.lookup"] });
+    expect(r.capabilities[0]).toMatchObject({ capability: "weather.current", routable: true, route_order: ["mock/weather.lookup", "mock2/weather.lookup"] });
+    const solo = r.capabilities.find((c: { capability: string }) => c.capability === "weather.solo");
+    expect(solo).toMatchObject({ routable: false, route_order: [] });
+    expect(solo.not_routable_because).toMatch(/fewer than 2 platforms/);
+    expect(solo.providers[0].status).toBe("single_platform");
     expect(r.capabilities[0].providers[0]).toMatchObject({ tool_id: "mock/weather.lookup", price_usd: 0, status: "callable", rank: 1 });
     expect(r.results.map((h: { id: string }) => h.id)).toContain("mock/weather.lookup");
   });
@@ -211,7 +236,15 @@ describe("gateway: standard capabilities (offline, mock provider)", () => {
     const r = JSON.parse((await call("describe_tool", { tool_id: "weather.current" })).texts[0]);
     expect(r.input_schema.required).toEqual(["city"]);
     expect(r.output_schema.required).toEqual(["city", "temp_c"]);
-    expect(r.providers).toHaveLength(1);
+    expect(r.providers).toHaveLength(2);
+  });
+
+  it("call_tool refuses a capability that is not routable", async () => {
+    const before = mock.calls.length;
+    const r = await call("call_tool", { capability: "weather.solo", arguments: { city: "Paris" } });
+    expect(r.isError).toBe(true);
+    expect(r.texts[0]).toMatch(/not routable/);
+    expect(mock.calls.length).toBe(before);
   });
 
   it("call_tool with a capability maps input/output and reports the chosen provider and why", async () => {
@@ -225,6 +258,7 @@ describe("gateway: standard capabilities (offline, mock provider)", () => {
     const again = await call("call_tool", { capability: "weather.current", arguments: { city: "Paris" }, request_id: "gw-1" });
     expect(JSON.parse(again.texts[1].replace("[agent-switch] ", "")).replayed).toBe(true);
     expect(mock.calls).toHaveLength(1);
+    expect(mock2.calls).toHaveLength(0);
   });
 
   it("native call_tool still works and rejects bad strategies", async () => {

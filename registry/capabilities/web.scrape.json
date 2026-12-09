@@ -88,22 +88,6 @@
           "checkedAt": "2026-12-09"
         }
       }
-    },
-    {
-      "id": "crawl4ai-tools",
-      "upstream": "POST crawl4ai /tools/scrape (Treg route)",
-      "notes": "Only Treg lists this route; o11's crawl4ai.web.scrape points at /scrape and is excluded.",
-      "params": { "url": "url" },
-      "fixed": { "format": "md" },
-      "output": { "markdown": "data.markdown" },
-      "providers": {
-        "treg": {
-          "tool": "crawl4ai.web.scrape",
-          "verification": "contract+example",
-          "evidence": "https://treg.to/catalog/endpoints/crawl4ai.web.scrape: POST /tools/scrape, body url*/format(both|md|html)/proxy/country/parse/timeout, example_response data.markdown",
-          "checkedAt": "2026-12-09"
-        }
-      }
     }
   ]
 }

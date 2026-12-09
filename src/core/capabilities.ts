@@ -49,12 +49,39 @@ export function defaultRegistryDir(): string {
 
 const ajv = new Ajv({ allErrors: true, strict: false });
 
+/** An implementation must be listed by at least this many platforms (provider kinds) to be routed (ADR-0002, decided 2026-12-09). */
+export const MIN_PLATFORMS = 2;
+
+/** Platforms (provider kinds) that list this implementation. */
+export function platformsOf(impl: Implementation): string[] {
+  return Object.keys(impl.providers);
+}
+
+export function isRoutableImplementation(impl: Implementation): boolean {
+  return platformsOf(impl).length >= MIN_PLATFORMS;
+}
+
+/** Why a capability cannot be routed right now, or null if it can. */
+export function unroutableReason(cap: Capability): string | null {
+  if (cap.implementations.some(isRoutableImplementation)) return null;
+  return cap.implementations.length
+    ? `every implementation of ${cap.id} is listed on fewer than ${MIN_PLATFORMS} platforms; the definition is kept but it is not routable`
+    : `${cap.id} has no implementation listed on at least ${MIN_PLATFORMS} platforms; the definition is kept but it is not routable`;
+}
+
 /** Check one capability against the schema file and the cross-field rules. Returns problems, empty if fine. */
 export function lintCapability(cap: Capability, schema: Record<string, unknown>): string[] {
   const problems: string[] = [];
   const id = typeof schema.$id === "string" ? schema.$id : undefined;
   const validate = (id && ajv.getSchema(id)) || ajv.compile(schema);
-  if (!validate(cap)) problems.push(...(validate.errors ?? []).map((e) => `${cap.id ?? "?"}${e.instancePath} ${e.message}`));
+  if (!validate(cap))
+    problems.push(
+      ...(validate.errors ?? []).map((e) =>
+        e.keyword === "minProperties" && e.instancePath.endsWith("/providers")
+          ? `${cap.id ?? "?"}${e.instancePath}: single-platform implementation; at least ${MIN_PLATFORMS} platforms must list the same upstream route, move it to registry/excluded.json`
+          : `${cap.id ?? "?"}${e.instancePath} ${e.message}`,
+      ),
+    );
   if (problems.length) return problems;
   const inputFields = Object.keys((cap.input.properties as Record<string, unknown>) ?? {});
   const seen = new Set<string>();

@@ -76,6 +76,12 @@ describe.skipIf(!REAL)("real: capability price comparison from free public catal
       const w = await router.compare("web.search", { strategy: "lowest-cost" });
       const tregPrices = w.candidates.filter((x) => x.provider === "treg" && x.priceUsd != null);
       expect(tregPrices.length).toBeGreaterThanOrEqual(3);
+      // Single-platform rule (ADR-0002, 2026-12-09): Treg-only crawl4ai is excluded, every listed implementation is on 2+ platforms.
+      expect(w.routable).toBe(true);
+      expect(w.candidates.some((x) => x.tool.startsWith("crawl4ai."))).toBe(false);
+      const impls = new Map<string, Set<string>>();
+      for (const x of w.candidates) impls.set(x.implementation, (impls.get(x.implementation) ?? new Set()).add(x.providerKind));
+      for (const [impl, kinds] of impls) expect(kinds.size, impl).toBeGreaterThanOrEqual(2);
       process.stdout.write(
         `[real compare web.search]\n${w.candidates.map((x) => `  ${x.toolId}  ${x.priceUsd == null ? "unknown" : `$${x.priceUsd}`}  ${x.priceSource}  ${x.status}`).join("\n")}\n`,
       );

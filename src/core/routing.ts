@@ -10,6 +10,7 @@ export type CandidateStatus =
   | "callable"
   | "needs_key"
   | "unavailable"
+  | "single_platform"
   | "excluded_by_strategy"
   | "billing_unknown"
   | "price_unknown"
@@ -22,6 +23,7 @@ export const STATUS_LABEL: Record<CandidateStatus, string> = {
   callable: "可调用 callable",
   needs_key: "需要 Key (key required)",
   unavailable: "不可用 unavailable",
+  single_platform: "单平台实现，不路由 single platform",
   excluded_by_strategy: "策略排除 excluded by strategy",
   billing_unknown: "计费未知 billing unknown",
   price_unknown: "价格未知 price unknown",
@@ -65,7 +67,12 @@ export interface AssessInput {
   infoError?: string;
   hasKey: boolean;
   budget: BudgetState;
+  /** Number of platforms that list this implementation. Fewer than MIN_PLATFORMS: compared only, never routed. */
+  platforms?: number;
 }
+
+/** Same value as MIN_PLATFORMS in capabilities.ts (kept here so routing stays dependency-free). */
+const MIN_PLATFORMS = 2;
 
 export function assessCandidate(a: AssessInput): Candidate {
   const base = {
@@ -95,6 +102,8 @@ export function assessCandidate(a: AssessInput): Candidate {
     reason: "",
   };
   if (a.info.unavailable) return { ...c, status: "unavailable", reason: a.info.unavailable };
+  if (a.platforms !== undefined && a.platforms < MIN_PLATFORMS)
+    return { ...c, status: "single_platform", reason: `implementation ${a.implementation} is listed on ${a.platforms} platform; at least ${MIN_PLATFORMS} are required for routing` };
   if (!a.hasKey) return { ...c, status: "needs_key", reason: `provider "${a.provider.id}" has no key configured; it is never called, only compared` };
   const d = decide(a.provider, a.info, a.budget);
   if (!d.allowed) return { ...c, status: d.code as CandidateStatus, reason: d.reason };
@@ -133,14 +142,15 @@ export function planRoute(cands: Candidate[], o: OrderOptions): RoutePlan {
   const isFree = (c: Candidate) => c.billing === "free";
   const price = (c: Candidate) => (c.priceUsd == null ? Number.POSITIVE_INFINITY : c.priceUsd);
   const tie = (a: Candidate, b: Candidate) =>
-    SOURCE_RANK[a.priceSource] - SOURCE_RANK[b.priceSource] || pref(a.provider) - pref(b.provider) || (a.toolId < b.toolId ? -1 : a.toolId > b.toolId ? 1 : 0);
+    pref(a.provider) - pref(b.provider) || SOURCE_RANK[a.priceSource] - SOURCE_RANK[b.priceSource] || (a.toolId < b.toolId ? -1 : a.toolId > b.toolId ? 1 : 0);
+  // Price low to high; equal price -> provider preference -> price source -> tool id. Shared by Lowest Cost and the paid tail of Free First.
+  const byPrice = (a: Candidate, b: Candidate) => price(a) - price(b) || tie(a, b);
 
   const cmp: Record<RoutingStrategy, (a: Candidate, b: Candidate) => number> = {
-    "lowest-cost": (a, b) => price(a) - price(b) || tie(a, b),
+    "lowest-cost": byPrice,
     "free-only": (a, b) => pref(a.provider) - pref(b.provider) || tie(a, b),
-    "free-first": (a, b) =>
-      Number(!isFree(a)) - Number(!isFree(b)) || (isFree(a) ? 0 : pref(a.provider) - pref(b.provider)) || price(a) - price(b) || tie(a, b),
-    manual: (a, b) => manual.indexOf(a.provider) - manual.indexOf(b.provider) || price(a) - price(b) || tie(a, b),
+    "free-first": (a, b) => Number(!isFree(a)) - Number(!isFree(b)) || byPrice(a, b),
+    manual: (a, b) => manual.indexOf(a.provider) - manual.indexOf(b.provider) || byPrice(a, b),
   };
 
   const marked = cands.map((c) => {
@@ -149,6 +159,8 @@ export function planRoute(cands: Candidate[], o: OrderOptions): RoutePlan {
     if (o.strategy === "manual" && !manual.includes(c.provider))
       return { ...c, status: "excluded_by_strategy" as const, reason: manual.length ? `Manual: provider not in [${manual.join(", ")}]` : "Manual: no providers given" };
     if (o.strategy === "lowest-cost" && c.priceUsd == null) return { ...c, status: "price_unknown" as const, reason: "Lowest Cost: price unknown" };
+    if (o.strategy === "free-first" && !isFree(c) && c.priceUsd == null)
+      return { ...c, status: "price_unknown" as const, reason: "Free First: paid tool with unknown price is not routed automatically" };
     return { ...c };
   });
   const order = marked.filter((c) => c.status === "callable").sort(cmp[o.strategy]);
@@ -163,7 +175,7 @@ export function explainChoice(plan: RoutePlan, chosen: Candidate): string {
   const others = plan.all.length - 1;
   const why: Record<RoutingStrategy, string> = {
     "free-only": "Free Only: first free provider in preference order",
-    "free-first": chosen.billing === "free" ? "Free First: free provider available" : "Free First: no callable free provider, first paid provider in preference order",
+    "free-first": chosen.billing === "free" ? "Free First: free provider available" : "Free First: no callable free provider, cheapest paid provider",
     "lowest-cost": "Lowest Cost: lowest listed price among callable candidates",
     manual: "Manual: first callable provider in the given order",
   };

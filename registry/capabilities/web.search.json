@@ -102,22 +102,6 @@
           "checkedAt": "2026-12-09"
         }
       }
-    },
-    {
-      "id": "crawl4ai-tools",
-      "upstream": "GET crawl4ai /tools/search (Treg route)",
-      "notes": "Only Treg lists this route. o11's crawl4ai.web.search points at a different path (/search), so it is excluded (see excluded.json).",
-      "params": { "query": "q" },
-      "drop": ["max_results"],
-      "output": { "results": { "from": "rows", "each": { "title": "title", "url": "url", "snippet": "snippet" } } },
-      "providers": {
-        "treg": {
-          "tool": "crawl4ai.web.search",
-          "verification": "contract+example",
-          "evidence": "https://treg.to/catalog/endpoints/crawl4ai.web.search: GET /tools/search, queryParams q* (max 512 chars), example_response rows[{title,url,snippet,source}]",
-          "checkedAt": "2026-12-09"
-        }
-      }
     }
   ]
 }

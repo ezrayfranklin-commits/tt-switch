@@ -1,6 +1,7 @@
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import type { CapabilityComparison, Router } from "../core/router.js";
+import { unroutableReason } from "../core/capabilities.js";
 import { redactString } from "../core/redact.js";
 import { STATUS_LABEL } from "../core/routing.js";
 import { type RoutingStrategy, STRATEGIES } from "../core/types.js";
@@ -71,6 +72,8 @@ export function comparisonView(c: CapabilityComparison) {
     capability: c.capability,
     title: c.title,
     side_effect: c.sideEffect,
+    routable: c.routable,
+    ...(c.unroutableReason ? { not_routable_because: c.unroutableReason } : {}),
     strategy: c.strategy,
     route_order: c.order,
     providers: c.candidates.map((x) => ({
@@ -181,7 +184,10 @@ export function createGatewayServer(router: Router): Server {
           return { content, isError: !res.ok };
         }
         case "list_providers":
-          return json({ providers: router.listProviders(), routing: { default_strategy: router.defaultStrategy, capabilities: router.registry.list().map((c) => c.id) }, budget: router.budgetView() });
+          return json({ providers: router.listProviders(), routing: {
+              default_strategy: router.defaultStrategy,
+              capabilities: router.registry.list().map((c) => ({ id: c.id, routable: unroutableReason(c) === null })),
+            }, budget: router.budgetView() });
         default:
           return json({ error: `Unknown tool ${req.params.name}` }, true);
       }

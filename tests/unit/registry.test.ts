@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { CapabilityRegistry, checkSchema, defaultRegistryDir, lintCapability, mapInput, mapOutput, type Capability } from "../../src/core/capabilities.js";
+import { CapabilityRegistry, checkSchema, defaultRegistryDir, lintCapability, MIN_PLATFORMS, mapInput, mapOutput, platformsOf, unroutableReason, type Capability } from "../../src/core/capabilities.js";
 
 const root = defaultRegistryDir();
 const schema = JSON.parse(fs.readFileSync(path.join(root, "schema/capability.schema.json"), "utf8"));
@@ -41,13 +41,32 @@ describe("capability registry data", () => {
         expect(checkSchema(c.output, out, `${c.id}/${i.id}`)).toBeNull();
         checked++;
       }
-    expect(checked).toBe(10);
+    expect(checked).toBe(8);
   });
 
   it("lint catches an unmapped input field", () => {
     const c = structuredClone(reg.get("web.search")!) as Capability;
     c.implementations[0].params = { query: "query" };
     expect(lintCapability(c, schema).join()).toMatch(/max_results.*neither mapped nor dropped/);
+  });
+
+  it("every implementation is listed on at least two platforms; single-platform ones are in excluded.json", () => {
+    for (const c of reg.list()) {
+      for (const i of c.implementations) expect(platformsOf(i).length, `${c.id}/${i.id}`).toBeGreaterThanOrEqual(MIN_PLATFORMS);
+      expect(unroutableReason(c), c.id).toBeNull();
+    }
+    const ex = JSON.parse(fs.readFileSync(path.join(root, "excluded.json"), "utf8"));
+    const single = ex.excluded.filter((e: { rule?: string }) => e.rule === "single-platform").map((e: { tool: string }) => e.tool);
+    expect(single).toEqual(expect.arrayContaining(["crawl4ai.web.search", "crawl4ai.web.scrape"]));
+  });
+
+  it("lint rejects a single-platform implementation", () => {
+    const c = structuredClone(reg.get("web.search")!) as Capability;
+    c.implementations[0].providers = { treg: c.implementations[0].providers.treg };
+    expect(lintCapability(c, schema).join()).toMatch(/single-platform implementation/);
+    const empty = { ...structuredClone(reg.get("web.search")!), implementations: [] } as Capability;
+    expect(lintCapability(empty, schema)).toEqual([]);
+    expect(unroutableReason(empty)).toMatch(/not routable/);
   });
 
   it("excluded.json lists a reason for each entry", () => {
@@ -62,8 +81,8 @@ describe("mapping", () => {
     const c = reg.get("reddit.search")!;
     expect(mapInput(c.implementations[0], { query: "mcp", sort: "top" })).toEqual({ query: "mcp", sort: "top", filter: "posts" });
     const ws = reg.get("web.search")!;
-    const crawl = ws.implementations.find((i) => i.id === "crawl4ai-tools")!;
-    expect(mapInput(crawl, { query: "x", max_results: 3 })).toEqual({ q: "x" });
+    const bd = ws.implementations.find((i) => i.id === "branddev")!;
+    expect(mapInput(bd, { query: "x", max_results: 3 })).toEqual({ query: "x", numResults: 10 });
   });
 
   it("applies the limit locally and reads through outputRoot", () => {

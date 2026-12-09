@@ -1,5 +1,5 @@
 {
-  "note": "Tools that look like a standard capability but were left out, with the reason. Checked against free public catalogs on 2026-12-09. A PR can move an entry into a capability once the reason no longer holds.",
+  "note": "Tools that look like a standard capability but were left out, with the reason. Checked against free public catalogs on 2026-12-09. A PR can move an entry into a capability once the reason no longer holds. Entries with rule single-platform are equivalent but listed on only one platform; they can return when a second platform lists the same upstream route.",
   "excluded": [
     { "capability": "reddit.search", "provider": "treg,o11", "tool": "crawl4ai.reddit.search.posts", "reason": "Different upstream and output shape from ScrapeCreators; o11 lists it as availability=requires_adapter (\"Crawl4AI Cloud has not released this recipe\") with customer credentials required." },
     { "capability": "reddit.search", "provider": "treg,o11", "tool": "anyapi.reddit.search", "reason": "Treg adds post-processing params (fields, max_items, summary, jq) that o11 does not have, so the response is wrapped by the aggregator and the default return shape is not confirmed to match." },
@@ -20,6 +20,8 @@
     { "capability": "web.search", "provider": "treg", "tool": "treg.web.search", "reason": "No example response in the catalog, so the return shape cannot be checked." },
     { "capability": "web.scrape", "provider": "o11", "tool": "crawl4ai.web.scrape", "reason": "o11 calls /scrape, Treg calls /tools/scrape (Treg also adds timeout): different upstream path. The Treg route is included." },
     { "capability": "web.scrape", "provider": "treg,o11", "tool": "anyapi.web.scrape", "reason": "Treg adds post-processing params (fields, max_items, summary, jq); o11 requires customer credentials." },
-    { "capability": "web.scrape", "provider": "treg", "tool": "firecrawl.web.scrape", "reason": "Requires a parsers array whose valid values are not documented in the catalog; o11 does not list it." }
+    { "capability": "web.scrape", "provider": "treg", "tool": "firecrawl.web.scrape", "reason": "Requires a parsers array whose valid values are not documented in the catalog; o11 does not list it." },
+    { "capability": "web.search", "provider": "treg", "tool": "crawl4ai.web.search", "rule": "single-platform", "reason": "Single-platform implementation (decided 2026-12-09, ADR-0002): only Treg lists the crawl4ai GET /tools/search route; o11's crawl4ai.web.search calls /search instead. A standard capability needs at least two platforms offering the same upstream route. Mapping when re-added: query -> q, drop max_results, rows[] -> {title,url,snippet}; Treg price $0.00015 official-live." },
+    { "capability": "web.scrape", "provider": "treg", "tool": "crawl4ai.web.scrape", "rule": "single-platform", "reason": "Single-platform implementation (decided 2026-12-09, ADR-0002): only Treg lists the crawl4ai POST /tools/scrape route; o11's crawl4ai.web.scrape calls /scrape instead. A standard capability needs at least two platforms offering the same upstream route. Mapping when re-added: url -> url, fixed format=md, data.markdown -> markdown." }
   ]
 }

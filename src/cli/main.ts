@@ -27,6 +27,7 @@ import {
 } from "../core/config.js";
 import { dataDir, ensureDir } from "../core/fsutil.js";
 import { redact, redactString } from "../core/redact.js";
+import { unroutableReason } from "../core/capabilities.js";
 import type { CapabilityComparison } from "../core/router.js";
 import { STATUS_LABEL } from "../core/routing.js";
 import { type Billing, type ProviderConfig, type RoutingStrategy, type SecretRef, STRATEGIES } from "../core/types.js";
@@ -67,6 +68,7 @@ function parseUsd(v: string): number {
 
 function printComparison(c: CapabilityComparison): void {
   out(`${c.capability} - ${c.title}${c.sideEffect ? " (side effects: no automatic failover)" : ""}`);
+  if (!c.routable) out(`NOT ROUTABLE: ${c.unroutableReason}`);
   out(`strategy: ${c.strategy}`);
   const rows = c.candidates.map((x) => [
     x.rank ? String(x.rank) : "-",
@@ -407,7 +409,8 @@ export async function main(argv: string[]): Promise<void> {
       const { router, storage } = openRuntime({ verbose: false });
       for (const c of router.registry.list()) {
         const impls = c.implementations.map((i) => `${i.id}[${Object.keys(i.providers).join(",")}]`).join(" ");
-        out(`${c.id.padEnd(24)} ${c.sideEffect ? "side-effect" : "read-only  "} ${c.title}\n    ${impls}`);
+        const why = unroutableReason(c);
+        out(`${c.id.padEnd(24)} ${c.sideEffect ? "side-effect" : "read-only  "} ${c.title}${why ? "  [not routable]" : ""}\n    ${impls || "(no implementation)"}`);
       }
       storage.close();
     });

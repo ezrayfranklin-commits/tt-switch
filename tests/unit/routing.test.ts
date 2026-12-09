@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type Capability, CapabilityRegistry } from "../../src/core/capabilities.js";
+import { type Capability, CapabilityRegistry, unroutableReason } from "../../src/core/capabilities.js";
 import { decide } from "../../src/core/policy.js";
 import { Router, type RouterOptions } from "../../src/core/router.js";
 import { assessCandidate, type Candidate, planRoute } from "../../src/core/routing.js";
@@ -144,14 +144,50 @@ describe("routing strategies (deterministic)", () => {
     expect(statusOf(c.candidates)).toMatchObject({ A: "excluded_by_strategy", C: "excluded_by_strategy", D: "price_unknown" });
   });
 
-  it("Free First puts free first, then paid by provider order (config order by default)", async () => {
+  it("Free First puts free first, then paid by price low to high (same order as Lowest Cost)", async () => {
     const { router } = setup();
-    expect((await router.compare("test.search", { strategy: "free-first" })).order).toEqual(["B/b.search", "A/a.search", "C/c.search"]);
+    const c = await router.compare("test.search", { strategy: "free-first" });
+    expect(c.order).toEqual(["B/b.search", "C/c.search", "A/a.search"]);
+    expect(statusOf(c.candidates).D).toBe("price_unknown");
   });
 
-  it("Free First honours routing.providerOrder for the paid fallback", async () => {
-    const { router } = setup({ routing: { providerOrder: ["C", "A"] } });
+  it("Free First paid fallback ignores provider preference when prices differ", async () => {
+    const { router } = setup({ routing: { providerOrder: ["A", "C"] } });
     expect((await router.compare("test.search", { strategy: "free-first" })).order).toEqual(["B/b.search", "C/c.search", "A/a.search"]);
+  });
+
+  it("Free First paid fallback breaks equal prices by provider preference", () => {
+    const mk = (provider: string, billing: "free" | "paid", usd: number | null): Candidate => ({
+      capability: "x",
+      implementation: "i",
+      provider,
+      providerKind: provider,
+      tool: "t",
+      toolId: `${provider}/t`,
+      verification: "contract",
+      billing,
+      priceUsd: usd,
+      priceSource: "official-live",
+      hasKey: true,
+      status: "callable",
+      reason: "",
+    });
+    const cands = [mk("P", "paid", 0.002), mk("Q", "paid", 0.002), mk("R", "paid", 0.001), mk("F", "free", 0), mk("U", "paid", null)];
+    const plan = planRoute(cands, { strategy: "free-first", providerOrder: ["Q", "P"], configOrder: ["P", "Q", "R", "F", "U"] });
+    expect(plan.order.map((c) => c.toolId)).toEqual(["F/t", "R/t", "Q/t", "P/t"]);
+    expect(plan.all.find((c) => c.provider === "U")!.status).toBe("price_unknown");
+    const lc = planRoute(cands, { strategy: "lowest-cost", providerOrder: ["Q", "P"], configOrder: ["P", "Q", "R", "F", "U"] });
+    expect(lc.order.map((c) => c.toolId)).toEqual(["F/t", "R/t", "Q/t", "P/t"]);
+  });
+
+  it("Free First with no free provider calls the cheapest paid one and says so", async () => {
+    const { router, A, C } = setup({ keys: { B: false } });
+    const res = await router.callCapability("test.search", { query: "q" }, { strategy: "free-first" });
+    expect(res.ok).toBe(true);
+    expect(res.route!.chosen!.toolId).toBe("C/c.search");
+    expect(res.route!.reason).toMatch(/cheapest paid provider/);
+    expect(C.calls).toHaveLength(1);
+    expect(A.calls).toHaveLength(0);
   });
 
   it("Lowest Cost sorts by known price ascending", async () => {
@@ -171,7 +207,7 @@ describe("routing strategies (deterministic)", () => {
     expect((await router.compare("test.search", { strategy: "manual" })).order).toEqual(["C/c.search"]);
   });
 
-  it("same inputs always give the same order; ties broken by price source then provider order then id", () => {
+  it("same inputs always give the same order; equal prices broken by provider preference, then price source, then id", () => {
     const mk = (provider: string, usd: number, source: ValueSource): Candidate => ({
       capability: "x",
       implementation: "i",
@@ -188,9 +224,12 @@ describe("routing strategies (deterministic)", () => {
       reason: "",
     });
     const cands = [mk("Z", 0.002, "local-estimate"), mk("Y", 0.002, "manual"), mk("X", 0.002, "official-live"), mk("W", 0.002, "official-live")];
-    const o = { strategy: "lowest-cost" as const, providerOrder: [], configOrder: ["Z", "Y", "X", "W"] };
+    const o = { strategy: "lowest-cost" as const, providerOrder: ["Y"], configOrder: ["Z", "Y", "X", "W"] };
     const first = planRoute(cands, o).order.map((c) => c.toolId);
-    expect(first).toEqual(["X/t", "W/t", "Y/t", "Z/t"]);
+    expect(first).toEqual(["Y/t", "Z/t", "X/t", "W/t"]);
+    // Same provider preference: price source decides, then tool id.
+    const same = [mk("Z", 0.002, "local-estimate"), mk("Z", 0.002, "official-live")].map((c, i) => ({ ...c, toolId: `Z/t${i}` }));
+    expect(planRoute(same, o).order.map((c) => c.toolId)).toEqual(["Z/t1", "Z/t0"]);
     for (let i = 0; i < 5; i++) expect(planRoute([...cands].reverse(), o).order.map((c) => c.toolId)).toEqual(first);
   });
 
@@ -200,12 +239,54 @@ describe("routing strategies (deterministic)", () => {
     const b = c.candidates.find((x) => x.provider === "B")!;
     expect(b.status).toBe("needs_key");
     expect(b.billing).toBe("free");
-    expect(c.order).toEqual(["A/a.search", "C/c.search"]);
+    expect(c.order).toEqual(["C/c.search", "A/a.search"]);
     const res = await router.callCapability("test.search", { query: "q" }, { strategy: "free-only" });
     expect(res.ok).toBe(false);
     expect(res.blocked).toBe(true);
     expect(res.error).toMatch(/needs_key/);
     expect(B.calls).toHaveLength(0);
+  });
+
+  it("an implementation listed on only one platform is compared but never routed", async () => {
+    const one = cap("test.one", false, [
+      { id: "two-platforms", kinds: { ka: "a.search", kc: "c.search" } },
+      { id: "only-b", kinds: { kb: "b.search" } },
+    ]);
+    const { router, B } = setup({ registry: new CapabilityRegistry([one]) });
+    const c = await router.compare("test.one", { strategy: "free-first" });
+    expect(c.routable).toBe(true);
+    const b = c.candidates.find((x) => x.provider === "B")!;
+    expect(b.status).toBe("single_platform");
+    expect(b.priceUsd).toBe(0);
+    expect(c.order).toEqual(["C/c.search", "A/a.search"]);
+    const res = await router.callCapability("test.one", { query: "q" }, { strategy: "free-only" });
+    expect(res.blocked).toBe(true);
+    expect(B.calls).toHaveLength(0);
+  });
+
+  it("a capability with no implementation on two platforms is kept but marked not routable", async () => {
+    const lonely = cap("test.lonely", false, [{ id: "only-b", kinds: { kb: "b.search" } }]);
+    const empty = cap("test.empty", false, []);
+    const { router, B } = setup({ registry: new CapabilityRegistry([lonely, empty]) });
+    expect(unroutableReason(lonely)).toMatch(/fewer than 2 platforms/);
+    expect(unroutableReason(empty)).toMatch(/no implementation/);
+    expect(unroutableReason(SEARCH)).toBeNull();
+    const c = await router.compare("test.lonely");
+    expect(c.routable).toBe(false);
+    expect(c.order).toEqual([]);
+    expect(c.candidates[0].status).toBe("single_platform");
+    const res = await router.callCapability("test.lonely", { query: "q" });
+    expect(res.ok).toBe(false);
+    expect(res.blocked).toBe(true);
+    expect(res.error).toMatch(/not routable/);
+    expect(B.calls).toHaveLength(0);
+    expect((await router.compare("test.empty")).routable).toBe(false);
+  });
+
+  it("assessCandidate flags single-platform implementations before checking keys or budget", () => {
+    const c = assessCandidate({ capability: "x", implementation: "i", provider: pcfg("A", "ka"), tool: "t", verification: "contract", info: tool("t", "paid", 0.001), hasKey: false, budget: {}, platforms: 1 });
+    expect(c.status).toBe("single_platform");
+    expect(assessCandidate({ capability: "x", implementation: "i", provider: pcfg("A", "ka"), tool: "t", verification: "contract", info: tool("t", "paid", 0.001), hasKey: true, budget: {}, platforms: 2 }).status).toBe("callable");
   });
 
   it("paid providers without authorization are compared but not callable", async () => {
