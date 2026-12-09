@@ -20,9 +20,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const REAL = process.env.AGENT_SWITCH_REAL_TESTS === "1";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const TRIPLE = process.arch === "arm64" ? "aarch64-apple-darwin" : "x86_64-apple-darwin";
-const BIN = process.env.AGENT_SWITCH_STANDALONE || path.join(ROOT, "apps/desktop/src-tauri/binaries", `agent-switch-${TRIPLE}`);
-const HAVE = REAL && process.platform === "darwin" && fs.existsSync(BIN);
+// The app is built for Apple silicon only (ADR 0004).
+const BIN = process.env.AGENT_SWITCH_STANDALONE || path.join(ROOT, "apps/desktop/src-tauri/binaries/agent-switch-aarch64-apple-darwin");
+const HAVE = REAL && process.platform === "darwin" && process.arch === "arm64" && fs.existsSync(BIN);
 
 /** Absolute path of a client CLI, following symlinks; null if not installed. */
 function which(bin: string): string | null {

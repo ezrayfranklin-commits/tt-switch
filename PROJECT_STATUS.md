@@ -47,7 +47,7 @@
   - 模板 create-tauri-ui 1.2.2（MIT），Tauri 2 + React + Vite。组件全部用 shadcn CLI 生成（radix-nova 样式，和 CC Switch 一样基于 Radix），效果用 Magic UI 的 number-ticker、border-beam、blur-fade（MIT），另有 lucide、sonner、cmdk、recharts、TanStack Query。没有手写基础组件。
   - 五个页面：供应商（状态、是否需要 Key、余额、连接测试）、工具与能力（搜索、按能力比价、所选供应商和原因，可切换策略）、客户端（Claude Code、Codex、Pi 安装/卸载带确认，可选一份备份恢复；配置目录不存在时禁用安装）、日志与花费（调用记录、花费、按日图表、预算上限）、设置（默认策略、预算、桥接信息）。另有 ⌘K 命令面板。
   - 连接方式：Rust 桥接（`src-tauri/src/bridge.rs`）运行已构建的 CLI 加 `--json`，参数前缀白名单只放行界面用到的命令。为此给 CLI 补了 `--json` 输出（`provider presets|status|test|balance`、`clients`、`install|uninstall|restore`、`search`、`capabilities`、`route`、`strategy`、`budget`、`logs`），核心代码未改。`clients --json` 用 ClientTarget 注册表，另带 `file`、`configDirExists`、`installed`、`entry`、`backups`、`error`。
-  - 打包（ADR 0004 第 4 节）：`npm run app` 生成自带 CLI 和 Node 的 `Agent Switch.app`，145 MB（zip 约 47 MB）。CLI 用 esbuild 打成一个文件，再用 Node v26.15.0 官方的单文件可执行程序（SEA，`node --build-sea`）和 Node 合成一个 `agent-switch` 可执行文件（arm64 140.3 MB，x64 143.9 MB），作为 Tauri sidecar（`externalBin`）放在 `Contents/MacOS/`。能力表作为 SEA 资源打进去，`node:sqlite` 可用。构建脚本 `apps/desktop/scripts/build-sidecar.mjs`：按 `SHASUMS256.txt` 校验下载的 Node；`--arch x64|all` 在 Apple 芯片机器上生成 Intel 版。
+  - 打包（ADR 0004 第 4 节）：`npm run app` 生成自带 CLI 和 Node 的 `Agent Switch.app`，145 MB（zip 46.7 MB，压缩 `.dmg` 47.7 MB）。CLI 用 esbuild 打成一个文件，再用 Node v26.15.0 官方的单文件可执行程序（SEA，`node --build-sea`）和 Node 合成一个 `agent-switch` 可执行文件（140.3 MB），作为 Tauri sidecar（`externalBin`）放在 `Contents/MacOS/`。能力表作为 SEA 资源打进去，`node:sqlite` 可用。构建脚本 `apps/desktop/scripts/build-sidecar.mjs`：按 `SHASUMS256.txt` 校验下载的 Node。只支持 Apple 芯片（arm64）的 Mac，不做 Intel 版（Ezra 2026-12-09 决定），中英文 README 已写明。
   - 桥接：release 构建用 App 自带的 CLI，`tauri dev` 优先用仓库的 `dist/cli/index.js`，`AGENT_SWITCH_CLI` 可覆盖。设置页显示模式、CLI 路径、客户端使用的副本路径。只记录 CLI 命令词和耗时（不记参数）。
   - 客户端启动命令：自带 CLI 安装客户端时，先把自己复制到 `~/.agent-switch/bin/agent-switch`（`src/clients/standalone.ts`），配置写成 `<副本> serve`，不依赖 Node 也不依赖 App 位置；App 启动时副本已存在就更新。`--node` 在这种模式下报错。
   - 签名：不签名、不公证（Ezra 2026-12-09 决定，同 CC Switch 早期）。Tauri 用 `signingIdentity: "-"` 做完整的 ad-hoc 签名，`Entitlements.plist` 给 V8 需要的 `allow-jit` 和 `allow-unsigned-executable-memory`（hardened runtime 下没有这两项，Node 一启动就崩）。中英文 README 写明第一次打开的两种方法（隐私与安全性 > 仍要打开，或 `xattr -cr`）和原因。
@@ -60,7 +60,7 @@
 **已通过的真实测试**
 
 - 自带 CLI 的桌面应用（2026-12-09，macOS 27.0.1，arm64）：
-  - `tests/real/standalone.test.ts` 6 项，环境只有 `PATH=/usr/bin:/bin`（确认找不到 `node`），`HOME`、`AGENT_SWITCH_HOME` 和三个客户端配置目录都是临时目录：`--version`、`init`、读内置能力表；`provider status` 列出 mock；`route web.search` 比价；`call mock/echo`；安装到 Claude Code、Codex、Pi，三处命令都是副本路径加 `serve`；`claude mcp list` Connected；`pi mcp list --json` connected、4 个工具；Codex `app-server` 连上并通过 `call_tool` 调用 `mock/echo`。分别对 arm64 sidecar、x64 sidecar（Rosetta）和打好的 `.app` 里的 sidecar 运行，全部通过。真实客户端配置的修改时间前后不变。
+  - `tests/real/standalone.test.ts` 6 项，环境只有 `PATH=/usr/bin:/bin`（确认找不到 `node`），`HOME`、`AGENT_SWITCH_HOME` 和三个客户端配置目录都是临时目录：`--version`、`init`、读内置能力表；`provider status` 列出 mock；`route web.search` 比价；`call mock/echo`；安装到 Claude Code、Codex、Pi，三处命令都是副本路径加 `serve`；`claude mcp list` Connected；`pi mcp list --json` connected、4 个工具；Codex `app-server` 连上并通过 `call_tool` 调用 `mock/echo`。分别对单独构建的 sidecar 和打好的 `.app` 里的 sidecar 运行，全部通过。真实客户端配置的修改时间前后不变。
   - 挪走 App：从复制的 `.app` 安装 Pi 后删除整个 `.app`，`pi mcp list` 仍显示 connected、4 个工具。
   - 启动 App 本身（`open`，只给 `PATH=/usr/bin:/bin`，临时 HOME）：日志显示用的是 `Contents/MacOS/agent-switch`，界面加载后 `provider status`、`capabilities`、`route` 都成功；临时目录里预先放的旧副本被更新。
   - 隔离属性：zip 加上 Safari 下载的 `com.apple.quarantine`，用归档实用工具解压。`spctl` 判定 rejected；`open` 后系统弹出“未打开‘Agent Switch’。Apple 无法验证……”，按钮只有“完成”和“移到废纸篓”，App 在 App Translocation 路径下被挂起，对话框关闭后 syspolicyd 记录 “Terminating process due to Gatekeeper rejection”。执行 `xattr -cr` 后签名仍有效，再 `open` 不弹窗，App 正常启动并调用 CLI。
@@ -135,7 +135,6 @@
 - 各平台对幂等键的实际去重行为（Treg、o11、Monid 文档都说支持，未实测）。
 - 结果缓存：`cacheable` 只是数据字段，还没有实现。
 - 桌面应用“隐私与安全性 > 仍要打开”这条打开路径没有验证：系统安全提示和系统设置的安全选项要本人点，自动化工具拒绝操作。只走这条路时 sidecar 是否随 App 一起放行，也未验证（`xattr -cr` 路径已验证）。
-- Intel `.app` 没有打出来：sidecar 已生成并在 Rosetta 下测过，但本机 Rust 没有 `x86_64-apple-darwin` 目标，`rustup target add` 下载过慢（约 40 KB/s）超时。装好目标后运行 `npm run app -- --target x86_64-apple-darwin` 即可。没有在真正的 Intel Mac 上测过。
 - 别的 Mac 上的首次打开：只在本机模拟了下载（手动加隔离属性），没有从网上真实下载。
 - 桌面界面：没有在真实窗口里手动点完所有按钮（安装 Claude Code、保存预算等只在组件测试和 CLI 测试里覆盖）；Codex、Pi 的安装、卸载、恢复已经过 CLI 和 Rust 桥接真实运行（临时目录），没有在窗口里点击。
 
@@ -158,7 +157,7 @@
 - Node 22 上的 `node:sqlite` 是实验特性，CLI 已屏蔽相关警告。
 - 三个客户端都只安装到用户级配置。导入时会读取项目级配置（Claude Code 还有 local 级），但安装只写入用户级。Pi 中同名的项目级条目会覆盖用户级条目。
 - 安装条目里的 Node 路径只对 Homebrew 有升级保护。nvm、fnm 这类按版本分目录的安装，升级后要重新 `install` 或用 `--node` 指定。旧版本写入的带版本号的条目，需要重新运行一次 `install` 才会换成固定路径。`brew unlink` Node 后固定路径会失效。
-- 桌面应用 145 MB，几乎全是 Node 运行时；每个架构单独打包，没有通用二进制。未签名、未公证，第一次打开要按 README 手动放行。Node 有安全更新时要重新打包。客户端用的副本在 `~/.agent-switch/bin`，删除 App 不会删除它。前端 JS 约 1 MB，未拆包。
+- 桌面应用 145 MB，几乎全是 Node 运行时；只支持 Apple 芯片的 Mac。未签名、未公证，第一次打开要按 README 手动放行。Node 有安全更新时要重新打包。客户端用的副本在 `~/.agent-switch/bin`，删除 App 不会删除它。前端 JS 约 1 MB，未拆包。
 
 ## 下一步
 
@@ -168,5 +167,5 @@
 4. 补写 Provider Adapter 开发文档、Issue 和 PR 模板、贡献指南。
 5. 有账号后，用最便宜的只读能力（如 Treg perplexity-fast `web.search`，$0.001）各做一次真实调用，确认输出映射、`outputRoot` 和幂等键去重。
 6. 支持更多客户端（Gemini CLI 等），桌面客户端页按 `clients --json` 自动列出。
-7. 桌面应用：屏幕解锁后补原生窗口截图，并由 Ezra 亲自走一遍“仍要打开”；装好 Rust x64 目标后打 Intel `.app`；Ezra 决定以后是否买证书签名公证、Node 用 26 还是 24、发布渠道（GitHub Releases 等）和副本更新策略。
+7. 桌面应用：屏幕解锁后补原生窗口截图，并由 Ezra 亲自走一遍“仍要打开”；Ezra 决定以后是否买证书签名公证、Node 用 26 还是 24、发布渠道（GitHub Releases 等）和副本更新策略。
 8. 发布到 npm 或公开仓库前须获得 Ezra 授权。
