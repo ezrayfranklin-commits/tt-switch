@@ -39,7 +39,9 @@ export function redact(value: unknown, depth = 0): unknown {
   if (value && typeof value === "object") {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      out[k] = SECRET_KEY_RE.test(k) && v != null && v !== "" ? "***" : redact(v, depth + 1);
+      // Booleans/numbers ("tokenConfigured": true) are not secrets; strings and objects under secret keys are.
+      const masked = SECRET_KEY_RE.test(k) && v != null && v !== "" && typeof v !== "boolean" && typeof v !== "number";
+      out[k] = masked ? "***" : redact(v, depth + 1);
     }
     return out;
   }

@@ -25,9 +25,9 @@ v0.1 要做的事：用户装上一个 MCP（Agent Switch），就能在 Claude 
 
 1. **核心用 TypeScript（Node.js ≥ 22.13）**，单个 npm 包，模块化单体：
    - `src/core/`：数据模型、Adapter 接口、注册中心、搜索、策略、调用日志、密钥脱敏。不依赖任何适配器和界面。
-   - `src/adapters/`：mock、treg、mcp（通用上游）。只依赖 `core` 的类型。
+   - `src/adapters/`：mock、treg、mcp（通用上游，`mcp-upstream.ts`）和预设、工厂（`index.ts`）。只依赖 `core`。
    - `src/gateway/`：统一 MCP Server（stdio）。
-   - `src/cli/`：命令行；`src/clients/claude-code/`：Claude Code 配置读写。
+   - `src/cli/`：命令行和组装入口；`src/clients/`：Claude Code 配置读写与导入（`claude-code.ts`、`import.ts`）。
    - 测试里有一条依赖方向检查，`core` 不得 import `adapters`、`gateway`、`cli`。
 2. **MCP 用官方 TS SDK**，Server 用低层 `Server` + 原始 JSON Schema，避免把 zod 版本绑进公开接口。
 3. **存储用 `node:sqlite` + FTS5**，零原生依赖；中文等 FTS 分词不理想的查询回退到 `LIKE`。

@@ -7,3 +7,16 @@
 - 日志和 Git 仓库不得包含密钥。公开发布仓库前须获得授权。
 - 为核心功能编写自动化测试，分别记录真实测试、模拟测试、待测和受阻项目。
 - 每次开发后更新 PROJECT_STATUS.md，记录已完成工作、阻塞和下一步。
+
+## 代码结构
+
+- `src/core` 不得引用 `adapters`、`gateway`、`clients`、`cli` 或 MCP SDK，由 `tests/unit/architecture.test.ts` 检查。
+- `src/adapters` 实现 `ProviderAdapter` 接口。新增供应商时在 `src/adapters/index.ts` 中添加预设和工厂分支。价格拿不到时标为 `unknown`，不要自己猜。
+- `src/cli/runtime.ts` 是组装入口，负责把配置、适配器和路由连起来。
+- 本地数据放在 `~/.agent-switch/`，测试时用 `AGENT_SWITCH_HOME` 指定临时目录。Claude Code 配置用 `CLAUDE_CONFIG_DIR` 指定临时目录，测试不得改动真实的 `~/.claude.json`。
+- serve 模式下 stdout 是 MCP 通道，日志只能写 stderr，并且要经过 `redactString`。
+
+## 命令
+
+- `npm run build`、`npm test`（离线测试），以及 `npm run test:real`（只做免费的真实检查）。
+- 付费真实测试需要同时设置 `AGENT_SWITCH_REAL_PAID=1` 和 `TREG_TOKEN`，且须 Ezra 事先授权。

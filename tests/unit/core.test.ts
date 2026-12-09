@@ -29,6 +29,7 @@ describe("redaction", () => {
     expect(r.headers.Authorization).toBe("***");
     expect(r.city).toBe("Paris");
     expect(r.author).toBe("Ann");
+    expect(redact({ tokenConfigured: true, token: { nested: "x" } })).toEqual({ tokenConfigured: true, token: "***" });
   });
 });
 
