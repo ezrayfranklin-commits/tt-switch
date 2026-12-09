@@ -57,7 +57,7 @@ export class McpUpstreamAdapter implements ProviderAdapter {
       const env: Record<string, string> = {};
       for (const [k, v] of Object.entries(process.env)) if (v !== undefined) env[k] = v;
       Object.assign(env, this.opts.env ?? {});
-      const tr = new StdioClientTransport({ command: t.command, args: t.args ?? [], env, stderr: "pipe" });
+      const tr = new StdioClientTransport({ command: t.command, args: t.args ?? [], env, cwd: t.cwd, stderr: "pipe" });
       tr.stderr?.on("data", (chunk: Buffer) => {
         this.stderrTail = (this.stderrTail + chunk.toString()).slice(-2000);
       });

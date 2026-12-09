@@ -4,15 +4,10 @@ import { fileURLToPath } from "node:url";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { Command, Option } from "commander";
 import { createAdapter, getPreset, PRESETS } from "../adapters/index.js";
-import {
-  type ClaudeServerEntry,
-  claudeJsonPath,
-  installServer,
-  readClaudeServers,
-  SERVER_KEY,
-  uninstallServer,
-} from "../clients/claude-code.js";
-import { importClaudeServers } from "../clients/import.js";
+import { claudeJsonPath, readClaudeServers } from "../clients/claude-code.js";
+import { SERVER_KEY, type ServeEntry } from "../clients/common.js";
+import { CLIENT_IDS, getClient } from "../clients/index.js";
+import { importClaudeServers, importServers } from "../clients/import.js";
 import {
   backupsDir,
   configPath,
@@ -25,7 +20,7 @@ import {
   upsertProvider,
   validateProviderId,
 } from "../core/config.js";
-import { dataDir, ensureDir } from "../core/fsutil.js";
+import { atomicWrite, backupFile, dataDir, ensureDir, listBackups } from "../core/fsutil.js";
 import { redact, redactString } from "../core/redact.js";
 import { unroutableReason } from "../core/capabilities.js";
 import type { CapabilityComparison } from "../core/router.js";
@@ -93,10 +88,15 @@ function printComparison(c: CapabilityComparison): void {
   );
 }
 
-/** The command Claude Code should run to start this gateway. */
-export function serveEntry(): ClaudeServerEntry {
+/**
+ * The command an MCP client should run to start this gateway. A custom AGENT_SWITCH_HOME is written
+ * into the entry, because clients such as Codex do not pass their whole environment to MCP servers.
+ */
+export function serveEntry(): ServeEntry {
   const cli = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "index.js");
-  return { type: "stdio", command: process.execPath, args: [cli, "serve"], env: {} };
+  const env: Record<string, string> = {};
+  if (process.env.AGENT_SWITCH_HOME) env.AGENT_SWITCH_HOME = path.resolve(process.env.AGENT_SWITCH_HOME);
+  return { command: process.execPath, args: [cli, "serve"], env };
 }
 
 function printProvider(p: ProviderConfig): void {
@@ -133,7 +133,7 @@ export async function main(argv: string[]): Promise<void> {
       }
       saveConfig(cfg);
       out(`${first ? "Created" : "Updated"} ${configPath()}`);
-      out("Next: agent-switch provider list | agent-switch install claude");
+      out("Next: agent-switch provider list | agent-switch install claude (or codex, pi)");
     });
 
   // ---- provider
@@ -291,47 +291,74 @@ export async function main(argv: string[]): Promise<void> {
       }
     });
 
-  // ---- import / install
+  // ---- import / install / uninstall / restore (claude, codex, pi)
   program
     .command("import")
-    .argument("<client>", "claude")
-    .description("Import Claude Code MCP servers as upstream providers")
+    .argument("<client>", CLIENT_IDS)
+    .description("Import a client's MCP servers as upstream providers (claude, codex or pi)")
     .option("--dry-run", "show what would be imported")
-    .option("--project <dir>", "also import local/project-scope servers for this project")
-    .action((client: string, o: { dryRun?: boolean; project?: string }) => {
-      if (client !== "claude") throw new Error("Only 'claude' (Claude Code) is supported in v0.1");
+    .option("--project <dir>", "also import project-scope servers for this project")
+    .action((clientId: string, o: { dryRun?: boolean; project?: string }) => {
+      const client = getClient(clientId);
       const cfg = loadConfig();
-      const rep = importClaudeServers(cfg, readClaudeServers({ projectDir: o.project }), { dryRun: o.dryRun });
+      const rep = importServers(cfg, client.read({ projectDir: o.project }), { source: client.source, dryRun: o.dryRun });
       if (!o.dryRun) saveConfig(cfg);
       for (const i of rep.imported) out(`${o.dryRun ? "would import" : "imported"} ${i.id} (${i.transport}, ${i.from})`);
       for (const s of rep.skipped) out(`skipped ${s.name}: ${s.reason}`);
+      if (!rep.imported.length && !rep.skipped.length) out(`No MCP servers found in ${client.configFile()}.`);
       if (rep.imported.length) out("Billing of imported servers is unknown, so calls are blocked until you mark them: agent-switch provider set <id> --billing free");
     });
 
   program
     .command("install")
-    .argument("<client>", "claude")
-    .description(`Add the "${SERVER_KEY}" MCP server to Claude Code (user scope, ~/.claude.json). Backs up first.`)
+    .argument("<client>", CLIENT_IDS)
+    .description(`Add the "${SERVER_KEY}" MCP server to a client's user config (claude, codex or pi). Backs up first.`)
     .option("--dry-run", "print the entry without writing")
-    .action((client: string, o: { dryRun?: boolean }) => {
-      if (client !== "claude") throw new Error("Only 'claude' (Claude Code) is supported in v0.1");
+    .action((clientId: string, o: { dryRun?: boolean }) => {
+      const client = getClient(clientId);
       ensureDir(dataDir());
       const entry = serveEntry();
-      const r = installServer(entry, { backupDir: backupsDir(), dryRun: o.dryRun });
-      if (o.dryRun) out(`Would write mcpServers["${SERVER_KEY}"] in ${r.file}:\n${JSON.stringify(entry, null, 2)}`);
+      const r = client.install(entry, { backupDir: backupsDir(), dryRun: o.dryRun });
+      if (o.dryRun) out(r.changed ? `Would write to ${r.file}:\n${client.preview(entry)}` : `Already installed in ${r.file}.`);
       else if (!r.changed) out(`Already installed in ${r.file}.`);
-      else out(`Installed "${SERVER_KEY}" in ${r.file}${r.backup ? ` (backup: ${r.backup})` : ""}. Restart Claude Code, then check with: claude mcp list`);
+      else
+        out(
+          `Installed "${SERVER_KEY}" in ${r.file}${r.backup ? ` (backup: ${r.backup})` : ""}. Restart ${client.label}, then check with: ${client.checkCommand}`,
+        );
     });
 
   program
     .command("uninstall")
-    .argument("<client>", "claude")
-    .description(`Remove the "${SERVER_KEY}" MCP server from Claude Code. Backs up first.`)
+    .argument("<client>", CLIENT_IDS)
+    .description(`Remove the "${SERVER_KEY}" MCP server from a client (claude, codex or pi). Backs up first.`)
     .option("--dry-run", "show without writing")
-    .action((client: string, o: { dryRun?: boolean }) => {
-      if (client !== "claude") throw new Error("Only 'claude' (Claude Code) is supported in v0.1");
-      const r = uninstallServer({ backupDir: backupsDir(), dryRun: o.dryRun });
+    .action((clientId: string, o: { dryRun?: boolean }) => {
+      const r = getClient(clientId).uninstall({ backupDir: backupsDir(), dryRun: o.dryRun });
       out(!r.changed ? "Not installed." : o.dryRun ? `Would remove from ${r.file}` : `Removed from ${r.file}${r.backup ? ` (backup: ${r.backup})` : ""}`);
+    });
+
+  program
+    .command("restore")
+    .argument("<client>", CLIENT_IDS)
+    .description("Put back a client config file from a backup made by install/uninstall (newest by default)")
+    .option("--list", "list backups, newest first")
+    .option("--from <file>", "restore this backup instead of the newest")
+    .action((clientId: string, o: { list?: boolean; from?: string }) => {
+      const client = getClient(clientId);
+      const backups = listBackups(backupsDir(), client.backupLabel());
+      if (o.list) {
+        if (!backups.length) out(`No backups of ${client.configFile()} in ${backupsDir()}.`);
+        for (const b of backups) out(b);
+        return;
+      }
+      const from = o.from ? path.resolve(o.from) : backups[0];
+      if (!from) throw new Error(`No backups of ${client.configFile()} in ${backupsDir()}.`);
+      if (!backups.includes(from)) throw new Error(`${from} is not a ${client.label} backup in ${backupsDir()}. See: agent-switch restore ${client.id} --list`);
+      const file = client.configFile();
+      // Back up the current file too, so a restore can itself be undone.
+      const current = backupFile(file, backupsDir(), { label: client.backupLabel() });
+      atomicWrite(file, fs.readFileSync(from, "utf8"), 0o600);
+      out(`Restored ${file} from ${from}${current ? ` (previous version saved as ${current})` : ""}. Restart ${client.label}.`);
     });
 
   // ---- tools (same code path as the MCP meta-tools)

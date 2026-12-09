@@ -136,7 +136,7 @@ export type SecretRef =
   | { type: "store"; key: string };
 
 export type UpstreamTransport =
-  | { type: "stdio"; command: string; args?: string[] }
+  | { type: "stdio"; command: string; args?: string[]; cwd?: string }
   | { type: "http"; url: string }
   | { type: "sse"; url: string };
 
