@@ -1,7 +1,10 @@
 import type { Billing, ProviderConfig, ToolInfo } from "./types.js";
 
+export type PolicyCode = "free" | "paid_ok" | "billing_unknown" | "paid_not_authorized" | "price_unknown" | "over_cap" | "over_budget";
+
 export interface PolicyDecision {
   allowed: boolean;
+  code: PolicyCode;
   reason: string;
   /** Effective billing after user overrides. */
   billing: Billing;
@@ -9,22 +12,34 @@ export interface PolicyDecision {
   maxCostUsd?: number;
 }
 
+/** Global budget state, computed by the router from config and the call log. */
+export interface BudgetState {
+  /** Global per-call ceiling (config.budget.maxPerCallUsd). */
+  maxPerCallUsd?: number;
+  /** maxTotalUsd minus what was spent in the window. Undefined = no total cap. */
+  remainingUsd?: number;
+}
+
+const fmt = (n: number) => `$${Number(n.toFixed(6))}`;
+
 /**
  * Spending policy. Default deny:
  *  - free tools run;
  *  - tools whose billing is unknown are blocked (could cost money);
  *  - paid tools need the provider's `allowPaid` plus a per-call ceiling, and a known price at or
- *    under that ceiling. Unknown price => blocked.
+ *    under that ceiling, under the global per-call cap and within the remaining total budget.
+ *    Unknown price => blocked.
  */
-export function decide(provider: ProviderConfig, tool: ToolInfo): PolicyDecision {
+export function decide(provider: ProviderConfig, tool: ToolInfo, budget: BudgetState = {}): PolicyDecision {
   const billing: Billing = provider.billing ?? tool.billing.value ?? "unknown";
   const id = provider.id;
 
-  if (billing === "free") return { allowed: true, reason: "free tool", billing };
+  if (billing === "free") return { allowed: true, code: "free", reason: "free tool", billing };
 
   if (billing === "unknown") {
     return {
       allowed: false,
+      code: "billing_unknown",
       billing,
       reason:
         `Blocked: billing for ${id}/${tool.name} is unknown, so it may cost money. ` +
@@ -37,6 +52,7 @@ export function decide(provider: ProviderConfig, tool: ToolInfo): PolicyDecision
   if (!auth.allowPaid || auth.maxCostPerCallUsd == null) {
     return {
       allowed: false,
+      code: "paid_not_authorized",
       billing,
       reason:
         `Blocked: ${id}/${tool.name} is a paid tool and paid calls are not authorized for provider "${id}". ` +
@@ -47,21 +63,30 @@ export function decide(provider: ProviderConfig, tool: ToolInfo): PolicyDecision
   if (tool.price.source === "unknown" || usd == null) {
     return {
       allowed: false,
+      code: "price_unknown",
       billing,
       reason: `Blocked: price of ${id}/${tool.name} is unknown. Unknown-price paid calls are always blocked.`,
     };
   }
-  if (usd > auth.maxCostPerCallUsd) {
+  const cap = budget.maxPerCallUsd != null ? Math.min(auth.maxCostPerCallUsd, budget.maxPerCallUsd) : auth.maxCostPerCallUsd;
+  if (usd > cap) {
+    const which = cap === auth.maxCostPerCallUsd ? `provider "${id}" per-call limit` : "global per-call budget";
+    return { allowed: false, code: "over_cap", billing, reason: `Blocked: listed price ${fmt(usd)} for ${id}/${tool.name} is above the ${which} ${fmt(cap)}.` };
+  }
+  if (budget.remainingUsd != null && usd > budget.remainingUsd) {
     return {
       allowed: false,
+      code: "over_budget",
       billing,
-      reason: `Blocked: listed price $${usd} for ${id}/${tool.name} is above the per-call limit $${auth.maxCostPerCallUsd}.`,
+      reason: `Blocked: listed price ${fmt(usd)} for ${id}/${tool.name} exceeds the remaining total budget ${fmt(Math.max(0, budget.remainingUsd))}. The user can raise it with: agent-switch budget set --max-total-usd <usd>`,
     };
   }
+  const ceiling = budget.remainingUsd != null ? Math.min(cap, budget.remainingUsd) : cap;
   return {
     allowed: true,
+    code: "paid_ok",
     billing,
-    maxCostUsd: auth.maxCostPerCallUsd,
-    reason: `paid call authorized: listed $${usd} (${tool.price.source}) <= limit $${auth.maxCostPerCallUsd}`,
+    maxCostUsd: ceiling,
+    reason: `paid call authorized: listed ${fmt(usd)} (${tool.price.source}) <= limit ${fmt(ceiling)}`,
   };
 }

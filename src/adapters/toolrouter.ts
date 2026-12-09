@@ -145,8 +145,12 @@ export class ToolRouterAdapter implements ProviderAdapter {
     }
   }
 
+  hasCredentials(): boolean {
+    return Boolean(this.apiKey);
+  }
+
   async callTool(name: string, args: Record<string, unknown>, opts: CallOptions): Promise<CallResult> {
-    if (!this.apiKey) return errorResult(missingKey(this.id, "toolrouter"));
+    if (!this.apiKey) return { ...errorResult(missingKey(this.id, "toolrouter")), state: "not_sent" };
     const { tool, skill } = parseTRName(name);
     const r = await this.http.raw("/v1/tools/call", {
       token: this.apiKey,

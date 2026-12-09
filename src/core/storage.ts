@@ -5,6 +5,17 @@ import { ensureDir } from "./fsutil.js";
 import { redact } from "./redact.js";
 import type { ToolInfo } from "./types.js";
 
+export interface RequestRow {
+  id: string;
+  ts: string;
+  updated_at: string;
+  target: string;
+  args_hash: string;
+  status: "running" | "ok" | "failed" | "unknown";
+  attempts: number;
+  result: string | null;
+}
+
 /**
  * SQLite storage: tool index with FTS5 keyword search, and the call log.
  * The only module that touches node:sqlite, so it can be swapped later.
@@ -42,7 +53,20 @@ export class Storage {
         duration_ms INTEGER,
         args TEXT                      -- redacted JSON
       );
+      CREATE TABLE IF NOT EXISTS requests (
+        id TEXT PRIMARY KEY,             -- request id (caller-supplied or generated)
+        ts TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        target TEXT NOT NULL,            -- capability id or tool id
+        args_hash TEXT NOT NULL,
+        status TEXT NOT NULL,            -- running | ok | failed | unknown
+        attempts INTEGER NOT NULL DEFAULT 0,
+        result TEXT                      -- JSON of the final answer (for replay)
+      );
     `);
+    const cols = (this.db.prepare("PRAGMA table_info(calls)").all() as Array<{ name: string }>).map((c) => c.name);
+    if (!cols.includes("request_id")) this.db.exec("ALTER TABLE calls ADD COLUMN request_id TEXT");
+    if (!cols.includes("attempt")) this.db.exec("ALTER TABLE calls ADD COLUMN attempt INTEGER");
   }
 
   close(): void {
@@ -151,10 +175,12 @@ export class Storage {
     costSource?: string;
     durationMs?: number;
     args?: unknown;
+    requestId?: string;
+    attempt?: number;
   }): void {
     this.db
       .prepare(
-        "INSERT INTO calls (ts, provider, tool, status, reason, cost_usd, cost_source, duration_ms, args) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO calls (ts, provider, tool, status, reason, cost_usd, cost_source, duration_ms, args, request_id, attempt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
       .run(
         new Date().toISOString(),
@@ -166,7 +192,41 @@ export class Storage {
         e.costSource ?? null,
         e.durationMs ?? null,
         e.args === undefined ? null : JSON.stringify(redact(e.args)),
+        e.requestId ?? null,
+        e.attempt ?? null,
       );
+  }
+
+  /** USD spent (reported or estimated) since `sinceIso` (all time if undefined). */
+  spentUsd(sinceIso?: string): number {
+    const row = (sinceIso
+      ? this.db.prepare("SELECT COALESCE(SUM(cost_usd), 0) AS s FROM calls WHERE ts >= ?").get(sinceIso)
+      : this.db.prepare("SELECT COALESCE(SUM(cost_usd), 0) AS s FROM calls").get()) as { s: number };
+    return Number(row.s);
+  }
+
+  getRequest(id: string): RequestRow | null {
+    return (this.db.prepare("SELECT * FROM requests WHERE id = ?").get(id) as RequestRow | undefined) ?? null;
+  }
+
+  /** Claim a request id. Returns false if it already exists (caller must inspect it). */
+  startRequest(id: string, target: string, argsHash: string): boolean {
+    const now = new Date().toISOString();
+    const r = this.db
+      .prepare("INSERT OR IGNORE INTO requests (id, ts, updated_at, target, args_hash, status) VALUES (?, ?, ?, ?, ?, 'running')")
+      .run(id, now, now, target, argsHash);
+    return Number(r.changes) === 1;
+  }
+
+  /** Re-open a failed request for another try (keeps the attempt counter). */
+  reopenRequest(id: string): void {
+    this.db.prepare("UPDATE requests SET status = 'running', updated_at = ? WHERE id = ?").run(new Date().toISOString(), id);
+  }
+
+  finishRequest(id: string, status: "ok" | "failed" | "unknown", attempts: number, result: unknown): void {
+    this.db
+      .prepare("UPDATE requests SET status = ?, attempts = ?, result = ?, updated_at = ? WHERE id = ?")
+      .run(status, attempts, JSON.stringify(redact(result)), new Date().toISOString(), id);
   }
 
   recentCalls(limit = 20): Array<Record<string, unknown>> {

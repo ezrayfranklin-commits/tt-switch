@@ -1,5 +1,8 @@
 import { createAdapter } from "../adapters/index.js";
+import path from "node:path";
+import { CapabilityRegistry, defaultRegistryDir } from "../core/capabilities.js";
 import { dbPath, loadConfig } from "../core/config.js";
+import { dataDir } from "../core/fsutil.js";
 import { redactString } from "../core/redact.js";
 import { type RegisteredProvider, Router } from "../core/router.js";
 import { Storage } from "../core/storage.js";
@@ -23,6 +26,21 @@ export function openRuntime(opts: { cfg?: AppConfig; db?: string; verbose?: bool
     }
   }
   const storage = new Storage(opts.db ?? dbPath());
-  const router = new Router(storage, registered, opts.verbose === false ? () => {} : logErr);
+  const router = new Router(storage, registered, opts.verbose === false ? () => {} : logErr, {
+    registry: loadRegistry(),
+    routing: cfg.routing,
+    budget: cfg.budget,
+  });
   return { router, storage, cfg };
+}
+
+/** Built-in registry plus local additions in ~/.agent-switch/registry/capabilities (same id overrides). */
+export function loadRegistry(): CapabilityRegistry {
+  const local = path.join(dataDir(), "registry");
+  try {
+    return CapabilityRegistry.load([defaultRegistryDir(), local]);
+  } catch (e) {
+    logErr(`local registry ignored: ${(e as Error).message}`);
+    return CapabilityRegistry.load([defaultRegistryDir()]);
+  }
 }

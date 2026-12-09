@@ -282,16 +282,24 @@ export class O11Adapter implements ProviderAdapter {
     return o11RefToTool(ref, live?.micros != null ? live : undefined);
   }
 
+  hasCredentials(): boolean {
+    return Boolean(this.apiKey);
+  }
+
   async callTool(name: string, args: Record<string, unknown>, opts: CallOptions): Promise<CallResult> {
-    if (!this.apiKey) return errorResult(missingKey(this.id, "o11"));
+    if (!this.apiKey) return { ...errorResult(missingKey(this.id, "o11")), state: "not_sent" };
     // Ceiling in micro-USD. "0" when no paid authorization: o11 then refuses anything that would cost money.
     const maxCostMicros = String(Math.max(0, Math.floor((opts.maxCostUsd ?? 0) * 1e6)));
     const r = await this.http.raw("/v1/call", {
       token: this.apiKey,
-      body: { tool: name, params: args, maxCostMicros },
+      // idempotencyKey: same key returns the same receipt instead of running again.
+      body: { tool: name, params: args, maxCostMicros, ...(opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}) },
       signal: opts.signal ?? AbortSignal.timeout(this.timeoutMs),
     });
-    if (!r.ok) return errorResult(`o11 HTTP ${r.status}: ${r.text.slice(0, 2000)}`);
+    if (!r.ok) {
+      // 4xx: refused before running (validation, auth, cost ceiling). 5xx/408: may or may not have run.
+      return { ...errorResult(`o11 HTTP ${r.status}: ${r.text.slice(0, 2000)}`), state: r.status >= 500 || r.status === 408 ? "unknown" : "not_sent" };
+    }
     let rec = JSON.parse(r.text) as O11Receipt;
     const deadline = Date.now() + this.timeoutMs;
     while (rec.id && rec.state && PENDING.has(rec.state) && Date.now() < deadline && !opts.signal?.aborted) {
@@ -300,7 +308,9 @@ export class O11Adapter implements ProviderAdapter {
     const billed = usdFromMicros(rec.billedMicros);
     const costUsd = billed != null ? liveUsd(billed, "o11 receipt billedMicros") : undefined;
     if (rec.state !== "succeeded") {
-      return textResult(false, `o11 call ${rec.state ?? "unknown"}: ${JSON.stringify(rec)}`, { error: `o11 ${rec.state ?? "error"}`, costUsd, providerCallId: rec.id });
+      // failed/cancelled are terminal; pending, awaiting_approval and unknown may still run or be charged.
+      const state = rec.state === "failed" || rec.state === "cancelled" ? "failed" : "unknown";
+      return textResult(false, `o11 call ${rec.state ?? "unknown"}: ${JSON.stringify(rec)}`, { error: `o11 ${rec.state ?? "error"}`, state, costUsd, providerCallId: rec.id });
     }
     const text = typeof rec.result === "string" ? rec.result : JSON.stringify(rec.result ?? rec);
     return textResult(true, text, { costUsd, providerCallId: rec.id });

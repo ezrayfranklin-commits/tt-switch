@@ -209,29 +209,39 @@ export class MonidAdapter implements ProviderAdapter {
     return input;
   }
 
+  hasCredentials(): boolean {
+    return Boolean(this.apiKey);
+  }
+
   async callTool(name: string, args: Record<string, unknown>, opts: CallOptions): Promise<CallResult> {
-    if (!this.apiKey) return errorResult(missingKey(this.id, "monid"));
+    if (!this.apiKey) return { ...errorResult(missingKey(this.id, "monid")), state: "not_sent" };
     const { provider, endpoint } = parseMonidName(name);
     const tool = await this.describeTool(name);
-    if (!tool) return errorResult(`unknown monid endpoint ${name}`);
+    if (!tool) return { ...errorResult(`unknown monid endpoint ${name}`), state: "not_sent" };
     const input = this.buildInput(tool, args);
     const body: Record<string, unknown> = { provider, endpoint, input };
     // maxCost 0 lets only free runs through; Monid refuses an estimate above it with MAX_COST_EXCEEDED (no charge).
     body.maxCost = Number((opts.maxCostUsd ?? 0).toFixed(6));
-    const r = await this.http.raw("/v1/run", { token: this.apiKey, body, signal: opts.signal ?? AbortSignal.timeout(this.timeoutMs) });
+    const headers = opts.idempotencyKey ? { "idempotency-key": opts.idempotencyKey } : undefined;
+    const r = await this.http.raw("/v1/run", { token: this.apiKey, body, headers, signal: opts.signal ?? AbortSignal.timeout(this.timeoutMs) });
     let run: MonidRun = {};
     try {
       run = JSON.parse(r.text) as MonidRun;
     } catch {
       /* non-JSON error body */
     }
-    if (!r.ok && r.status !== 202) return errorResult(`monid HTTP ${r.status}: ${r.text.slice(0, 2000)}`, { costUsd: reportedUsd(run), providerCallId: run.runId });
+    if (!r.ok && r.status !== 202)
+      return {
+        ...errorResult(`monid HTTP ${r.status}: ${r.text.slice(0, 2000)}`, { costUsd: reportedUsd(run), providerCallId: run.runId }),
+        state: r.status >= 500 || r.status === 408 ? "unknown" : "not_sent",
+      };
     if (r.status === 202 || (run.status && !TERMINAL.has(run.status))) run = await this.poll(run, opts.signal);
     const costUsd = reportedUsd(run);
     const ok = run.status === "COMPLETED";
     if (!ok) {
       const why = run.status === "BLOCKED" ? `blocked by workspace control: ${run.reason ?? ""}` : `run ${run.status ?? "unknown"}`;
-      return textResult(false, `monid ${why}\n${JSON.stringify(run)}`, { error: `monid ${run.status ?? "error"}`, costUsd, providerCallId: run.runId });
+      const state = run.status === "BLOCKED" ? "not_sent" : run.status && TERMINAL.has(run.status) ? "failed" : "unknown";
+      return textResult(false, `monid ${why}\n${JSON.stringify(run)}`, { error: `monid ${run.status ?? "error"}`, state, costUsd, providerCallId: run.runId });
     }
     const text = typeof run.output === "string" ? run.output : JSON.stringify(run.output ?? run);
     return textResult(true, text, { costUsd, providerCallId: run.runId });

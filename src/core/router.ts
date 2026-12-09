@@ -1,8 +1,11 @@
+import { createHash, randomUUID } from "node:crypto";
 import { Ajv } from "ajv";
-import { decide } from "./policy.js";
+import { type Capability, CapabilityRegistry, checkSchema, mapInput, mapOutput } from "./capabilities.js";
+import { type BudgetState, decide } from "./policy.js";
 import { redact, redactString } from "./redact.js";
+import { assessCandidate, type Candidate, explainChoice, planRoute, type RoutePlan } from "./routing.js";
 import type { Storage } from "./storage.js";
-import type { CallResult, ProviderAdapter, ProviderConfig, ToolInfo } from "./types.js";
+import type { BudgetSettings, CallResult, ProviderAdapter, ProviderConfig, RoutingSettings, RoutingStrategy, ToolInfo } from "./types.js";
 
 export interface RegisteredProvider {
   config: ProviderConfig;
@@ -20,6 +23,87 @@ export interface SearchHit {
   priceUsd: number | null;
   priceSource: string;
   priceModel?: string;
+}
+
+export interface RouterOptions {
+  registry?: CapabilityRegistry;
+  routing?: RoutingSettings;
+  budget?: BudgetSettings;
+}
+
+export interface CapabilityComparison {
+  capability: string;
+  title: string;
+  sideEffect: boolean;
+  safeRetry: boolean;
+  cacheable: boolean;
+  strategy: RoutingStrategy;
+  candidates: Candidate[];
+  /** Tool ids in the order they would be tried. */
+  order: string[];
+  budget: BudgetView;
+}
+
+export interface BudgetView {
+  maxPerCallUsd: number | null;
+  maxTotalUsd: number | null;
+  window: "day" | "month" | "all";
+  spentUsd: number;
+  remainingUsd: number | null;
+}
+
+export interface AttemptRecord {
+  attempt: number;
+  toolId: string;
+  implementation: string;
+  ok: boolean;
+  state?: string;
+  error?: string;
+  costUsd?: number | null;
+  providerCallId?: string;
+  /** Why the router moved on (or stopped) after this attempt. */
+  next?: string;
+}
+
+export interface RouteInfo {
+  capability: string;
+  strategy: RoutingStrategy;
+  requestId: string;
+  chosen?: { provider: string; tool: string; toolId: string; implementation: string; priceUsd: number | null; priceSource: string };
+  reason: string;
+  attempts: AttemptRecord[];
+  /** False if the provider answer could not be mapped to the standard output (raw text returned). */
+  mapped?: boolean;
+  candidates: Array<Pick<Candidate, "toolId" | "implementation" | "status" | "priceUsd" | "priceSource" | "rank">>;
+}
+
+export type RoutedCallResult = CallResult & { blocked?: boolean; replayed?: boolean; requestId: string; route?: RouteInfo };
+
+const REQUEST_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/;
+
+function stableJson(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(stableJson).join(",")}]`;
+  if (v && typeof v === "object")
+    return `{${Object.keys(v as object)
+      .sort()
+      .filter((k) => (v as Record<string, unknown>)[k] !== undefined)
+      .map((k) => `${JSON.stringify(k)}:${stableJson((v as Record<string, unknown>)[k])}`)
+      .join(",")}}`;
+  return JSON.stringify(v);
+}
+
+export function argsHash(target: string, args: unknown): string {
+  return createHash("sha256").update(`${target}\n${stableJson(args)}`).digest("hex");
+}
+
+function windowStart(w: "day" | "month" | "all", now = new Date()): string | undefined {
+  if (w === "all") return undefined;
+  const d = w === "day" ? Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) : Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
+  return new Date(d).toISOString();
+}
+
+function textOf(res: CallResult): string {
+  return res.content.map((c) => (c.type === "text" && typeof c.text === "string" ? c.text : "")).join("\n");
 }
 
 const REMOTE_SEARCH_TIMEOUT_MS = 8000;
@@ -60,13 +144,24 @@ export class Router {
   private indexing: Promise<unknown> | null = null;
   /** Providers whose listTools failed recently: skip re-trying on every search. */
   private readonly indexFailures = new Map<string, { at: number; error: string }>();
+  readonly registry: CapabilityRegistry;
+  private readonly routing: RoutingSettings;
+  private readonly budget: BudgetSettings;
 
   constructor(
     readonly storage: Storage,
     providers: RegisteredProvider[],
     private readonly log: (msg: string) => void = () => {},
+    opts: RouterOptions = {},
   ) {
     for (const p of providers) if (p.config.enabled) this.providers.set(p.config.id, p);
+    this.registry = opts.registry ?? new CapabilityRegistry();
+    this.routing = opts.routing ?? {};
+    this.budget = opts.budget ?? {};
+  }
+
+  get defaultStrategy(): RoutingStrategy {
+    return this.routing.strategy ?? "free-first";
   }
 
   get providerIds(): string[] {
@@ -193,46 +288,317 @@ export class Router {
     return { provider: p.config, tool };
   }
 
-  async call(id: string, args: Record<string, unknown>): Promise<CallResult & { blocked?: boolean }> {
+  // ---- budget
+
+  budgetView(): BudgetView {
+    const window = this.budget.window ?? "month";
+    const spentUsd = this.storage.spentUsd(windowStart(window));
+    const max = this.budget.maxTotalUsd ?? null;
+    return {
+      maxPerCallUsd: this.budget.maxPerCallUsd ?? null,
+      maxTotalUsd: max,
+      window,
+      spentUsd: Number(spentUsd.toFixed(6)),
+      remainingUsd: max == null ? null : Number((max - spentUsd).toFixed(6)),
+    };
+  }
+
+  private budgetState(): BudgetState {
+    const v = this.budgetView();
+    return { maxPerCallUsd: v.maxPerCallUsd ?? undefined, remainingUsd: v.remainingUsd ?? undefined };
+  }
+
+  /** Cost to record: what the provider reported, else the listed price for calls that ran or may have run. */
+  private costToLog(res: CallResult, price: { billing: string; usd: number | null }): { costUsd: number | null; costSource?: string } {
+    if (res.costUsd?.value != null) return { costUsd: res.costUsd.value, costSource: res.costUsd.source };
+    if (price.billing === "free" || price.usd == null) return { costUsd: null };
+    if (res.ok || (res.state ?? "unknown") === "unknown") return { costUsd: price.usd, costSource: "local-estimate" };
+    return { costUsd: null };
+  }
+
+  // ---- request ids (idempotency)
+
+  /**
+   * Claim `requestId` for `target`+`args`. Returns a replay/refusal result if the id was used before,
+   * or the next attempt number to use.
+   */
+  private claimRequest(requestId: string, target: string, args: unknown): { replay: RoutedCallResult } | { attempt: number } {
+    if (!REQUEST_ID_RE.test(requestId)) {
+      const msg = `Invalid request_id "${requestId}": use 1-128 characters from A-Z a-z 0-9 . _ : -`;
+      return { replay: { ok: false, blocked: true, error: msg, requestId, content: [{ type: "text", text: msg }] } };
+    }
+    const hash = argsHash(target, args);
+    if (this.storage.startRequest(requestId, target, hash)) return { attempt: 1 };
+    const row = this.storage.getRequest(requestId)!;
+    const refuse = (msg: string): { replay: RoutedCallResult } => ({ replay: { ok: false, blocked: true, error: msg, requestId, content: [{ type: "text", text: msg }] } });
+    if (row.target !== target || row.args_hash !== hash) return refuse(`request_id "${requestId}" was already used with different arguments. Use a new request_id.`);
+    if (row.status === "ok") {
+      const prev = JSON.parse(row.result ?? "{}") as RoutedCallResult;
+      return { replay: { ...prev, requestId, replayed: true } };
+    }
+    if (row.status === "running")
+      return refuse(`request_id "${requestId}" is already in progress (or was interrupted). Nothing was re-sent, to avoid paying twice. Check the provider for the earlier call, or use a new request_id.`);
+    if (row.status === "unknown")
+      return refuse(
+        `request_id "${requestId}" ended in an unknown state on a call that may have run upstream. Not re-sent, to avoid a double charge or a repeated side effect. Reconcile with the provider (see the earlier providerCallId), then use a new request_id.`,
+      );
+    this.storage.reopenRequest(requestId);
+    return { attempt: row.attempts + 1 };
+  }
+
+  // ---- native calls
+
+  async call(id: string, args: Record<string, unknown>, opts: { requestId?: string } = {}): Promise<RoutedCallResult> {
     const started = Date.now();
     const { provider, name } = parseToolId(id);
     const p = this.get(provider);
+    const requestId = opts.requestId ?? randomUUID();
     if (!p.adapter.capabilities().methods.includes("callTool")) {
-      return { ok: false, content: [{ type: "text", text: `Provider "${provider}" does not support calling tools.` }] };
+      return { ok: false, requestId, content: [{ type: "text", text: `Provider "${provider}" does not support calling tools.` }] };
     }
     const { tool } = await this.describe(id);
-    const decision = decide(p.config, tool);
+    const decision = decide(p.config, tool, this.budgetState());
     if (!decision.allowed) {
-      this.storage.logCall({ provider, tool: name, status: "blocked", reason: decision.reason, args });
+      this.storage.logCall({ provider, tool: name, status: "blocked", reason: decision.reason, args, requestId });
       this.log(`blocked ${id}: ${decision.reason}`);
-      return { ok: false, blocked: true, error: decision.reason, content: [{ type: "text", text: decision.reason }] };
+      return { ok: false, blocked: true, requestId, error: decision.reason, content: [{ type: "text", text: decision.reason }] };
     }
 
     const validationError = this.validate(tool, args);
     if (validationError) {
-      this.storage.logCall({ provider, tool: name, status: "error", reason: validationError, args });
-      return { ok: false, error: validationError, content: [{ type: "text", text: validationError }] };
+      this.storage.logCall({ provider, tool: name, status: "error", reason: validationError, args, requestId });
+      return { ok: false, requestId, error: validationError, content: [{ type: "text", text: validationError }] };
     }
 
+    const claim = this.claimRequest(requestId, id, args);
+    if ("replay" in claim) return claim.replay;
+    const attempt = claim.attempt;
+    const price = { billing: decision.billing, usd: tool.price.value?.usd ?? null };
+    let res: CallResult;
     try {
-      const res = await p.adapter.callTool!(name, args, { maxCostUsd: decision.maxCostUsd });
-      this.storage.logCall({
-        provider,
-        tool: name,
-        status: res.ok ? "ok" : "error",
-        reason: res.error,
-        costUsd: res.costUsd?.value ?? null,
-        costSource: res.costUsd?.source,
-        durationMs: Date.now() - started,
-        args,
-      });
-      this.log(`call ${id} ${res.ok ? "ok" : "error"} ${Date.now() - started}ms`);
-      return res;
+      res = await p.adapter.callTool!(name, args, { maxCostUsd: decision.maxCostUsd, idempotencyKey: `as-${requestId}-${attempt}` });
     } catch (e) {
       const msg = redactString((e as Error).message);
-      this.storage.logCall({ provider, tool: name, status: "error", reason: msg, durationMs: Date.now() - started, args });
-      return { ok: false, error: msg, content: [{ type: "text", text: `Call failed: ${msg}` }] };
+      res = { ok: false, error: msg, state: "unknown", content: [{ type: "text", text: `Call failed: ${msg}` }] };
     }
+    this.storage.logCall({
+      provider,
+      tool: name,
+      status: res.ok ? "ok" : "error",
+      reason: res.error,
+      ...this.costToLog(res, price),
+      durationMs: Date.now() - started,
+      args,
+      requestId,
+      attempt,
+    });
+    this.log(`call ${id} ${res.ok ? "ok" : "error"} ${Date.now() - started}ms`);
+    const out: RoutedCallResult = { ...res, requestId };
+    this.storage.finishRequest(requestId, res.ok ? "ok" : (res.state ?? "unknown") === "not_sent" || res.state === "failed" ? "failed" : "unknown", attempt, out);
+    return out;
+  }
+
+  // ---- standard capabilities
+
+  private async lookupTool(p: RegisteredProvider, name: string): Promise<{ info: ToolInfo | null; error?: string }> {
+    try {
+      const { tool } = await withTimeout(this.describe(toolId(p.config.id, name)), REMOTE_SEARCH_TIMEOUT_MS, `${p.config.id} describe`);
+      return { info: tool };
+    } catch (e) {
+      return { info: null, error: redactString((e as Error).message) };
+    }
+  }
+
+  private requireCapability(id: string): Capability {
+    const cap = this.registry.get(id);
+    if (!cap) throw new Error(`Unknown capability "${id}". Known: ${this.registry.list().map((c) => c.id).join(", ") || "(none)"}.`);
+    return cap;
+  }
+
+  /** Price comparison for one capability across every configured provider (no calls are made). */
+  async compare(capabilityId: string, opts: { strategy?: RoutingStrategy; providers?: string[] } = {}): Promise<CapabilityComparison & { plan: RoutePlan }> {
+    const cap = this.requireCapability(capabilityId);
+    const budget = this.budgetState();
+    const jobs: Array<Promise<Candidate>> = [];
+    for (const impl of cap.implementations) {
+      for (const p of this.providers.values()) {
+        const binding = impl.providers[p.config.kind];
+        if (!binding) continue;
+        jobs.push(
+          this.lookupTool(p, binding.tool).then(({ info, error }) =>
+            assessCandidate({
+              capability: cap.id,
+              implementation: impl.id,
+              provider: p.config,
+              tool: binding.tool,
+              verification: binding.verification,
+              info,
+              infoError: error,
+              hasKey: p.adapter.hasCredentials ? p.adapter.hasCredentials() : true,
+              budget,
+            }),
+          ),
+        );
+      }
+    }
+    const cands = await Promise.all(jobs);
+    const strategy = opts.strategy ?? this.defaultStrategy;
+    const plan = planRoute(cands, {
+      strategy,
+      providerOrder: this.routing.providerOrder ?? [],
+      configOrder: this.providerIds,
+      manualProviders: opts.providers,
+    });
+    return {
+      capability: cap.id,
+      title: cap.title,
+      sideEffect: cap.sideEffect,
+      safeRetry: cap.safeRetry,
+      cacheable: cap.cacheable,
+      strategy,
+      candidates: plan.all,
+      order: plan.order.map((c) => c.toolId),
+      budget: this.budgetView(),
+      plan,
+    };
+  }
+
+  /** Call a standard capability: pick providers by strategy, map input/output, fail over for read-only capabilities. */
+  async callCapability(
+    capabilityId: string,
+    input: Record<string, unknown>,
+    opts: { strategy?: RoutingStrategy; providers?: string[]; requestId?: string } = {},
+  ): Promise<RoutedCallResult> {
+    const cap = this.requireCapability(capabilityId);
+    const requestId = opts.requestId ?? randomUUID();
+    const strategy = opts.strategy ?? this.defaultStrategy;
+    const fail = (msg: string, extra: Partial<RoutedCallResult> = {}): RoutedCallResult => ({ ok: false, error: msg, requestId, content: [{ type: "text", text: msg }], ...extra });
+
+    const inputError = checkSchema(cap.input, input, `Invalid input for ${cap.id}`);
+    if (inputError) return fail(inputError);
+
+    const claim = this.claimRequest(requestId, `capability:${cap.id}`, input);
+    if ("replay" in claim) return claim.replay;
+    let attempt = claim.attempt;
+
+    const cmp = await this.compare(cap.id, { strategy, providers: opts.providers });
+    const summary = cmp.candidates.map((c) => ({ toolId: c.toolId, implementation: c.implementation, status: c.status, priceUsd: c.priceUsd, priceSource: c.priceSource, rank: c.rank }));
+    const route: RouteInfo = { capability: cap.id, strategy, requestId, reason: "", attempts: [], candidates: summary };
+
+    if (cmp.plan.order.length === 0) {
+      const lines = cmp.candidates.map((c) => `- ${c.toolId} [${c.status}] ${c.reason}`);
+      route.reason = `No callable provider for ${cap.id} under strategy ${strategy}.`;
+      const msg = `${route.reason}\n${lines.join("\n") || "- no configured provider offers this capability"}`;
+      for (const c of cmp.candidates) this.storage.logCall({ provider: c.provider, tool: c.tool, status: "blocked", reason: `${cap.id}: ${c.status}: ${c.reason}`, args: input, requestId });
+      const res = fail(msg, { blocked: true, route });
+      this.storage.finishRequest(requestId, "failed", attempt - 1, res);
+      return res;
+    }
+
+    const maxAttempts = cap.sideEffect || !cap.safeRetry ? 1 : Math.max(1, this.routing.maxAttempts ?? 3);
+    let sent = 0;
+    let last: RoutedCallResult | null = null;
+    for (const cand of cmp.plan.order) {
+      if (sent >= maxAttempts) break;
+      const p = this.get(cand.provider);
+      const impl = cap.implementations.find((i) => i.id === cand.implementation)!;
+      const binding = impl.providers[p.config.kind]!;
+      let args = mapInput(impl, input);
+      if (binding.argsEnvelope) args = { [binding.argsEnvelope]: args };
+
+      // Budget may have moved since the plan (earlier attempts in this request).
+      const info = await this.lookupTool(p, cand.tool);
+      const d = info.info ? decide(p.config, info.info, this.budgetState()) : null;
+      if (!d || !d.allowed) {
+        route.attempts.push({ attempt, toolId: cand.toolId, implementation: impl.id, ok: false, state: "not_sent", error: d?.reason ?? info.error, next: "skipped before sending" });
+        this.storage.logCall({ provider: p.config.id, tool: cand.tool, status: "blocked", reason: `${cap.id}: ${d?.reason ?? info.error}`, args, requestId, attempt });
+        attempt++;
+        continue;
+      }
+
+      const started = Date.now();
+      sent++;
+      let res: CallResult;
+      try {
+        res = await p.adapter.callTool!(cand.tool, args, { maxCostUsd: d.maxCostUsd, idempotencyKey: `as-${requestId}-${attempt}` });
+      } catch (e) {
+        const msg = redactString((e as Error).message);
+        res = { ok: false, error: msg, state: "unknown", content: [{ type: "text", text: `Call failed: ${msg}` }] };
+      }
+      const cost = this.costToLog(res, { billing: d.billing, usd: info.info!.price.value?.usd ?? null });
+      const rec: AttemptRecord = {
+        attempt,
+        toolId: cand.toolId,
+        implementation: impl.id,
+        ok: res.ok,
+        state: res.ok ? undefined : (res.state ?? "unknown"),
+        error: res.error,
+        costUsd: cost.costUsd,
+        providerCallId: res.providerCallId,
+      };
+      route.attempts.push(rec);
+      const logAttempt = (note?: string) =>
+        this.storage.logCall({
+          provider: p.config.id,
+          tool: cand.tool,
+          status: res.ok ? "ok" : "error",
+          reason: [cap.id, res.error, note].filter(Boolean).join(": "),
+          ...cost,
+          durationMs: Date.now() - started,
+          args,
+          requestId,
+          attempt,
+        });
+
+      if (res.ok) {
+        route.chosen = { provider: p.config.id, tool: cand.tool, toolId: cand.toolId, implementation: impl.id, priceUsd: cand.priceUsd, priceSource: cand.priceSource };
+        route.reason = explainChoice(cmp.plan, cand) + (route.attempts.length > 1 ? ` Used after ${route.attempts.length - 1} earlier attempt(s) failed or were skipped.` : "");
+        const raw = textOf(res);
+        let content: CallResult["content"];
+        try {
+          const out = mapOutput(cap, impl, JSON.parse(raw), input, binding.outputRoot);
+          route.mapped = true;
+          content = [{ type: "text", text: JSON.stringify(out) }];
+        } catch {
+          route.mapped = false;
+          content = [{ type: "text", text: raw }];
+        }
+        const out: RoutedCallResult = { ok: true, content, costUsd: res.costUsd, providerCallId: res.providerCallId, requestId, route };
+        logAttempt(cmp.plan.order[0] === cand ? undefined : "used after failover");
+        this.storage.finishRequest(requestId, "ok", attempt, out);
+        this.log(`capability ${cap.id} -> ${cand.toolId} ok (request ${requestId})`);
+        return out;
+      }
+
+      const state = res.state ?? "unknown";
+      last = { ...res, requestId, route };
+      if (state === "not_sent") {
+        rec.next = "not sent upstream; trying the next candidate";
+        sent--; // nothing ran, does not count against maxAttempts
+      } else if (cap.sideEffect || !cap.safeRetry) {
+        rec.next = `stopped: ${cap.id} has side effects and the call state is ${state}; no automatic failover`;
+        route.reason = rec.next;
+        logAttempt(rec.next);
+        this.storage.finishRequest(requestId, "unknown", attempt, last);
+        this.log(`capability ${cap.id}: ${rec.next} (request ${requestId})`);
+        return { ...last, error: `${res.error ?? "call failed"}; ${rec.next}. Reconcile with the provider (call id ${res.providerCallId ?? "n/a"}) before retrying.` };
+      } else if (res.noFailover) {
+        rec.next = "stopped: provider said not to retry elsewhere";
+        route.reason = rec.next;
+      } else {
+        rec.next = "read-only capability: failing over to the next candidate";
+        this.log(`failover ${cap.id}: ${cand.toolId} ${state} (${res.error ?? ""}) (request ${requestId})`);
+      }
+      logAttempt(rec.next.startsWith("read-only") ? `failover (state ${state})` : rec.next);
+      if (rec.next.startsWith("stopped")) break;
+      attempt++;
+    }
+    if (!route.reason) route.reason = `All ${route.attempts.length} attempt(s) failed or were skipped (max ${maxAttempts} sent).`;
+    const res = last ? { ...last, ok: false } : fail(route.reason, { blocked: true });
+    const final: RoutedCallResult = { ...res, requestId, route, error: `${route.reason}${last?.error ? ` Last error: ${last.error}` : ""}` };
+    const anyUnknown = route.attempts.some((a) => a.state === "unknown");
+    this.storage.finishRequest(requestId, anyUnknown && cap.sideEffect ? "unknown" : "failed", route.attempts.at(-1)?.attempt ?? claim.attempt - 1, final);
+    return final;
   }
 
   private validate(tool: ToolInfo, args: Record<string, unknown>): string | null {

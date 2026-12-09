@@ -148,13 +148,17 @@ export class TregAdapter implements ProviderAdapter {
     }
   }
 
+  hasCredentials(): boolean {
+    return Boolean(this.token);
+  }
+
   async callTool(name: string, args: Record<string, unknown>, opts: CallOptions): Promise<CallResult> {
     if (!this.token) {
       const msg = `No Treg token configured for provider "${this.id}". The user can add one with: agent-switch provider add treg --key-stdin`;
-      return { ok: false, error: msg, content: [{ type: "text", text: msg }] };
+      return { ok: false, error: msg, state: "not_sent", content: [{ type: "text", text: msg }] };
     }
     const tool = await this.describeTool(name);
-    if (!tool) return { ok: false, error: `unknown treg endpoint ${name}`, content: [{ type: "text", text: `unknown treg endpoint ${name}` }] };
+    if (!tool) return { ok: false, error: `unknown treg endpoint ${name}`, state: "not_sent", content: [{ type: "text", text: `unknown treg endpoint ${name}` }] };
     const meta = tool.meta as { method: string; query: string[]; body: string[] };
     const method = meta.method === "GET" ? "GET" : "POST";
 
@@ -173,6 +177,8 @@ export class TregAdapter implements ProviderAdapter {
     };
     // Per-call USD ceiling; treg refuses with 402 route_max_cost (no charge) if the reserve exceeds it.
     if (opts.maxCostUsd != null) headers["X-Treg-Route-Max-Cost"] = String(opts.maxCostUsd);
+    // Same key => Treg returns the stored answer and charges 0 (X-Treg-Cost-Micro: 0).
+    if (opts.idempotencyKey) headers["Idempotency-Key"] = opts.idempotencyKey;
     if (method !== "GET") headers["content-type"] = "application/json";
 
     const url = `${this.base}/call/${encodeURIComponent(name)}${qs.size ? `?${qs}` : ""}`;
@@ -193,7 +199,18 @@ export class TregAdapter implements ProviderAdapter {
           : undefined;
     const safe = redactString(text);
     if (!res.ok) {
-      return { ok: false, error: `treg HTTP ${res.status}`, costUsd, providerCallId: callId, content: [{ type: "text", text: `treg HTTP ${res.status}: ${safe}` }] };
+      // X-Treg-Error: 1 marks Treg's own refusal (auth, balance, route_max_cost, validation): the upstream was not called.
+      const own = res.headers.get("x-treg-error") === "1";
+      const code = res.headers.get("x-treg-error-code") ?? undefined;
+      return {
+        ok: false,
+        error: `treg HTTP ${res.status}${code ? ` ${code}` : ""}`,
+        state: own ? "not_sent" : res.status >= 500 || res.status === 408 ? "unknown" : "failed",
+        noFailover: res.status === 451 || undefined,
+        costUsd,
+        providerCallId: callId,
+        content: [{ type: "text", text: `treg HTTP ${res.status}: ${safe}` }],
+      };
     }
     return { ok: true, costUsd, providerCallId: callId, content: [{ type: "text", text: safe }] };
   }

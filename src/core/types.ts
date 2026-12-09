@@ -78,6 +78,15 @@ export interface CallResult {
   /** Provider call id for reconciliation. */
   providerCallId?: string;
   error?: string;
+  /**
+   * For failed calls: what happened upstream.
+   *  - not_sent: refused before anything ran (no key, local/provider pre-check, cost ceiling). Never charged.
+   *  - failed:   ran and definitely failed.
+   *  - unknown:  may still be running or may have run (timeout, pending receipt). Default when unset.
+   */
+  state?: "not_sent" | "failed" | "unknown";
+  /** Provider says this request must not be retried elsewhere (e.g. Treg 451). */
+  noFailover?: boolean;
 }
 
 export interface TestResult {
@@ -90,6 +99,8 @@ export interface CallOptions {
   /** Hard ceiling for this call in USD; adapters that support it forward it upstream. */
   maxCostUsd?: number;
   signal?: AbortSignal;
+  /** Idempotency key; adapters forward it in the provider's native field so a replay is not charged twice. */
+  idempotencyKey?: string;
 }
 
 /**
@@ -106,6 +117,8 @@ export interface ProviderAdapter {
   callTool?(name: string, args: Record<string, unknown>, opts: CallOptions): Promise<CallResult>;
   testConnection?(): Promise<TestResult>;
   getBalance?(): Promise<Sourced<number>>;
+  /** False when calls need a key that is not configured. Omitted = no key needed. */
+  hasCredentials?(): boolean;
   close?(): Promise<void>;
 }
 
@@ -148,7 +161,31 @@ export interface ProviderConfig {
   createdAt: string;
 }
 
+/** Deterministic routing strategies for standard capabilities (ADR-0002). */
+export const STRATEGIES = ["free-only", "free-first", "lowest-cost", "manual"] as const;
+export type RoutingStrategy = (typeof STRATEGIES)[number];
+
+export interface RoutingSettings {
+  /** Default strategy. Default: free-first. */
+  strategy?: RoutingStrategy;
+  /** Provider preference order (ids). Used by free-first, manual and as a tie-breaker. Default: config order. */
+  providerOrder?: string[];
+  /** Max providers tried for one read-only capability call. Default 3. */
+  maxAttempts?: number;
+}
+
+export interface BudgetSettings {
+  /** Global per-call ceiling in USD, applied on top of each provider's own limit. */
+  maxPerCallUsd?: number;
+  /** Total spend cap in USD over `window`. Calls whose listed price would exceed it are blocked. */
+  maxTotalUsd?: number;
+  /** Window for maxTotalUsd. Default: month. */
+  window?: "day" | "month" | "all";
+}
+
 export interface AppConfig {
   version: 1;
   providers: ProviderConfig[];
+  routing?: RoutingSettings;
+  budget?: BudgetSettings;
 }
