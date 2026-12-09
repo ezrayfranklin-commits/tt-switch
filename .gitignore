@@ -1,0 +1,29 @@
+# Reference clones (upstream projects, not ours)
+/references/
+
+# Dependencies and build output
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Local data and secrets (never commit)
+.agent-switch/
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+secrets.json
+*.secret
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.log
+*.jsonl
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
