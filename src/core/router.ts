@@ -23,6 +23,7 @@ export interface SearchHit {
 }
 
 const REMOTE_SEARCH_TIMEOUT_MS = 8000;
+const INDEX_RETRY_MS = 60_000;
 
 export function toolId(provider: string, name: string): string {
   return `${provider}/${name}`;
@@ -57,6 +58,8 @@ export class Router {
   private readonly providers = new Map<string, RegisteredProvider>();
   private readonly ajv = new Ajv({ allErrors: true, strict: false, coerceTypes: true });
   private indexing: Promise<unknown> | null = null;
+  /** Providers whose listTools failed recently: skip re-trying on every search. */
+  private readonly indexFailures = new Map<string, { at: number; error: string }>();
 
   constructor(
     readonly storage: Storage,
@@ -86,10 +89,12 @@ export class Router {
           try {
             const tools = await p.adapter.listTools!();
             this.storage.replaceProviderTools(p.config.id, tools);
+            this.indexFailures.delete(p.config.id);
             out[p.config.id] = { ok: true, count: tools.length };
           } catch (e) {
             const error = redactString((e as Error).message);
             this.log(`index ${p.config.id} failed: ${error}`);
+            this.indexFailures.set(p.config.id, { at: Date.now(), error });
             out[p.config.id] = { ok: false, error };
           }
         }),
@@ -100,7 +105,10 @@ export class Router {
   /** Index providers that have nothing indexed yet (first search after startup). */
   async ensureIndexed(): Promise<void> {
     const missing = [...this.providers.values()].filter(
-      (p) => p.adapter.capabilities().methods.includes("listTools") && this.storage.countTools(p.config.id) === 0,
+      (p) =>
+        p.adapter.capabilities().methods.includes("listTools") &&
+        this.storage.countTools(p.config.id) === 0 &&
+        !(Date.now() - (this.indexFailures.get(p.config.id)?.at ?? -Infinity) < INDEX_RETRY_MS),
     );
     if (missing.length === 0) return;
     this.indexing ??= Promise.all(missing.map((p) => this.refreshIndex(p.config.id))).finally(() => (this.indexing = null));
@@ -129,6 +137,10 @@ export class Router {
     await this.ensureIndexed();
 
     const errors: Record<string, string> = {};
+    for (const p of targets) {
+      const f = this.indexFailures.get(p.config.id);
+      if (f) errors[p.config.id] = `tool list unavailable: ${f.error}`;
+    }
     const remote = targets.filter((p) => p.adapter.capabilities().methods.includes("searchTools"));
     const remoteHits: SearchHit[] = [];
     await Promise.all(

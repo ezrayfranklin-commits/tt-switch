@@ -165,6 +165,38 @@ describe("router", () => {
     await expect(router.describe("mock/echo")).rejects.toThrow(/Unknown or disabled/);
   });
 
+  it("a failing provider does not break search or calls to other providers", async () => {
+    let listCalls = 0;
+    const broken = {
+      kind: "mock",
+      id: "broken",
+      capabilities: () => ({ methods: ["listTools", "searchTools", "callTool"] as const, defaultBilling: { value: "free" as const, source: "manual" as const } }),
+      listTools: async () => {
+        listCalls++;
+        throw new Error("upstream crashed");
+      },
+      searchTools: async () => {
+        throw new Error("search down");
+      },
+      callTool: async () => {
+        throw new Error("call exploded");
+      },
+    };
+    router = new Router(storage, [
+      { config: cfg({ id: "broken", billing: "free" }), adapter: broken as never },
+      { config: cfg(), adapter },
+    ]);
+    const r1 = await router.search("weather");
+    expect(r1.hits[0].id).toBe("mock/weather.lookup");
+    expect(r1.errors.broken).toMatch(/search down/);
+    await router.search("echo");
+    expect(listCalls).toBe(1); // failed index is not retried on every search
+    storage.upsertTools("broken", [MOCK_TOOLS[0]]);
+    const c = await router.call("broken/echo", { text: "x" });
+    expect(c).toMatchObject({ ok: false, error: "call exploded" });
+    expect((await router.call("mock/echo", { text: "still works" })).ok).toBe(true);
+  });
+
   it("lists providers with methods and authorization", () => {
     router = new Router(storage, [{ config: cfg(), adapter }]);
     const [p] = router.listProviders();
