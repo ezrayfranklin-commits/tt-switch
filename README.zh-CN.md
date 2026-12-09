@@ -119,6 +119,8 @@ agent-switch budget                                   # 查看上限和当前周
 npm test            # 单元测试和集成测试，无需联网
 npm run test:real   # 免费的真实测试：Treg、Monid、o11、ToolRouter 公开目录，实时比价，ToolRouter MCP 工具列表，
                     # 在临时配置目录中真实运行 claude mcp list、codex mcp list（另经 Codex app-server 调用一次工具）和 pi mcp list
+AGENT_SWITCH_REAL_CONVERSATION=1 npm run test:real   # 另外用已登录的 Codex 和 Pi 各做一次简短对话，让模型调用 Mock 工具
+                    # （会用掉账号额度；不改配置文件，测试前后比对哈希）
 ```
 
 目录：`src/core`（数据模型、策略、索引、能力、路由规则、路由器）、`registry`（能力数据）、`src/adapters`、`src/gateway`（MCP 服务器）、`src/clients`（Claude Code、Codex、Pi 配置）、`src/cli`。详见 [docs/adr](docs/adr) 和 [PROJECT_STATUS.md](PROJECT_STATUS.md)。

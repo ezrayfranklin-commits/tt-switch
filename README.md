@@ -119,6 +119,8 @@ Then ask Claude Code something like "find a tool that searches Reddit and get th
 npm test            # unit + integration tests (offline)
 npm run test:real   # free real checks: Treg/Monid/o11/ToolRouter public catalogs, live price comparison, ToolRouter MCP list,
                     # real `claude mcp list`, `codex mcp list` + a Codex app-server tool call, `pi mcp list` (temp config dirs)
+AGENT_SWITCH_REAL_CONVERSATION=1 npm run test:real   # also one short real Codex and Pi conversation that calls the Mock tool
+                    # (uses your logged-in accounts and quota; config files are not changed and are hash-checked)
 ```
 
 Layout: `src/core` (model, policy, index, capabilities, routing, router) · `registry` (capability data) · `src/adapters` · `src/gateway` (MCP server) · `src/clients` (Claude Code, Codex, Pi config) · `src/cli`. See [docs/adr](docs/adr) and [PROJECT_STATUS.md](PROJECT_STATUS.md).
