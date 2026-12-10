@@ -1,6 +1,8 @@
 # ADR-0005：项目改名为 Every Free API
 
-- 状态：已采纳
+> 改名说明：项目已于 2026-12-11 再次改名为 **TT Switch**（命令 `tt-switch` / `ttsw`，数据目录 `~/.tt-switch`，环境变量 `TT_SWITCH_HOME`，MCP 服务名 `tt-switch`）。本文是改名前的记录，正文中的旧名（Agent Switch、Every Free API 及对应的命令、目录、环境变量）保持原样。新旧名称对照和迁移方式见 [ADR-0006](0006-rename-tt-switch.md)。
+
+- 状态：已采纳；命名部分已被 [ADR-0006](0006-rename-tt-switch.md) 取代
 - 日期：2026-12-10
 - 决策人：Ezra（名称、标语、命令名）；迁移方式和 bundle identifier 由本 ADR 记录
 - 决策范围：项目名、npm 包名、命令名、数据目录、环境变量、MCP 服务名、桌面 App 名称和 bundle identifier，以及从旧名 Agent Switch 迁移的方式

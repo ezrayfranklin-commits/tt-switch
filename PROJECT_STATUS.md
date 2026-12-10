@@ -1,10 +1,25 @@
-# Every Free API 项目状态
+# TT Switch 项目状态
 
-更新于 2026-12-11（桌面界面按普通用户简化，见下方「桌面界面简化」一节；2026-12-10 新增「其他供应商」简单表单，见下方同名一节；桌面界面改成 CC Switch 样式，见下方同名一节；项目从 Agent Switch 改名为 Every Free API，见下方“改名”和 [ADR 0005](docs/adr/0005-rename-every-free-api.md)）。v0.1 已能在本地运行，代码已提交到本地 Git，未推送，也没有远端。
+更新于 2026-12-11（项目从 Every Free API 改名为 TT Switch，见下方「改名为 TT Switch」和 [ADR 0006](docs/adr/0006-rename-tt-switch.md)；桌面界面按普通用户简化，见下方「桌面界面简化」一节；2026-12-10 新增「其他供应商」简单表单，见下方同名一节；桌面界面改成 CC Switch 样式，见下方同名一节；项目从 Agent Switch 改名为 Every Free API，见下方“改名”和 [ADR 0005](docs/adr/0005-rename-every-free-api.md)）。v0.1 已能在本地运行。下面各节按时间倒序记录，带日期的旧记录保留当时的名字（Agent Switch、Every Free API）。
 
-## 改名（2026-12-10）
+## 改名为 TT Switch（2026-12-11）
 
-Ezra 定名 **Every Free API**。英文标语 “Every API, free first. One entry for your agents to search and call thousands of tools at the lowest cost.”，中文标语“所有 API，免费优先。让 Agent 通过一个入口搜索和调用成千上万个工具，用最低的价格。”
+Ezra 定名 **TT Switch**，短命令 `ttsw`（不用 `tts`：它通常指文字转语音，很多机器上已有同名命令）。决定和理由见 [ADR 0006](docs/adr/0006-rename-tt-switch.md)。
+
+- 名称：npm 包、命令和客户端里的 MCP 服务名 `tt-switch`，短命令 `ttsw`，数据目录 `~/.tt-switch`，环境变量 `TT_SWITCH_*`，日志库 `tt-switch.db`，固定副本 `~/.tt-switch/bin/tt-switch`。桌面 App `TT Switch.app`，bundle identifier `dev.ttswitch.desktop`，sidecar `tt-switch-aarch64-apple-darwin`（App 内 `Contents/MacOS/tt-switch`），Tauri 命令 `tt_switch`、`tt_switch_stdin`（白名单不变）。GitHub 仓库 `ezrayfranklin-commits/tt-switch`（由 `every-free-api` 改名，旧地址自动跳转）。
+- 旧命令 `every-free-api`、`efapi` 不再保留：包没发布过，客户端条目写的是绝对路径不是命令名，所以没人依赖它们；`isOwnEntry` 仍认得旧名。
+- 迁移（`src/core/fsutil.ts`）：没设数据目录变量且 `~/.tt-switch` 不存在时，复制 `~/.every-free-api`，没有的话复制 `~/.agent-switch`（不复制 `bin/`，最新的旧日志库改名为 `tt-switch.db*`，含 `secrets.json`，新目录 0700），旧目录不动。环境变量统一走 `envSetting`：`TT_SWITCH_*`，再 `EVERY_FREE_API_*`，再 `AGENT_SWITCH_*`，用旧名时 stderr 提示；Rust 桥接的 `env_setting` 顺序相同。
+- 客户端：`install` 写 `tt-switch` 条目，同时删掉 `every-free-api` 和 `agent-switch` 条目（写前备份，Codex、Pi 保留旧条目里用户加的键）；`uninstall` 三个都删。
+- 不改的：Cargo 包 `tauri-native`、桌面端 npm 包 `desktop`（通用名，不含项目名）；仓库文件夹 `~/agent-switch`（Orca 按这个路径登记）；历史 ADR 0001–0005、`docs/research/`、`docs/testing/`、`docs/design/0001`、`docs/PROJECT_BRIEF.md` 正文，只在开头加改名说明。
+- 截图：`docs/screenshots/` 已用无头 Chrome 加真实 CLI 重拍（Mock 演示目录），顶栏显示 TT Switch。
+- App：重建 sidecar 和 arm64 `TT Switch.app`（145 MB），删除旧的 `Every Free API.app`、旧 `.dmg` 和旧 sidecar；`mdfind` 只找到 `target/release/bundle/macos/TT Switch.app`。
+- 本机旧数据（只查看，未改动）：`~/.every-free-api`、`~/.agent-switch` 都在；真实 HOME 里没有 `~/.tt-switch`，Ezra 下次运行 CLI 时会自动从 `~/.every-free-api` 复制。
+
+测试（2026-12-11，全部用临时 HOME、数据目录和客户端配置目录）：`npm test` 221 项通过，20 项真实测试默认跳过（`tests/integration/rename-migration.test.ts` 改写为覆盖两个旧名）。`npm run test:real` 17 项通过，3 项跳过（Treg 付费、两项真实对话）。打好的 `TT Switch.app` 里的 sidecar 跑 `tests/real/standalone.test.ts` 6 项通过。桌面端 Vitest 88 项、`tsc -b`、ESLint 无报错；Rust `cargo test --lib` 8 项（新增环境变量三级回退）。真实检查：`.app` 里的 CLI 在 `env -i PATH=/usr/bin:/bin` 和临时 HOME 下，从预先放的 `~/.every-free-api`（含 `secrets.json`、`every-free-api.db`、`bin/`）复制到 `~/.tt-switch`，`secrets.json` 保持 0600，`bin/` 没复制；`clients` 提示旧条目；`install claude` 把 `every-free-api` 换成 `tt-switch`，指向 `~/.tt-switch/bin/tt-switch` 并写了备份；`EVERY_FREE_API_HOME` 打印弃用提示。没有启动 App 窗口。
+
+## 改名为 Every Free API（2026-12-10）
+
+2026-12-11 已再次改名为 TT Switch，本节保留当时的记录。Ezra 定名 **Every Free API**。英文标语 “Every API, free first. One entry for your agents to search and call thousands of tools at the lowest cost.”，中文标语“所有 API，免费优先。让 Agent 通过一个入口搜索和调用成千上万个工具，用最低的价格。”
 
 - 名称：npm 包 `every-free-api`，命令 `every-free-api` 和短命令 `efapi`，数据目录 `~/.every-free-api`，环境变量 `EVERY_FREE_API_HOME`，客户端里的 MCP 服务名 `every-free-api`，固定副本 `~/.every-free-api/bin/every-free-api`，日志库 `every-free-api.db`，MCP 服务器上报名、User-Agent（`every-free-api/0.1`）和日志前缀 `[every-free-api]`，真实测试开关 `EVERY_FREE_API_REAL_*`。
 - 桌面 App：`Every Free API.app`，bundle identifier 从 `dev.agentswitch.desktop` 改为 `dev.everyfreeapi.desktop`，sidecar `Contents/MacOS/every-free-api`，Tauri 命令 `every_free_api`，`EVERY_FREE_API_CLI`、`EVERY_FREE_API_NODE`（旧名仍读）。
@@ -322,24 +337,24 @@ Ezra 不要侧栏、表格和统计卡，要“像 CC Switch 一样，直接就�
 **因缺少权限或密钥而阻塞的测试**
 
 
-- Treg 付费调用（`tests/real` 中的 paid 用例）。需要 Ezra 授权并提供 `TREG_TOKEN`，还要设置 `EVERY_FREE_API_REAL_PAID=1`。按规定没有读取 `~/.treg/config.json`。
+- Treg 付费调用（`tests/real` 中的 paid 用例）。需要 Ezra 授权并提供 `TREG_TOKEN`，还要设置 `TT_SWITCH_REAL_PAID=1`。按规定没有读取 `~/.treg/config.json`。
 - Treg 余额和真实 Key 验证（免费接口 `GET /orgs`、`GET /orgs/{id}/balance`）：没有可用的 token，只有模拟测试。已确认的部分：两个接口无 token 时返回 401 `not authenticated`，`/orgs` 返回带整数 `id` 的数组（`/openapi.json`）。余额响应的字段名没有见到，代码按 `*_micro` 字段防御式读取，拿到 token 后需要核对。身份型 token 可能要带 `X-Treg-Org`，还没有实现。
-- Monid：需要 Ezra 注册并在控制台创建 API key（或运行 `monid setup`），之后可免费测试 `sft/free/reddit/search` 的真实调用和余额。Monid 官方 MCP 需要 OAuth 登录，every-free-api 暂不支持。
+- Monid：需要 Ezra 注册并在控制台创建 API key（或运行 `monid setup`），之后可免费测试 `sft/free/reddit/search` 的真实调用和余额。Monid 官方 MCP 需要 OAuth 登录，TT Switch 暂不支持。
 - o11：需要 Ezra 在 https://go.o11.ai/connect 连接账户、创建卡片并生成卡片密钥，才能测试 find_tools、inspect、余额和官方 MCP 工具列表（无密钥时返回 401 KEY_MISSING）。付费调用还需要给卡片充值并设上限。
-- ToolRouter：需要 Ezra 注册并在 https://toolrouter.com/dashboard/api-keys 创建 `tr_live_` 密钥，才能测试免费技能调用和余额。付费技能没有公开单价，every-free-api 会一直阻止。
+- ToolRouter：需要 Ezra 注册并在 https://toolrouter.com/dashboard/api-keys 创建 `tr_live_` 密钥，才能测试免费技能调用和余额。付费技能没有公开单价，TT Switch 会一直阻止。
 - 桌面原生窗口截图：本机屏幕处于锁定状态，`screencapture` 和 cua-driver 都只能拿到黑屏或报 `screen_locked`，改用无头 Chrome 截图。屏幕解锁后可用 `screencapture -l <窗口ID>` 补拍。
 - 按任务要求，没有调用任何创建账户、密钥或付款的接口（ToolRouter `POST /v1/auth/provision`、`account_setup`、`key_create`、`top_up_credits`，o11 `topup`、`create_api_key`，Monid 充值和优惠码接口）。
 
 ## 已知限制
 
 - Treg 目录用中文关键词搜不到结果，需要用英文。
-- Monid 条款 §3.3 禁止转售，ToolRouter 条款禁止转售和自动创建账户或密钥，o11 没有找到相关条款。every-free-api 只用用户自己的密钥在本机调用，不转售。
+- Monid 条款 §3.3 禁止转售，ToolRouter 条款禁止转售和自动创建账户或密钥，o11 没有找到相关条款。TT Switch 只用用户自己的密钥在本机调用，不转售。
 - ToolRouter 付费技能价格未知，o11 官方 MCP 的 `call` 和 ToolRouter MCP 的 `use_tool`、`route` 价格也未知，都会被策略阻止。o11 HTTP 适配器有实时价格，适合付费调用。
 - MCP 协议没有价格字段，导入的上游服务器计费为 unknown，默认会被阻止，需要用户用 `provider set <id> --billing free` 标记。
 - Node 22 上的 `node:sqlite` 是实验特性，CLI 已屏蔽相关警告。
 - 三个客户端都只安装到用户级配置。导入时会读取项目级配置（Claude Code 还有 local 级），但安装只写入用户级。Pi 中同名的项目级条目会覆盖用户级条目。
 - 安装条目里的 Node 路径只对 Homebrew 有升级保护。nvm、fnm 这类按版本分目录的安装，升级后要重新 `install` 或用 `--node` 指定。旧版本写入的带版本号的条目，需要重新运行一次 `install` 才会换成固定路径。`brew unlink` Node 后固定路径会失效。
-- 桌面应用 145 MB，几乎全是 Node 运行时；只支持 Apple 芯片的 Mac。未签名、未公证，第一次打开要按 README 手动放行。Node 有安全更新时要重新打包。客户端用的副本在 `~/.every-free-api/bin`，删除 App 不会删除它。前端 JS 约 1 MB，未拆包。
+- 桌面应用 145 MB，几乎全是 Node 运行时；只支持 Apple 芯片的 Mac。未签名、未公证，第一次打开要按 README 手动放行。Node 有安全更新时要重新打包。客户端用的副本在 `~/.tt-switch/bin`，删除 App 不会删除它。前端 JS 约 1 MB，未拆包。
 
 ## 下一步
 
@@ -352,4 +367,4 @@ Ezra 不要侧栏、表格和统计卡，要“像 CC Switch 一样，直接就�
 7. 支持更多客户端（Gemini CLI 等），桌面客户端页按 `clients --json` 自动列出。
 8. 桌面应用：屏幕解锁后补原生窗口截图，并由 Ezra 亲自走一遍“仍要打开”；Ezra 决定以后是否买证书签名公证、Node 用 26 还是 24、发布渠道（GitHub Releases 等）和副本更新策略。
 9. 发布到 npm 或公开仓库前须获得 Ezra 授权。
-10. 改名收尾（需 Ezra 决定）：何时去掉对 `AGENT_SWITCH_HOME`、`~/.agent-switch` 和旧 `agent-switch` 条目的兼容；是否注册域名并据此调整 bundle identifier；GitHub 仓库和 npm 包 `every-free-api`、`efapi`（2026-12-10 查询均未被占用）何时创建和发布。Ezra 自己的 `~/.agent-switch` 和客户端旧条目在他下次运行 CLI 和 `install` 时迁移，旧目录确认无误后可手动删除。
+10. 改名收尾（需 Ezra 决定）：何时去掉对 `~/.every-free-api`、`~/.agent-switch`、`EVERY_FREE_API_*`、`AGENT_SWITCH_*` 和旧 `every-free-api`、`agent-switch` 条目的兼容；是否注册域名并据此调整 bundle identifier；npm 包 `tt-switch`（2026-12-11 查询未被占用）何时发布。Ezra 自己的 `~/.every-free-api` 和客户端旧条目在他下次运行 CLI 和 `install` 时迁移，旧目录确认无误后可手动删除；旧的 `Every Free API.app` 和 `~/.every-free-api/bin` 副本由 Ezra 自己删。

@@ -1,12 +1,12 @@
-# Every Free API
+# TT Switch
 
 English | [中文](README.zh-CN.md)
 
 **Every API, free first. One entry for your agents to search and call thousands of tools at the lowest cost.**
 
-One MCP server for Claude Code, Codex and Pi. It searches and calls tools from every provider you configure, so you don't have to set up each tool by hand.
+Wiring real-world tool APIs into Claude Code, Codex or Pi usually means setting up one MCP server per provider, each with its own key, prices and pile of tools in the context. TT Switch is one MCP server for all three clients: it searches and calls tools from every provider you configure, free ones first, and blocks any paid call you have not allowed.
 
-Status: v0.1, works locally, not yet published to npm. Formerly called Agent Switch; see [Upgrading from Agent Switch](#upgrading-from-agent-switch).
+Status: v0.1, works locally, not yet published to npm. Formerly called Every Free API (and before that Agent Switch); see [Upgrading](#upgrading-from-every-free-api-or-agent-switch).
 
 ## Features
 
@@ -17,7 +17,7 @@ Status: v0.1, works locally, not yet published to npm. Formerly called Agent Swi
 - Paid calls are blocked by default: unknown prices and unauthorized providers never get charged
 - Standard capabilities (`web.search`, `web.scrape`, `reddit.search`, `youtube.get_transcript`) with a price comparison across providers and deterministic routing: Free Only, Free First, Lowest Cost, Manual
 - Global budget caps, request IDs so a retry is never charged twice, and logged failover for read-only tools only
-- Runs locally. Keys stay in `~/.every-free-api/secrets.json` (mode 600) and never reach the logs
+- Runs locally. Keys stay in `~/.tt-switch/secrets.json` (mode 600) and never reach the logs
 - macOS desktop app (preview) with Node built in: add providers, enter keys, switch tools on or off, compare prices, install for Claude Code, Codex and Pi, see logs and spend, set budgets and provider order, and export or import the config, all without a terminal. See [Desktop app](#desktop-app-macos-preview)
 
 ## Install
@@ -25,68 +25,69 @@ Status: v0.1, works locally, not yet published to npm. Formerly called Agent Swi
 Requires Node.js 22.13 or newer. The [desktop app](#install-the-app) needs no Node.
 
 ```bash
-git clone <this repo> every-free-api && cd every-free-api
-npm install && npm run build && npm link   # `every-free-api` and the short `efapi` are now on your PATH
+git clone https://github.com/ezrayfranklin-commits/tt-switch.git && cd tt-switch
+npm install && npm run build && npm link   # `tt-switch` and the short `ttsw` are now on your PATH
 
-every-free-api init                # create ~/.every-free-api, import Claude Code MCP servers
-every-free-api install claude      # add to ~/.claude.json (backed up first)
-every-free-api install codex       # add [mcp_servers.every-free-api] to ~/.codex/config.toml
-every-free-api install pi          # add to ~/.pi/agent/mcp.json
+tt-switch init                # create ~/.tt-switch, import Claude Code MCP servers
+tt-switch install claude      # add to ~/.claude.json (backed up first)
+tt-switch install codex       # add [mcp_servers.tt-switch] to ~/.codex/config.toml
+tt-switch install pi          # add to ~/.pi/agent/mcp.json
 ```
 
 Restart the client, then check:
 
 | Client | Check | Expect |
 | --- | --- | --- |
-| Claude Code | `claude mcp list` | `every-free-api: ... ✔ Connected` |
-| Codex | `codex mcp list` | `every-free-api ... enabled` |
-| Pi | `pi mcp list` | `every-free-api: connected, 4 tools` |
+| Claude Code | `claude mcp list` | `tt-switch: ... ✔ Connected` |
+| Codex | `codex mcp list` | `tt-switch ... enabled` |
+| Pi | `pi mcp list` | `tt-switch: connected, 4 tools` |
 
 Each client also has `uninstall <client>`, `import <client>` and `restore <client>`:
 
 ```bash
-every-free-api install codex --dry-run    # print the entry, write nothing
-every-free-api uninstall pi               # remove only the every-free-api entry (backed up first)
-every-free-api import codex               # copy Codex's MCP servers in as providers (blocked until marked free)
-every-free-api restore codex --list       # backups in ~/.every-free-api/backups, newest first
-every-free-api restore codex              # put the newest backup back (the current file is backed up too)
+tt-switch install codex --dry-run    # print the entry, write nothing
+tt-switch uninstall pi               # remove only the tt-switch entry (backed up first)
+tt-switch import codex               # copy Codex's MCP servers in as providers (blocked until marked free)
+tt-switch restore codex --list       # backups in ~/.tt-switch/backups, newest first
+tt-switch restore codex              # put the newest backup back (the current file is backed up too)
 ```
 
 The entry runs Node through a path that survives upgrades: with Homebrew it is `/opt/homebrew/bin/node` (or `<prefix>/opt/<formula>/bin/node`), not the versioned Cellar folder, so `brew upgrade` does not break it. Other Node installs keep their own path; with nvm or similar, pass `--node <path>`. An entry written by an older version is updated in place by running `install` again.
 
-Config folders follow each client's own override: `CLAUDE_CONFIG_DIR`, `CODEX_HOME` (must already exist), `PI_CODING_AGENT_DIR`. Install writes the user-level config only; `import --project <dir>` also reads the project-level one. Every Free API edits the files itself instead of calling `codex mcp add` / `pi mcp add`, because those make no backup and drop your own settings on re-add; see [ADR 0003](docs/adr/0003-codex-and-pi-clients.md).
+Config folders follow each client's own override: `CLAUDE_CONFIG_DIR`, `CODEX_HOME` (must already exist), `PI_CODING_AGENT_DIR`. Install writes the user-level config only; `import --project <dir>` also reads the project-level one. TT Switch edits the files itself instead of calling `codex mcp add` / `pi mcp add`, because those make no backup and drop your own settings on re-add; see [ADR 0003](docs/adr/0003-codex-and-pi-clients.md).
 
-`efapi` is the same command as `every-free-api`, e.g. `efapi search reddit posts`. The data folder can be moved with `EVERY_FREE_API_HOME`.
+`ttsw` is the same command as `tt-switch`, e.g. `ttsw search reddit posts`. The data folder can be moved with `TT_SWITCH_HOME`.
 
-### Upgrading from Agent Switch
+### Upgrading from Every Free API or Agent Switch
 
-The project was called Agent Switch until 2026-12-10. Nothing is deleted when you upgrade:
+The project was called Agent Switch until 2026-12-10 and Every Free API until 2026-12-11. Nothing is deleted when you upgrade:
 
-- On the first run, `~/.agent-switch` is copied to `~/.every-free-api` (config, keys, logs, backups; not the old `bin/` copy) and one line on stderr says so. The old folder stays as it was; remove it yourself once you are happy.
-- `AGENT_SWITCH_HOME` still works but prints a notice; rename it to `EVERY_FREE_API_HOME`.
-- `every-free-api clients` shows clients that still have the old `agent-switch` entry. `every-free-api install <client>` replaces it with `every-free-api` (backed up first, your extra settings on the old entry are kept); `uninstall` removes both.
+- On the first run, `~/.every-free-api` (or, if that does not exist, `~/.agent-switch`) is copied to `~/.tt-switch` (config, keys, logs, backups; not the old `bin/` copy) and one line on stderr says so. The old folder stays as it was; remove it yourself once you are happy.
+- `EVERY_FREE_API_HOME` and `AGENT_SWITCH_HOME` (and the other `EVERY_FREE_API_*` / `AGENT_SWITCH_*` variables) still work but print a notice; rename them to `TT_SWITCH_*`.
+- `tt-switch clients` shows clients that still have an old `every-free-api` or `agent-switch` entry. `tt-switch install <client>` replaces it with `tt-switch` (backed up first, your extra settings on the old entry are kept); `uninstall` removes all of them.
+- The old commands `every-free-api` and `efapi` are gone; use `tt-switch` or `ttsw`. Client entries never used those names, so they keep working.
 
-Details: [ADR 0005](docs/adr/0005-rename-every-free-api.md).
+Details: [ADR 0006](docs/adr/0006-rename-tt-switch.md).
 
 ## Usage
 
 ```bash
-every-free-api provider presets                 # endpoints, auth method, where to get a key
-every-free-api provider add treg --key-stdin    # paste the Treg token; or set TREG_TOKEN
-every-free-api provider add mcp --id fs --command npx --arg -y --arg @modelcontextprotocol/server-filesystem --arg ~/Documents
-every-free-api provider list
-every-free-api provider test treg               # manual connection test, free
-every-free-api provider balance monid           # account balance (Monid, o11, ToolRouter), free read
+tt-switch provider presets                 # endpoints, auth method, where to get a key
+tt-switch provider add treg --key-stdin    # paste the Treg token; or set TREG_TOKEN
+tt-switch provider add mcp --id fs --command npx --arg -y --arg @modelcontextprotocol/server-filesystem --arg ~/Documents
+tt-switch provider list
+tt-switch provider test treg               # manual connection test, free
+tt-switch provider balance monid           # account balance (Monid, o11, ToolRouter), free read
 
-every-free-api search reddit posts              # same search the agent uses
-every-free-api logs                             # recent calls, arguments redacted
+tt-switch search reddit posts              # same search the agent uses
+tt-switch logs                             # recent calls, arguments redacted
 ```
 
 Spending is off until you allow it per provider:
 
 ```bash
-every-free-api provider set treg --allow-paid --max-cost-usd 0.05   # per-call ceiling
-every-free-api provider set fs --billing free                       # MCP servers start as "unknown" and are blocked
+tt-switch provider set treg --allow-paid --max-cost-usd 0.05   # per-call ceiling
+tt-switch provider set fs --billing free                       # MCP servers start as "unknown" and are blocked
 ```
 
 ### Tool platforms
@@ -100,21 +101,21 @@ every-free-api provider set fs --billing free                       # MCP server
 | `toolrouter` | https://api.toolrouter.com | `TOOLROUTER_API_KEY` (`tr_live_...`) | https://toolrouter.com/dashboard/api-keys | yes | free skills run; paid skills list no price, so blocked |
 | `toolrouter-mcp` | https://api.toolrouter.com/mcp | `TOOLROUTER_API_KEY` | same | tool list only | `use_tool`/`route` price unknown, so blocked |
 
-The `-mcp` presets wrap the platform's official MCP server and expose only an allowlist; account, key, top-up and team tools stay hidden. Monid's MCP needs OAuth, which every-free-api does not do yet, so Monid uses its HTTP API. When paid calls are allowed, the per-call ceiling is passed to the platform (`maxCost` for Monid, `maxCostMicros` for o11); with no authorization it sends 0, so only free runs go through.
+The `-mcp` presets wrap the platform's official MCP server and expose only an allowlist; account, key, top-up and team tools stay hidden. Monid's MCP needs OAuth, which tt-switch does not do yet, so Monid uses its HTTP API. When paid calls are allowed, the per-call ceiling is passed to the platform (`maxCost` for Monid, `maxCostMicros` for o11); with no authorization it sends 0, so only free runs go through.
 
 ### Standard capabilities and routing
 
 A capability is one job that several providers sell under different tool names, e.g. `reddit.search`. Each one is a JSON file in [registry/capabilities](registry/capabilities) with input/output schemas and a mapping per provider. Only tools that hit the same upstream API with the same parameters, on at least two platforms, are listed; tools only one platform offers and look-alikes that were rejected, and why, are in [registry/excluded.json](registry/excluded.json). See [ADR 0002](docs/adr/0002-capabilities-and-routing.md).
 
 ```bash
-every-free-api capabilities                         # list capabilities and their implementations
-every-free-api compare reddit.search                # price table across providers, no call made
-every-free-api route web.search --strategy lowest-cost   # which provider would be used, and why
-every-free-api call web.search --args '{"query":"mcp"}' --request-id my-1   # reuse the id to retry safely
+tt-switch capabilities                         # list capabilities and their implementations
+tt-switch compare reddit.search                # price table across providers, no call made
+tt-switch route web.search --strategy lowest-cost   # which provider would be used, and why
+tt-switch call web.search --args '{"query":"mcp"}' --request-id my-1   # reuse the id to retry safely
 
-every-free-api strategy lowest-cost --order treg,o11    # default strategy and provider preference
-every-free-api budget set --max-per-call-usd 0.01 --max-total-usd 2 --window month
-every-free-api budget                                   # limits and spend in the current window
+tt-switch strategy lowest-cost --order treg,o11    # default strategy and provider preference
+tt-switch budget set --max-per-call-usd 0.01 --max-total-usd 2 --window month
+tt-switch budget                                   # limits and spend in the current window
 ```
 
 | Strategy | Picks |
@@ -146,25 +147,25 @@ It runs the CLI with `--json` and adds no logic of its own.
 
 The app carries the CLI and its own Node runtime, so you need neither Node nor the command-line install. It runs only on Macs with Apple silicon (M1 or later); there is no Intel build. It is about 145 MB installed (about 47 MB zipped).
 
-1. Unzip it and drag `Every Free API.app` into `/Applications`.
-2. Open it. The first time, macOS stops it with "“Every Free API” Not Opened … Apple could not verify “Every Free API” is free of malware". Allow it once in either of these ways:
-   - **System Settings:** click **Done**, open **System Settings > Privacy & Security**, scroll to **Security**, click **Open Anyway** next to "“Every Free API” was blocked", confirm with **Open Anyway** and your password or Touch ID.
+1. Unzip it and drag `TT Switch.app` into `/Applications`.
+2. Open it. The first time, macOS stops it with "“TT Switch” Not Opened … Apple could not verify “TT Switch” is free of malware". Allow it once in either of these ways:
+   - **System Settings:** click **Done**, open **System Settings > Privacy & Security**, scroll to **Security**, click **Open Anyway** next to "“TT Switch” was blocked", confirm with **Open Anyway** and your password or Touch ID.
    - **Terminal:**
      ```bash
-     xattr -cr "/Applications/Every Free API.app"
+     xattr -cr "/Applications/TT Switch.app"
      ```
      This removes the quarantine flag the browser put on the download. Then open the app normally.
 
 Why: the app is not signed with an Apple Developer ID or notarized by Apple yet. Gatekeeper only lets downloaded apps through without asking when they are, so macOS asks you to decide. Only do this for a copy you got from this project. Background in [ADR 0004](docs/adr/0004-desktop-app.md), section 4.6.
 
-When you install Claude Code, Codex or Pi from the app, it copies its CLI to `~/.every-free-api/bin/every-free-api` and points the client there, so moving or deleting the app does not break the clients. Opening a newer app updates that copy. To remove everything, uninstall the clients in the app first, then delete the app and `~/.every-free-api/bin`. If you used the earlier `Agent Switch.app`, delete it: the new app is a separate app (`dev.everyfreeapi.desktop`), so the theme setting has to be chosen again, and clients still pointing at `~/.agent-switch/bin/agent-switch` move to the new copy when you install them again.
+When you install Claude Code, Codex or Pi from the app, it copies its CLI to `~/.tt-switch/bin/tt-switch` and points the client there, so moving or deleting the app does not break the clients. Opening a newer app updates that copy. To remove everything, uninstall the clients in the app first, then delete the app and `~/.tt-switch/bin`. If you used the earlier `Every Free API.app` or `Agent Switch.app`, delete it: the new app is a separate app (`dev.ttswitch.desktop`), so the theme setting has to be chosen again, and clients still pointing at the old `bin/` copy move to the new one when you install them again.
 
 ### Build it yourself
 
 ```bash
 npm run build && cd apps/desktop && npm install
 npm run tauri dev   # development: uses the repo's dist/cli/index.js and your Node
-npm run app         # Every Free API.app with the bundled CLI, in src-tauri/target/release/bundle/macos/
+npm run app         # TT Switch.app with the bundled CLI, in src-tauri/target/release/bundle/macos/
 ```
 
 More screenshots in [docs/screenshots](docs/screenshots). Details: [apps/desktop/README.md](apps/desktop/README.md), [ADR 0004](docs/adr/0004-desktop-app.md), [credits](apps/desktop/CREDITS.md).
@@ -175,7 +176,7 @@ More screenshots in [docs/screenshots](docs/screenshots). Details: [apps/desktop
 npm test            # unit + integration tests (offline)
 npm run test:real   # free real checks: Treg/Monid/o11/ToolRouter public catalogs, live price comparison, ToolRouter MCP list,
                     # real `claude mcp list`, `codex mcp list` + a Codex app-server tool call, `pi mcp list` (temp config dirs)
-EVERY_FREE_API_REAL_CONVERSATION=1 npm run test:real   # also one short real Codex and Pi conversation that calls the Mock tool
+TT_SWITCH_REAL_CONVERSATION=1 npm run test:real   # also one short real Codex and Pi conversation that calls the Mock tool
                     # (uses your logged-in accounts and quota; config files are not changed and are hash-checked)
 ```
 

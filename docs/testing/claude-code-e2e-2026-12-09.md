@@ -1,6 +1,6 @@
 # Claude Code 端到端演示记录（2026-12-09）
 
-> 改名说明：项目已于 2026-12-10 改名为 **Every Free API**（命令 `every-free-api` / `efapi`，数据目录 `~/.every-free-api`，环境变量 `EVERY_FREE_API_HOME`，MCP 服务名 `every-free-api`）。本文是改名前的记录，正文中的 Agent Switch、`agent-switch`、`~/.agent-switch`、`AGENT_SWITCH_HOME` 等保持原样。新旧名称对照和迁移方式见 [ADR-0005](../adr/0005-rename-every-free-api.md)。
+> 改名说明：项目已于 2026-12-11 再次改名为 **TT Switch**（命令 `tt-switch` / `ttsw`，数据目录 `~/.tt-switch`，环境变量 `TT_SWITCH_HOME`，MCP 服务名 `tt-switch`）。本文是改名前的记录，正文中的旧名（Agent Switch、Every Free API 及对应的命令、目录、环境变量）保持原样。新旧名称对照和迁移方式见 [ADR-0006](../adr/0006-rename-tt-switch.md)。
 
 Ezra 授权使用他的 Claude 额度，做一次对话内的端到端演示。Treg 付费调用仍未授权，本次没有做。
 

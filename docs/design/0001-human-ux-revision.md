@@ -1,5 +1,7 @@
 # Every Free API 桌面端与 CLI 人机交互修改方案
 
+> 改名说明：项目已于 2026-12-11 再次改名为 **TT Switch**（命令 `tt-switch` / `ttsw`，数据目录 `~/.tt-switch`，环境变量 `TT_SWITCH_HOME`，MCP 服务名 `tt-switch`）。本文是改名前的记录，正文中的旧名（Agent Switch、Every Free API 及对应的命令、目录、环境变量）保持原样。新旧名称对照和迁移方式见 [ADR-0006](../adr/0006-rename-tt-switch.md)。
+
 Every Free API 当前的桌面应用只是命令行数据的只读看板，普通用户无法在界面里添加供应商、填写 API Key、授权付费额度、开关工具或导入已有客户端配置。本方案在按新用户流程完整走查桌面端与 CLI、并对照 CC Switch v1.0 至 v3.5 演进做法后，提出一套以「打开即用、全程免终端、默认安全」为目标的修改方案。
 
 本文只做评审与设计，不修改代码。落地需先确认第 9 节列出的 6 项决策。
