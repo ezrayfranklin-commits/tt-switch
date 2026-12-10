@@ -158,7 +158,7 @@ export default function App() {
                   size="icon"
                   aria-label="添加供应商"
                   className="size-11 rounded-full bg-orange-500 text-white shadow-lg shadow-orange-500/30 hover:bg-orange-600 [&_svg:not([class*='size-'])]:size-5"
-                  onClick={() => setEditor({ mode: "add" })}
+                  onClick={() => setEditor({ mode: "add", preset: "mcp" })}
                 >
                   <PlusIcon />
                 </Button>

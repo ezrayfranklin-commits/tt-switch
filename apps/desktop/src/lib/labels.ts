@@ -49,7 +49,7 @@ export const PRESET_INFO: Record<string, { label: string; description: string }>
   monid: { label: "Monid", description: "4,400+ 数据接口，按接口标价，含免费 sft 工具；不填 Key 也能搜索，可查余额。" },
   o11: { label: "o11", description: "8,000+ 工具，从带额度的卡里扣费；搜索使用公开目录，可查余额。" },
   toolrouter: { label: "ToolRouter", description: "430 个工具、1,800+ 技能。免费技能可用，付费技能没有公开单价，会被自动拦截。" },
-  mcp: { label: "自定义 MCP", description: "任意 MCP 服务器：本地命令（stdio）或 HTTP / SSE 地址。" },
+  mcp: { label: "其他供应商", description: "任何支持 MCP 的工具平台：填地址和 API Key。" },
   "o11-mcp": { label: "o11 官方 MCP", description: "o11 官方远程 MCP，只开放只读工具和 call；余额走 HTTP 接口。" },
   "toolrouter-mcp": { label: "ToolRouter 官方 MCP", description: "ToolRouter 官方 MCP，只开放 discover、use_tool 等；余额走 REST 接口。" },
   mock: { label: "Mock（离线测试）", description: "离线假数据，含免费和付费的假工具，不联网、不花钱。" },

@@ -281,6 +281,39 @@ describe("Settings page: route order, export and import (design 0001 phase 4)", 
     expect(run(["strategy", "--max-attempts", "11", "--json"]).status).not.toBe(0);
   });
 
+  it("an MCP provider's key header: masked hints in status, merged edits keep the other saved headers", () => {
+    const key = "mcp_fake_key_0000aaaa1234";
+    const added = json(["provider", "add", "mcp", "--id", "web", "--name", "Web", "--url", "http://127.0.0.1:9/mcp", "--secrets-stdin"], JSON.stringify({ headers: { Authorization: `Bearer ${key}`, "X-Team": "team_fake_value_42" } }));
+    expect(added.provider.upstreamHints).toEqual({
+      env: [],
+      headers: [
+        { name: "Authorization", hint: "••••1234" },
+        { name: "X-Team", hint: "••••e_42" },
+      ],
+    });
+    const home = env.EVERY_FREE_API_HOME!;
+    expect(fs.readFileSync(path.join(home, "config.json"), "utf8")).not.toContain(key);
+    expect(fs.statSync(path.join(home, "secrets.json")).mode & 0o777).toBe(0o600);
+    expect(json(["provider", "status"]).find((p: { id: string }) => p.id === "mock").upstreamHints).toBeNull();
+
+    // Switch the key to X-API-Key (raw key, no Bearer); X-Team stays.
+    const key2 = "mcp_fake_key_1111bbbb5678";
+    const set = json(["provider", "set", "web", "--secrets-stdin", "--secrets-merge"], JSON.stringify({ headers: { Authorization: null, "X-API-Key": key2 } }));
+    expect(set.provider.upstreamHints.headers).toEqual([
+      { name: "X-Team", hint: "••••e_42" },
+      { name: "X-API-Key", hint: "••••5678" },
+    ]);
+    const secrets = JSON.parse(fs.readFileSync(path.join(home, "secrets.json"), "utf8"));
+    expect(secrets["upstream:web"]).toEqual({ env: {}, headers: { "X-Team": "team_fake_value_42", "X-API-Key": key2 } });
+    expect(JSON.stringify(set)).not.toContain(key2);
+
+    // Removing the last names drops the bundle.
+    const cleared = json(["provider", "set", "web", "--secrets-stdin", "--secrets-merge"], JSON.stringify({ headers: { "X-Team": null, "X-API-Key": null } }));
+    expect(cleared.provider.upstreamHints).toBeNull();
+    expect(run(["provider", "set", "web", "--secrets-merge"]).stderr).toMatch(/needs --secrets-stdin/);
+    expect(run(["provider", "add", "mcp", "--id", "bad", "--url", "http://127.0.0.1:9/mcp", "--secrets-stdin"], '{"headers":{"A":null}}').stderr).toMatch(/must map names to strings/);
+  });
+
   it("exported config has no fake key, from the key store or from MCP secrets", () => {
     json(["provider", "add", "treg", "--key-stdin"], KEY);
     const header = "mcp_fake_header_9f8e7d6c5b4a";

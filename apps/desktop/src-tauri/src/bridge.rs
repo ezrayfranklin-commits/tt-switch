@@ -521,6 +521,7 @@ mod tests {
         assert!(is_allowed_stdin(&v(&["provider", "add", "treg", "--key-stdin"])));
         assert!(is_allowed_stdin(&v(&["provider", "set", "treg", "--key-stdin"])));
         assert!(is_allowed_stdin(&v(&["provider", "set", "files", "--secrets-stdin"])));
+        assert!(is_allowed_stdin(&v(&["provider", "set", "web", "--no-allow-paid", "--secrets-stdin", "--secrets-merge"])));
         assert!(is_allowed_stdin(&v(&["config", "import", "--stdin", "--dry-run"])));
         assert!(!is_allowed_stdin(&v(&["provider", "set", "treg"])), "no stdin flag");
         assert!(!is_allowed_stdin(&v(&["provider", "add", "mcp", "--key-stdin", "--secrets-stdin"])), "two readers of one stdin");

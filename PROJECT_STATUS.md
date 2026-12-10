@@ -1,6 +1,6 @@
 # Every Free API 项目状态
 
-更新于 2026-12-10（桌面界面改成 CC Switch 样式，见下方同名一节；项目从 Agent Switch 改名为 Every Free API，见下方“改名”和 [ADR 0005](docs/adr/0005-rename-every-free-api.md)）。v0.1 已能在本地运行，代码已提交到本地 Git，未推送，也没有远端。
+更新于 2026-12-10（新增「其他供应商」简单表单，见下方同名一节；桌面界面改成 CC Switch 样式，见下方同名一节；项目从 Agent Switch 改名为 Every Free API，见下方“改名”和 [ADR 0005](docs/adr/0005-rename-every-free-api.md)）。v0.1 已能在本地运行，代码已提交到本地 Git，未推送，也没有远端。
 
 ## 改名（2026-12-10）
 
@@ -104,6 +104,23 @@ Ezra 不要侧栏、表格和统计卡，要“像 CC Switch 一样，直接就�
 - 顺带修的存储竞争（`src/core/storage.ts`）：全新数据目录里列表页同时发出的几条 CLI 命令会报 `database is locked` 或 `duplicate column name`。现在切 WAL 遇忙重试，建表和补列放进 `BEGIN IMMEDIATE` 事务。`tests/integration/concurrent-cli.test.ts` 新增“全新目录并发首读”（5 轮，每轮 9 个进程），修前约三分之一失败，修后连续 6 次通过。
 - 客户端页恢复备份对话框：路径太长时撑出对话框，改成换行。
 - 截图：`docs/design/assets/ccstyle-01-list.png`（4 个供应商）、`ccstyle-02-empty.png`、`ccstyle-03-add-treg.png`、`ccstyle-04-edit-masked-key.png`、`ccstyle-05-hover-actions.png`，以及左边 CC Switch `main-zh.png`、右边我们同尺寸窗口的 `ccstyle-compare.png`。`screenshots.py --ccstyle <空目录> <输出目录>`：在界面里从空状态选 Treg、填假 Key、添加，CLI 补 Monid（备注）、o11、Mock（关闭），检查编辑页只显示尾号；20 次 IPC，0 次泄露。列表里余额显示「读取失败」，因为都是假 Key。`docs/screenshots/` 全部重拍；`--walkthrough`、`--phase3`、`--phase4` 已改成适配新界面并重新跑通（34、28、17 次 IPC，都是 0 次泄露），这三组旧截图没有覆盖。
+
+## 「其他供应商」简单表单（2026-12-10，第 69 项）
+
+添加别的平台不好找，也不好填，现在改成填地址和 Key 就行。
+
+- 入口：空状态的「添加其他」卡片（副标题「填地址和 Key」）和右上角橙色「+」都打开添加页，默认选中自定义预设。预设药丸还在，平台卡片仍打开各自的预设。自定义预设改名「其他供应商」，说明「任何支持 MCP 的工具平台：填地址和 API Key。」（`labels.ts`）。
+- 表单（`components/provider-editor.tsx`）：默认 HTTP。字段依次为名称（选填，默认取地址里的域名）、地址（占位 `https://example.com/mcp`）、API Key（选填，密码框带眼睛按钮）、计费方式（免费 / 付费 / 未知）、官网链接、备注。Key 以 `Authorization: Bearer <Key>` 存进 `secrets.json`，不写 `config.json`。Key 旁的「高级」可改请求头名称，改了以后直接发原始 Key，不加 Bearer。ID、连接方式（HTTP / SSE / 本地命令）、环境变量和请求头键值对放在折叠的「高级设置」里。stdio 和 HTTP 切换时清空键值对，环境变量不会变成请求头。名称没有英文字母时（例如中文名），ID 用地址的域名。
+- 编辑：Key 框留空就保留已保存的 Key，占位符显示「已保存（••••尾号）」；值太短没有尾号时只显示「已保存」，不显示值。可以清除已保存的 Key。改 Key 的请求头名称需要重新填 Key，因为已保存的值读不回来。
+- CLI（原来的密钥写法做不到，所以改了核心和 CLI，并补了测试）：
+  - `provider status --json` 新增 `upstreamHints: {env:[{name,hint}], headers:[{name,hint}]} | null`，只给名称和尾号，并去掉开头的 `Bearer `。用列表而不是对象，因为 `redact()` 会把 `Authorization` 这类键下的值整个换成 `***`。
+  - `provider set --secrets-stdin --secrets-merge`：只改给出的名称，值为 `null` 表示删除，其余保持不变；全部删光时清掉引用。不带 `--secrets-stdin` 会报错。桌面编辑页总是用合并方式，添加页写完整的一份。
+  - Rust 桥接不用改，`--secrets-merge` 不在禁止列表；`bridge.rs` 加了一条测试断言。
+- 测试：根目录新增 `mergeSecrets` 单元测试，`cli-json.test.ts` 新增集成测试（尾号列表、`config.json` 不含 Key、`secrets.json` 为 0600、合并编辑、删光变 null、两种报错）。桌面 `pages.test.tsx` 新增「其他供应商」8 个测试，更新「+」、空状态、药丸名称；`api.test.ts` 新增 `--secrets-merge` 参数测试。
+- 截图：`screenshots.py --custom <空目录> <输出目录>` 生成 `docs/design/assets/custom-01-empty.png`、`custom-02-add-from-plus.png`、`custom-03-filled.png`（地址和隐藏的假 Key）、`custom-04-advanced.png`、`custom-05-edit-masked.png`（「已保存（••••7f2a）」）。脚本在界面里走完整个添加流程，然后在磁盘上检查：`config.json` 不含 Key，`secrets.json` 是 0600 且有 `Authorization: Bearer`。10 次 IPC 回复和 10 组 CLI 参数里都没有假 Key。地址用的是 `127.0.0.1:9`（关闭的端口），连接测试显示「连不上」，截图前隐藏了提示框。
+- 真实 CLI（临时 HOME，假 Key）：按 App 的参数添加 HTTP 供应商，`config.json` 里 0 处 Key，`secrets.json` 为 600，`provider status` 只显示 `••••9b1e`；合并加 `X-Team` 后两个请求头都在；两个都设为 null 后 `upstreamHints` 为 null，`secrets.json` 里不再有 Key。
+- App：重建 sidecar 和 arm64 `Every Free API.app`（`target/release/bundle/macos/`，19:15）。打包进去的 sidecar 支持 `--secrets-merge`，`target/aarch64-apple-darwin/` 下没有 `.app`。
+- 没做：没有新增 shadcn / Magic UI 组件，所以 `CREDITS.md` 不用改。引导卡片（OnboardingCard）是「选一个平台」的步骤，没有改。没有对真实的第三方 MCP 服务测试过。
 
 ## 已完成
 

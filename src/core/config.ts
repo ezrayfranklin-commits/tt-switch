@@ -95,8 +95,25 @@ const HINT_MIN_LENGTH = 8;
  */
 export function getSecretHint(ref: SecretRef | undefined): string | null {
   const v = resolveSecret(ref);
-  if (!v) return null;
-  return v.length < HINT_MIN_LENGTH ? "••••" : `••••${v.slice(-4)}`;
+  return v ? maskSecret(v) : null;
+}
+
+const maskSecret = (v: string) => (v.length < HINT_MIN_LENGTH ? "••••" : `••••${v.slice(-4)}`);
+
+export type BundleHint = { name: string; hint: string };
+
+/**
+ * Masked hints for a saved MCP env / header bundle: each name with "••••7f2a", the same rule as getSecretHint
+ * (a leading "Bearer " is skipped, so the tail is the key's). Lists, not maps: JSON output masks whole values
+ * under names such as "Authorization". Null when nothing is saved. Values are never returned.
+ */
+export function getSecretBundleHints(key: string | undefined): { env: BundleHint[]; headers: BundleHint[] } | null {
+  const b = getSecretBundle(key);
+  const hints = (g: Record<string, string> | undefined) =>
+    Object.entries(g ?? {}).map(([name, v]) => ({ name, hint: maskSecret(String(v).replace(/^Bearer\s+/i, "")) }));
+  const env = hints(b.env);
+  const headers = hints(b.headers);
+  return env.length || headers.length ? { env, headers } : null;
 }
 
 /** Where the key comes from, for forms: "none" | "store" | "env". */

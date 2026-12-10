@@ -63,6 +63,20 @@ describe("providerArgs", () => {
     expect(r.args).toEqual(["provider", "add", "mcp", "--billing", "free", "--command", "npx", "--arg=-y", "--arg=pkg", "--secrets-stdin"])
     expect(JSON.parse(r.stdin!)).toEqual({ env: { API_KEY: "v-secret" }, headers: {} })
   })
+
+  it("edits MCP secrets with --secrets-merge on stdin; the key never reaches the arguments", () => {
+    const r = providerArgs(
+      { preset: "mcp", keyMode: "keep", allowPaid: false, secrets: { env: {}, headers: { Authorization: "Bearer fake-k" } }, secretsMerge: true },
+      "set",
+      "web",
+    )
+    expect(r.args).toEqual(["provider", "set", "web", "--no-allow-paid", "--secrets-stdin", "--secrets-merge"])
+    expect(r.args.join(" ")).not.toContain("fake-k")
+    expect(JSON.parse(r.stdin!)).toEqual({ env: {}, headers: { Authorization: "Bearer fake-k" } })
+    // Adding always writes the whole bundle.
+    const add = providerArgs({ preset: "mcp", keyMode: "none", allowPaid: false, secrets: { env: {}, headers: { A: "b" } }, secretsMerge: true }, "add")
+    expect(add.args).not.toContain("--secrets-merge")
+  })
 })
 
 describe("shortPath", () => {

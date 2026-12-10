@@ -28,6 +28,8 @@ export interface ProviderStatus {
   keySource?: "none" | "store" | "env"
   keyEnvName?: string | null
   keyHint?: string | null
+  /** MCP env vars / headers saved on this machine: names and masked tails ("••••7f2a"), never values. Null when none. */
+  upstreamHints?: { env: SecretHint[]; headers: SecretHint[] } | null
   signupUrl: string | null
   docsUrl?: string | null
   endpoint: string | null
@@ -41,6 +43,11 @@ export interface ProviderStatus {
   notes?: string | null
   website?: string | null
   error?: string
+}
+
+export interface SecretHint {
+  name: string
+  hint: string
 }
 
 export interface ProviderPreset {
@@ -88,7 +95,9 @@ export interface ProviderInput {
   /** mcp only. */
   transport?: { type: "stdio"; command: string; args: string[] } | { type: "http" | "sse"; url: string }
   /** mcp only: env vars (stdio) and headers (HTTP); sent over stdin. Undefined keeps the saved ones (edit). */
-  secrets?: { env: Record<string, string>; headers: Record<string, string> }
+  secrets?: { env: Record<string, string | null>; headers: Record<string, string | null> }
+  /** Edit: change only the names in `secrets` (null removes one) and keep the other saved ones. */
+  secretsMerge?: boolean
 }
 
 export interface ImportReport {
@@ -407,6 +416,7 @@ export function providerArgs(input: ProviderInput, mode: "add" | "set", id?: str
   const s = input.secrets
   if (s && stdin === null && (mode === "set" || Object.keys(s.env).length || Object.keys(s.headers).length)) {
     args.push("--secrets-stdin")
+    if (mode === "set" && input.secretsMerge) args.push("--secrets-merge")
     stdin = JSON.stringify(s)
   }
   return { args, stdin }

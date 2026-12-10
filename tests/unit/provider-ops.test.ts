@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyToolRules, parseNotes, parseWebsite, redactStrings, validateEnvName, validateImportedConfig } from "../../src/cli/provider-ops.js";
+import { applyToolRules, mergeSecrets, parseNotes, parseWebsite, redactStrings, validateEnvName, validateImportedConfig } from "../../src/cli/provider-ops.js";
 import { registerSecret } from "../../src/core/redact.js";
 
 describe("applyToolRules", () => {
@@ -20,6 +20,17 @@ describe("applyToolRules", () => {
     expect(applyToolRules({ mode: "denylist", tools: ["x"] }, { clear: true })).toBeUndefined();
     expect(() => applyToolRules(undefined, { mode: "nope" })).toThrow(/--tool-mode/);
     expect(() => applyToolRules(undefined, { disable: [" "] })).toThrow(/empty/);
+  });
+});
+
+describe("mergeSecrets", () => {
+  it("sets and replaces the names given, null removes one, the rest stay", () => {
+    const saved = { env: { A: "1" }, headers: { Authorization: "Bearer old_fake_key", "X-Team": "t" } };
+    const out = mergeSecrets(saved, { env: {}, headers: { Authorization: null, "X-API-Key": "new_fake_key" } });
+    expect(out).toEqual({ env: { A: "1" }, headers: { "X-Team": "t", "X-API-Key": "new_fake_key" } });
+    expect(saved.headers.Authorization).toBe("Bearer old_fake_key");
+    expect(mergeSecrets({}, { env: { B: "2" }, headers: {} })).toEqual({ env: { B: "2" }, headers: {} });
+    expect(mergeSecrets({ headers: { A: "x" } }, { env: {}, headers: { A: null } })).toEqual({ env: {}, headers: {} });
   });
 });
 

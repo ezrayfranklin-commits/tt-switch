@@ -16,6 +16,7 @@ import {
   dbPath,
   deleteSecret,
   describeSecretRef,
+  getSecretBundle,
   getSecretHint,
   getProvider,
   loadConfig,
@@ -36,7 +37,9 @@ import { createGatewayServer } from "../gateway/server.js";
 import {
   applyToolRules,
   keySecretName,
+  mergeSecrets,
   parseNotes,
+  type SecretGroups,
   parseWebsite,
   providerStatus,
   redactStrings,
@@ -70,8 +73,10 @@ async function readKeyStdin(): Promise<string> {
   return key;
 }
 
-/** MCP upstream env vars / headers as JSON on stdin: {"env": {...}, "headers": {...}}. */
-async function readSecretsStdin(): Promise<{ env: Record<string, string>; headers: Record<string, string> }> {
+/** MCP upstream env vars / headers as JSON on stdin: {"env": {...}, "headers": {...}}. With `allowNull`, null marks a name to remove. */
+async function readSecretsStdin(): Promise<SecretGroups<string>>;
+async function readSecretsStdin(allowNull: true): Promise<SecretGroups<string | null>>;
+async function readSecretsStdin(allowNull = false): Promise<SecretGroups<string | null>> {
   const text = await readStdin('Paste {"env": {...}, "headers": {...}} JSON, then press Enter and Ctrl-D: ');
   let v: unknown;
   try {
@@ -79,10 +84,12 @@ async function readSecretsStdin(): Promise<{ env: Record<string, string>; header
   } catch {
     throw new Error('--secrets-stdin expects JSON like {"env": {"KEY": "value"}, "headers": {"Authorization": "..."}}');
   }
-  const pick = (x: unknown, name: string): Record<string, string> => {
+  const pick = (x: unknown, name: string): Record<string, string | null> => {
     if (x === undefined) return {};
-    if (!x || typeof x !== "object" || Array.isArray(x) || Object.values(x).some((y) => typeof y !== "string")) throw new Error(`--secrets-stdin: "${name}" must map names to strings`);
-    return x as Record<string, string>;
+    const ok = (y: unknown) => typeof y === "string" || (allowNull && y === null);
+    if (!x || typeof x !== "object" || Array.isArray(x) || !Object.values(x).every(ok))
+      throw new Error(`--secrets-stdin: "${name}" must map names to strings${allowNull ? " (or null to remove)" : ""}`);
+    return x as Record<string, string | null>;
   };
   const o = (v ?? {}) as Record<string, unknown>;
   if (typeof o !== "object" || Array.isArray(o)) throw new Error("--secrets-stdin expects a JSON object");
@@ -378,6 +385,7 @@ export async function main(argv: string[]): Promise<void> {
     .option("--key-env <VAR>", "read the key from this environment variable at runtime (removes a stored key)")
     .option("--clear-key", "remove the key (deletes a stored key)")
     .option("--secrets-stdin", 'mcp: replace env vars / headers with JSON from stdin: {"env": {...}, "headers": {...}}')
+    .option("--secrets-merge", "with --secrets-stdin: change only the names given (null removes one) and keep the other saved ones")
     .addOption(new Option("--billing <b>", "billing override (manual)").choices(["free", "paid", "unknown", "default"]))
     .option("--allow-paid", "authorize paid calls (needs --max-cost-usd)")
     .option("--no-allow-paid", "block paid calls")
@@ -399,6 +407,7 @@ export async function main(argv: string[]): Promise<void> {
       if ((o.keyStdin || o.keyEnv !== undefined) && !preset?.keyEnv)
         throw new Error(`Provider "${id}" (${p.kind}) does not take an API key${p.kind === "mcp" ? "; use --secrets-stdin for env vars / headers" : ""}`);
       if (o.secretsStdin && p.kind !== "mcp") throw new Error("--secrets-stdin is for mcp providers only");
+      if (o.secretsMerge && !o.secretsStdin) throw new Error("--secrets-merge needs --secrets-stdin");
       if (o.keyEnv !== undefined) validateEnvName(o.keyEnv);
       if (o.endpoint !== undefined) {
         if (p.kind === "mcp") throw new Error("mcp providers have a transport, not an endpoint; remove and re-add to change it");
@@ -434,7 +443,7 @@ export async function main(argv: string[]): Promise<void> {
         changes.push("key cleared");
       }
       if (o.secretsStdin) {
-        const { env, headers } = await readSecretsStdin();
+        const { env, headers } = o.secretsMerge ? mergeSecrets(getSecretBundle(p.upstreamSecretsKey), await readSecretsStdin(true)) : await readSecretsStdin();
         const key = p.upstreamSecretsKey ?? `upstream:${id}`;
         if (Object.keys(env).length || Object.keys(headers).length) {
           setSecret(key, { env, headers });
@@ -443,7 +452,7 @@ export async function main(argv: string[]): Promise<void> {
           deleteSecret(key);
           p.upstreamSecretsKey = undefined;
         }
-        changes.push("env vars / headers replaced");
+        changes.push(o.secretsMerge ? "env vars / headers updated" : "env vars / headers replaced");
       }
       if (o.name !== undefined) p.name = String(o.name).trim();
       if (o.endpoint !== undefined) p.endpoint = o.endpoint;

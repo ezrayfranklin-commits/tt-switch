@@ -477,7 +477,7 @@ function BalanceBlock({
   )
 }
 
-/** No providers yet: a large card per platform that goes straight to key entry, plus 「添加其他」. */
+/** No providers yet: a large card per platform that goes straight to key entry, plus 「添加其他」, which opens the 其他供应商 form. */
 function EmptyState({ onAdd }: { onAdd: (preset?: string) => void }) {
   return (
     <section className="mx-auto flex w-full max-w-4xl flex-col items-center gap-6 py-8 text-center">
@@ -501,14 +501,14 @@ function EmptyState({ onAdd }: { onAdd: (preset?: string) => void }) {
         ))}
         <button
           type="button"
-          onClick={() => onAdd()}
+          onClick={() => onAdd("mcp")}
           className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed px-4 py-6 text-muted-foreground transition hover:border-orange-400 hover:text-foreground"
         >
           <span className="flex size-10 items-center justify-center rounded-full bg-orange-500 text-white">
             <PlusIcon className="size-5" />
           </span>
           <span className="font-semibold">添加其他</span>
-          <span className="text-xs">MCP 服务器等</span>
+          <span className="text-xs">填地址和 Key</span>
         </button>
       </div>
       <ImportMcpDialog>

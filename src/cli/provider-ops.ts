@@ -3,7 +3,7 @@
  * Nothing here prints; main.ts formats the output. Key values are never returned, only `keyHint`.
  */
 import { createAdapter, PRESETS } from "../adapters/index.js";
-import { describeSecretRef, getSecretBundle, getSecretHint, resolveSecret, secretSource, validateProviderId } from "../core/config.js";
+import { describeSecretRef, getSecretBundle, getSecretBundleHints, getSecretHint, resolveSecret, secretSource, validateProviderId } from "../core/config.js";
 import { toolDisabledReason } from "../core/policy.js";
 import { redactString } from "../core/redact.js";
 import type { Storage } from "../core/storage.js";
@@ -34,6 +34,21 @@ export function parseNotes(raw: string): string | undefined {
   const s = raw.trim();
   if (s.length > 200) throw new Error("--notes must be at most 200 characters");
   return s || undefined;
+}
+
+export type SecretGroups<V> = { env: Record<string, V>; headers: Record<string, V> };
+
+/** Saved env vars / headers with `--secrets-merge` changes applied: a string sets a name, null removes it. */
+export function mergeSecrets(saved: { env?: Record<string, string>; headers?: Record<string, string> }, change: SecretGroups<string | null>): SecretGroups<string> {
+  const apply = (base: Record<string, string> | undefined, edits: Record<string, string | null>) => {
+    const out = { ...(base ?? {}) };
+    for (const [k, v] of Object.entries(edits)) {
+      if (v === null) delete out[k];
+      else out[k] = v;
+    }
+    return out;
+  };
+  return { env: apply(saved.env, change.env), headers: apply(saved.headers, change.headers) };
 }
 
 /** Store key under which `--key-stdin` saves a provider's main key. */
@@ -73,6 +88,8 @@ export function providerStatus(p: ProviderConfig, storage?: Storage) {
     keySource: secretSource(p.auth),
     keyEnvName: p.auth?.type === "env" ? p.auth.name : null,
     keyHint: getSecretHint(p.auth),
+    /** MCP env vars / headers: names with masked hints ("••••7f2a"), never values. Null when none are saved. */
+    upstreamHints: getSecretBundleHints(p.upstreamSecretsKey),
     signupUrl: preset?.signupUrl ?? null,
     docsUrl: preset?.docsUrl ?? null,
     endpoint: p.transport ? (p.transport.type === "stdio" ? `stdio ${p.transport.command}` : p.transport.url) : (p.endpoint ?? null),

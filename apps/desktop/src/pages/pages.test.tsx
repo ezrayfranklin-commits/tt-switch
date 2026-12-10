@@ -73,12 +73,14 @@ describe("App shell", () => {
     await waitFor(() => expect(api.search).toHaveBeenCalledWith("weather", expect.objectContaining({ includeDisabled: true })))
   })
 
-  it("the orange + opens the add page; 取消 goes back to the list", async () => {
+  it("the orange + opens the add page on 其他供应商; 取消 goes back to the list", async () => {
     const user = userEvent.setup()
     renderApp()
     await user.click(await screen.findByRole("button", { name: "添加供应商" }))
     expect(await screen.findByRole("heading", { name: "添加供应商" })).toBeInTheDocument()
     expect(screen.getByText("预设供应商")).toBeInTheDocument()
+    expect(await screen.findByRole("radio", { name: "其他供应商" })).toHaveAttribute("aria-checked", "true")
+    expect(screen.getByLabelText("地址")).toHaveAttribute("placeholder", "https://example.com/mcp")
     await user.click(screen.getByRole("button", { name: "取消" }))
     expect(await screen.findByRole("list", { name: "供应商列表" })).toBeInTheDocument()
   })
@@ -202,7 +204,7 @@ describe("Providers", () => {
     expect(droppedOrder(order, "monid", "monid", "free-first", [])).toBeNull()
   })
 
-  it("empty state: a card per platform goes straight to key entry, plus 添加其他", async () => {
+  it("empty state: a card per platform goes straight to key entry, plus 添加其他 for 其他供应商", async () => {
     const user = userEvent.setup()
     vi.mocked(api.providers).mockResolvedValue([])
     renderProviders()
@@ -212,8 +214,10 @@ describe("Providers", () => {
     expect(screen.getByRole("button", { name: /从 Claude Code \/ Codex \/ Pi 导入已有 MCP/ })).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Monid" }))
     expect(onAdd).toHaveBeenLastCalledWith("monid")
-    await user.click(screen.getByRole("button", { name: /添加其他/ }))
-    expect(onAdd).toHaveBeenLastCalledWith()
+    const other = screen.getByRole("button", { name: /添加其他/ })
+    expect(other).toHaveTextContent("填地址和 Key")
+    await user.click(other)
+    expect(onAdd).toHaveBeenLastCalledWith("mcp")
     expect(api.addProvider).not.toHaveBeenCalled()
   })
 
@@ -245,7 +249,7 @@ describe("Add / edit provider page", () => {
     const user = userEvent.setup()
     const onClose = renderEditor({ mode: "add" })
     const pills = await screen.findAllByRole("radio")
-    expect(pills.map((p) => p.textContent)).toEqual(["Treg", "Monid", "o11", "ToolRouter", "自定义 MCP", "Mock（离线测试）"])
+    expect(pills.map((p) => p.textContent)).toEqual(["Treg", "Monid", "o11", "ToolRouter", "其他供应商", "Mock（离线测试）"])
     expect(screen.getByRole("button", { name: /导入已有 MCP/ })).toBeInTheDocument()
     await user.click(screen.getByRole("radio", { name: "o11" }))
     expect(screen.getByText("只需填写 API Key，请求地址已预设")).toBeInTheDocument()
@@ -324,6 +328,203 @@ describe("Add / edit provider page", () => {
     await user.type(screen.getByLabelText("API Key"), "k2")
     await user.click(screen.getByRole("button", { name: "添加" }))
     await waitFor(() => expect(api.addProvider).toHaveBeenCalledWith(expect.objectContaining({ preset: "monid", id: "monid-2", name: "Monid 副本", key: "k2" })))
+  })
+})
+
+describe("其他供应商 (custom MCP) form", () => {
+  beforeEach(() => resetProviderChecks())
+  const KEY = "efa-fake-key-0000c0de"
+  const web = {
+    ...providers.find((p) => p.id === "fs")!,
+    id: "web",
+    name: "Web",
+    endpoint: "http: https://example.com/mcp",
+    upstreamHints: { env: [], headers: [{ name: "Authorization", hint: "••••c0de" }] },
+  }
+
+  it("is simple: name, address, optional key, billing, website and notes; the key goes in an Authorization: Bearer header", async () => {
+    const user = userEvent.setup()
+    const onClose = renderEditor({ mode: "add", preset: "mcp" })
+    expect(await screen.findByRole("radio", { name: "其他供应商" })).toHaveAttribute("aria-checked", "true")
+    expect(screen.getByText("任何支持 MCP 的工具平台：填地址和 API Key。")).toBeInTheDocument()
+    const labels = ["供应商名称", "地址", "API Key", "官网链接", "备注"]
+    const fields = labels.map((l) => screen.getByLabelText(l))
+    // In this order on the page.
+    for (let i = 1; i < fields.length; i++) expect(fields[i - 1].compareDocumentPosition(fields[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByRole("radio", { name: "免费" })).toBeInTheDocument()
+    // The command, SSE and raw header pairs stay hidden under 高级设置.
+    expect(screen.queryByLabelText("命令")).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "添加请求头" })).not.toBeInTheDocument()
+    const add = screen.getByRole("button", { name: "添加" })
+    expect(add).toBeDisabled()
+
+    await user.type(screen.getByLabelText("地址"), "https://mcp.example.com/mcp")
+    expect(screen.getByLabelText("供应商名称")).toHaveAttribute("placeholder", "选填，默认「mcp.example.com」")
+    const key = screen.getByLabelText("API Key")
+    expect(key).toHaveAttribute("type", "password")
+    await user.type(key, KEY)
+    await user.click(screen.getByRole("button", { name: "显示 Key" }))
+    expect(key).toHaveAttribute("type", "text")
+    await user.click(screen.getByRole("button", { name: "隐藏 Key" }))
+    await user.click(screen.getByRole("radio", { name: "免费" }))
+    await user.click(add)
+    await waitFor(() =>
+      expect(api.addProvider).toHaveBeenCalledWith(
+        expect.objectContaining({
+          preset: "mcp",
+          id: "mcp-example-com",
+          name: "mcp.example.com",
+          billing: "free",
+          keyMode: "none",
+          key: undefined,
+          transport: { type: "http", url: "https://mcp.example.com/mcp" },
+          secrets: { env: {}, headers: { Authorization: `Bearer ${KEY}` } },
+        }),
+      ),
+    )
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+  })
+
+  it("a name with no Latin letters takes its ID from the address host", async () => {
+    const user = userEvent.setup()
+    renderEditor({ mode: "add", preset: "mcp" })
+    await user.type(await screen.findByLabelText("地址"), "https://tools.example.cn/mcp")
+    await user.type(screen.getByLabelText("供应商名称"), "示例工具平台")
+    await user.click(screen.getByRole("button", { name: "添加" }))
+    await waitFor(() => expect(api.addProvider).toHaveBeenCalledWith(expect.objectContaining({ id: "tools-example-cn", name: "示例工具平台", secrets: undefined })))
+  })
+
+  it("no key means no secrets; 高级 renames the header and then the raw key is sent without Bearer", async () => {
+    const user = userEvent.setup()
+    renderEditor({ mode: "add", preset: "mcp" })
+    await user.type(await screen.findByLabelText("地址"), "https://example.com/mcp")
+    await user.type(screen.getByLabelText("供应商名称"), "My Tools")
+    await user.click(screen.getByRole("button", { name: "高级" }))
+    const header = screen.getByLabelText("请求头名称")
+    expect(header).toHaveValue("Authorization")
+    await user.clear(header)
+    await user.type(header, "X API")
+    await user.type(screen.getByLabelText("API Key"), KEY)
+    expect(screen.getByText(/不能有空格/)).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "添加" })).toBeDisabled()
+    await user.clear(header)
+    await user.type(header, "X-API-Key")
+    expect(screen.getByText("X-API-Key: <Key>")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "添加" }))
+    await waitFor(() =>
+      expect(api.addProvider).toHaveBeenLastCalledWith(
+        expect.objectContaining({ id: "my-tools", name: "My Tools", secrets: { env: {}, headers: { "X-API-Key": KEY } } }),
+      ),
+    )
+  })
+
+  it("an address alone adds without secrets; a bad address is rejected", async () => {
+    const user = userEvent.setup()
+    renderEditor({ mode: "add", preset: "mcp" })
+    await user.type(await screen.findByLabelText("地址"), "example.com")
+    expect(screen.getByText("请填写以 http:// 或 https:// 开头的地址。")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "添加" })).toBeDisabled()
+    await user.clear(screen.getByLabelText("地址"))
+    await user.type(screen.getByLabelText("地址"), "http://127.0.0.1:9/mcp")
+    await user.click(screen.getByRole("button", { name: "添加" }))
+    await waitFor(() =>
+      expect(api.addProvider).toHaveBeenLastCalledWith(expect.objectContaining({ transport: { type: "http", url: "http://127.0.0.1:9/mcp" }, secrets: undefined, billing: "unknown" })),
+    )
+  })
+
+  it("高级设置 keeps the local command, SSE and free-form pairs working", async () => {
+    const user = userEvent.setup()
+    renderEditor({ mode: "add", preset: "mcp" })
+    await user.click(await screen.findByRole("button", { name: "高级设置" }))
+    await user.click(screen.getByRole("radio", { name: "本地命令" }))
+    expect(screen.queryByLabelText("地址")).not.toBeInTheDocument()
+    expect(screen.queryByLabelText("API Key")).not.toBeInTheDocument()
+    await user.type(screen.getByLabelText("命令"), "npx")
+    await user.type(screen.getByLabelText("参数"), "-y pkg")
+    await user.click(screen.getByRole("button", { name: "添加环境变量" }))
+    await user.type(screen.getByLabelText("环境变量名"), "API_KEY")
+    await user.type(screen.getByLabelText("环境变量值"), "v-fake")
+    expect(screen.getByLabelText("环境变量值")).toHaveAttribute("type", "password")
+    await user.click(screen.getByRole("button", { name: "添加" }))
+    await waitFor(() =>
+      expect(api.addProvider).toHaveBeenLastCalledWith(
+        expect.objectContaining({ id: "npx", transport: { type: "stdio", command: "npx", args: ["-y", "pkg"] }, secrets: { env: { API_KEY: "v-fake" }, headers: {} } }),
+      ),
+    )
+
+    await user.click(screen.getByRole("radio", { name: "SSE 地址" }))
+    // Env vars do not carry over as headers.
+    expect(screen.queryByLabelText("环境变量名")).not.toBeInTheDocument()
+    expect(screen.queryByLabelText("请求头名")).not.toBeInTheDocument()
+    await user.type(screen.getByLabelText("地址"), "https://example.com/sse")
+    await user.type(screen.getByLabelText("API Key"), KEY)
+    await user.click(screen.getByRole("button", { name: "添加请求头" }))
+    await user.type(screen.getAllByLabelText("请求头名")[0], "X-Team")
+    await user.type(screen.getAllByLabelText("请求头值")[0], "t1")
+    await user.click(screen.getByRole("button", { name: "添加" }))
+    await waitFor(() =>
+      expect(api.addProvider).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          transport: { type: "sse", url: "https://example.com/sse" },
+          secrets: { env: {}, headers: { "X-Team": "t1", Authorization: `Bearer ${KEY}` } },
+        }),
+      ),
+    )
+  })
+
+  it("edit: the saved key shows its masked tail; an empty field keeps it; a new key replaces only that header", async () => {
+    const user = userEvent.setup()
+    renderEditor({ mode: "edit", provider: web, focus: "key" })
+    const key = await screen.findByLabelText("API Key")
+    expect(key).toHaveValue("")
+    expect(key).toHaveAttribute("placeholder", "已保存（••••c0de），留空保持不变")
+    expect(key).toHaveFocus()
+    expect(document.body.textContent).not.toContain(KEY)
+    await user.click(screen.getByRole("button", { name: "保存" }))
+    await waitFor(() => expect(api.updateProvider).toHaveBeenLastCalledWith("web", expect.objectContaining({ secrets: undefined, transport: undefined })))
+    await user.type(key, "new-fake-key-1")
+    await user.click(screen.getByRole("button", { name: "保存" }))
+    await waitFor(() =>
+      expect(api.updateProvider).toHaveBeenLastCalledWith(
+        "web",
+        expect.objectContaining({ secrets: { env: {}, headers: { Authorization: "Bearer new-fake-key-1" } }, secretsMerge: true }),
+      ),
+    )
+  })
+
+  it("edit: without a tail it says 已保存 only; clearing or moving the key removes the old header", async () => {
+    const user = userEvent.setup()
+    const noTail = { ...web, upstreamHints: { env: [], headers: [{ name: "X-API-Key", hint: "••••" }, { name: "X-Team", hint: "••••" }] } }
+    renderEditor({ mode: "edit", provider: noTail })
+    const key = await screen.findByLabelText("API Key")
+    expect(key).toHaveAttribute("placeholder", "已保存，留空保持不变")
+    // The key's own header shows under 高级; the other saved header is listed under 高级设置.
+    expect(screen.getByLabelText("请求头名称")).toHaveValue("X-API-Key")
+    await user.click(screen.getByRole("button", { name: "高级设置" }))
+    expect(screen.getByText("X-Team")).toBeInTheDocument()
+    expect(screen.getAllByText("已保存").length).toBeGreaterThan(0)
+    // Renaming the header needs the key again.
+    await user.clear(screen.getByLabelText("请求头名称"))
+    await user.type(screen.getByLabelText("请求头名称"), "Authorization")
+    expect(screen.getByText("改了请求头名称，请重新填写 Key。")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "保存" })).toBeDisabled()
+    await user.type(key, "k-fake-2")
+    await user.click(screen.getByRole("button", { name: "删除 X-Team" }))
+    await user.click(screen.getByRole("button", { name: "保存" }))
+    await waitFor(() =>
+      expect(api.updateProvider).toHaveBeenLastCalledWith(
+        "web",
+        expect.objectContaining({ secrets: { env: {}, headers: { "X-Team": null, "X-API-Key": null, Authorization: "Bearer k-fake-2" } }, secretsMerge: true }),
+      ),
+    )
+  })
+
+  it("edit: 清除已保存 Key removes it", async () => {
+    const user = userEvent.setup()
+    renderEditor({ mode: "edit", provider: web })
+    await user.click(await screen.findByRole("button", { name: "清除已保存 Key" }))
+    await user.click(screen.getByRole("button", { name: "保存" }))
+    await waitFor(() => expect(api.updateProvider).toHaveBeenLastCalledWith("web", expect.objectContaining({ secrets: { env: {}, headers: { Authorization: null } } })))
   })
 })
 

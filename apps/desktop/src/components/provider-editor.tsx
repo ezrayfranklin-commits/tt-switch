@@ -20,7 +20,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { errorText, useCli } from "@/hooks/use-cli"
-import { api, type Billing, type ProviderInput, type ProviderPreset, type ProviderStatus } from "@/lib/api"
+import { api, type Billing, type ProviderInput, type ProviderPreset, type ProviderStatus, type SecretHint } from "@/lib/api"
 import { PRESET_INFO, PRESET_PILLS, QUICK_CAPS_USD } from "@/lib/labels"
 import { testProvider } from "@/lib/provider-checks"
 import { KEY_PAGE, PROVIDER_HOME } from "@/lib/provider-meta"
@@ -77,6 +77,47 @@ function transportOf(endpoint: string | null | undefined): { transport: "stdio" 
   return { transport: "stdio", command: endpoint?.replace(/^stdio:?\s*/, "") ?? "", url: "" }
 }
 
+/** Header the key goes in unless the user picks another name; its value is then "Bearer <key>". */
+export const DEFAULT_KEY_HEADER = "Authorization"
+
+/** The header value for a key: "Bearer <key>" under Authorization (unless pasted with Bearer already), else the key itself. */
+export function keyHeaderValue(header: string, key: string): string {
+  const k = key.trim()
+  return header.trim().toLowerCase() === "authorization" && !/^bearer\s/i.test(k) ? `Bearer ${k}` : k
+}
+
+/** Which saved header of a custom provider holds its API key: Authorization, else one named like a key or token, else the only one. */
+export function savedKeyHeader(p: ProviderStatus | null | undefined): SecretHint | null {
+  const hs = p?.upstreamHints?.headers ?? []
+  return (
+    hs.find((h) => h.name.toLowerCase() === "authorization") ??
+    hs.find((h) => /key|token/i.test(h.name)) ??
+    (hs.length === 1 ? hs[0] : null)
+  )
+}
+
+/** "已保存（••••7f2a）" when the backend reports a tail, plain "已保存" when it cannot. */
+const savedText = (hint: string | null | undefined) => (hint && /[^•]/.test(hint) ? `已保存（${hint}）` : "已保存")
+
+/** A default name and ID for a custom provider: the address's host name, or the command's file name. */
+function mcpDefaultName(transport: "stdio" | "http" | "sse", url: string, command: string): string {
+  if (transport === "stdio") return command.trim().split(/[\\/]/).pop() ?? ""
+  try {
+    return new URL(url.trim()).hostname
+  } catch {
+    return ""
+  }
+}
+
+const slug = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40)
+
+const HEADER_NAME_RE = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/
+
 function ProviderForm({
   target,
   presets,
@@ -99,7 +140,9 @@ function ProviderForm({
   const takesKey = Boolean(preset?.keyEnv)
   const isMcp = kind === "mcp"
 
-  const [name, setName] = useState(editing ? editing.name : copy ? `${copy.name} 副本` : (preset?.name ?? ""))
+  /** A preset's starting name. The custom provider starts empty and falls back to the address's host name. */
+  const defaultName = (k: string) => (k === "mcp" ? "" : (presets.find((p) => p.kind === k)?.name ?? ""))
+  const [name, setName] = useState(editing ? editing.name : copy ? `${copy.name} 副本` : defaultName(initialKind))
   const [notes, setNotes] = useState(from?.notes ?? "")
   const [website, setWebsite] = useState(from?.website ?? "")
 
@@ -117,43 +160,66 @@ function ProviderForm({
   const [endpoint, setEndpoint] = useState(copy && copy.kind !== "mcp" ? (copy.endpoint ?? "") : "")
   const [advancedOpen, setAdvancedOpen] = useState(keySource === "env")
 
+  // Custom provider: an HTTP address by default; a local command, SSE and raw env / header pairs live under 高级设置.
   const copied = copy?.kind === "mcp" ? transportOf(copy.endpoint) : null
-  const [transport, setTransport] = useState<"stdio" | "http" | "sse">(copied?.transport ?? "stdio")
+  const [transport, setTransport] = useState<"stdio" | "http" | "sse">(copied?.transport ?? "http")
   const [command, setCommand] = useState(copied?.command ?? "")
   const [args, setArgs] = useState("")
   const [url, setUrl] = useState(copied?.url ?? "")
   const [pairs, setPairs] = useState<Pair[]>([])
   const [showValues, setShowValues] = useState(false)
+  /** Edit: saved env / header names to delete on save. */
+  const [removed, setRemoved] = useState<string[]>([])
+  const savedKey = editing?.kind === "mcp" ? savedKeyHeader(editing) : null
+  const [keyHeader, setKeyHeader] = useState(savedKey?.name ?? DEFAULT_KEY_HEADER)
+  const [keyHeaderOpen, setKeyHeaderOpen] = useState(keyHeader !== DEFAULT_KEY_HEADER)
 
   const [saving, setSaving] = useState(false)
 
   const label = info?.label ?? preset?.name ?? kind
+  /** The custom provider talks HTTP / SSE (so it takes an API key header) rather than starting a local command. */
+  const mcpHttp = isMcp && (editing ? !editing.endpoint?.startsWith("stdio") : transport !== "stdio")
   const cost = maxCost.trim() === "" ? NaN : Number(maxCost)
   const costInvalid = allowPaid && !(Number.isFinite(cost) && cost >= 0)
   const mcpInvalid = isMcp && !editing && (transport === "stdio" ? !command.trim() : !url.trim())
+  const urlInvalid = isMcp && !editing && transport !== "stdio" && url.trim() !== "" && !isHttpUrl(url.trim())
+  const header = keyHeader.trim()
+  const headerInvalid = mcpHttp && key.trim() !== "" && !HEADER_NAME_RE.test(header)
+  // Renaming the saved key's header needs the key again (saved values are never read back).
+  const headerNeedsKey = mcpHttp && Boolean(savedKey) && header !== savedKey?.name && !key.trim() && !clearKey
   const websiteInvalid = website.trim() !== "" && !isHttpUrl(website.trim())
   const notesInvalid = notes.trim().length > 200
-  const invalid = costInvalid || mcpInvalid || websiteInvalid || notesInvalid
-  const suggestedId = preset ? freeId(preset.defaultId, existingIds) : ""
+  const invalid = costInvalid || mcpInvalid || urlInvalid || headerInvalid || headerNeedsKey || websiteInvalid || notesInvalid
+  const fallbackName = isMcp && !editing ? mcpDefaultName(transport, url, command) : ""
+  const suggestedId = preset ? freeId(isMcp && !editing ? slug(name) || slug(fallbackName) || preset.defaultId : preset.defaultId, existingIds) : ""
   const getKey = keyLink(kind, preset)
 
   function pickPreset(k: string) {
     if (!k || k === kind) return
-    const next = presets.find((p) => p.kind === k)
     // Keep a name the user typed; replace the previous preset's default name.
-    if (!name.trim() || name === preset?.name) setName(next?.name ?? "")
+    if (!name.trim() || name === defaultName(kind)) setName(defaultName(k))
     setKind(k)
     setKey("")
     setKeyEnv("")
     setBilling(k === "mcp" ? "unknown" : "default")
   }
 
+  /**
+   * Env vars (local command) or headers (HTTP), sent over stdin. The API key field becomes one header.
+   * Add writes the whole set; edit changes only the names listed (null deletes one) and keeps the rest.
+   */
   function secrets(): ProviderInput["secrets"] {
-    const filled = pairs.filter((p) => p.k.trim())
-    if (!filled.length) return undefined
-    const map = Object.fromEntries(filled.map((p) => [p.k.trim(), p.v]))
-    const stdio = editing ? Boolean(editing.endpoint?.startsWith("stdio")) : transport === "stdio"
-    return stdio ? { env: map, headers: {} } : { env: {}, headers: map }
+    const map: Record<string, string | null> = {}
+    if (editing) for (const n of removed) map[n] = null
+    for (const p of pairs) if (p.k.trim()) map[p.k.trim()] = p.v
+    if (mcpHttp) {
+      if (key.trim()) {
+        if (savedKey && savedKey.name !== header) map[savedKey.name] = null
+        map[header] = keyHeaderValue(header, key)
+      } else if (clearKey && savedKey) map[savedKey.name] = null
+    }
+    if (!Object.keys(map).length) return undefined
+    return mcpHttp ? { env: {}, headers: map } : { env: map, headers: {} }
   }
 
   /** Text fields: add sends what is filled; edit sends only what changed ("" clears). */
@@ -171,7 +237,7 @@ function ProviderForm({
       else if (keySource === "env" && (!editing || editing.keySource !== "env" || envName !== editing.keyEnvName)) keyMode = "env"
       else if (keySource === "store" && key.trim()) keyMode = "store"
     }
-    const n = name.trim()
+    const n = name.trim() || fallbackName
     return {
       preset: kind,
       id: editing ? undefined : id.trim() || (suggestedId !== preset?.defaultId ? suggestedId : undefined),
@@ -192,6 +258,7 @@ function ProviderForm({
             : { type: transport, url: url.trim() }
           : undefined,
       secrets: isMcp ? secrets() : undefined,
+      secretsMerge: isMcp && editing ? true : undefined,
     }
   }
 
@@ -215,6 +282,43 @@ function ProviderForm({
   }
 
   const savedHint = editing?.keySource === "store" && editing.keyHint ? editing.keyHint : null
+
+  const nameField = (
+    <Field>
+      <FieldLabel htmlFor="provider-name">供应商名称</FieldLabel>
+      <Input
+        id="provider-name"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        placeholder={isMcp ? (fallbackName ? `选填，默认「${fallbackName}」` : "选填，默认用地址里的域名") : preset?.name}
+      />
+    </Field>
+  )
+  const notesField = (
+    <Field data-invalid={notesInvalid || undefined}>
+      <FieldLabel htmlFor="provider-notes">备注</FieldLabel>
+      <Input id="provider-notes" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="例如：公司专用账号" aria-invalid={notesInvalid || undefined} />
+      {notesInvalid ? <FieldDescription>备注最多 200 个字。</FieldDescription> : null}
+    </Field>
+  )
+  const websiteField = (
+    <Field data-invalid={websiteInvalid || undefined}>
+      <FieldLabel htmlFor="provider-website">官网链接</FieldLabel>
+      <Input
+        id="provider-website"
+        value={website}
+        onChange={(e) => setWebsite(e.target.value)}
+        placeholder={PROVIDER_HOME[kind] ?? "https://"}
+        spellCheck={false}
+        aria-invalid={websiteInvalid || undefined}
+      />
+      {websiteInvalid ? <FieldDescription>请填写以 http:// 或 https:// 开头的网址。</FieldDescription> : null}
+    </Field>
+  )
+  const keyChanged = (v: string) => {
+    setKey(v)
+    if (v) setClearKey(false)
+  }
 
   return (
     <form onSubmit={submit} className="mx-auto flex max-w-4xl flex-col gap-0">
@@ -251,7 +355,7 @@ function ProviderForm({
             <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
               <LightbulbIcon className="size-4 text-amber-500" />
               {isMcp
-                ? "填写启动命令或地址；计费方式选「免费」后才会被调用"
+                ? "填地址，有 API Key 就一起填上；计费方式选「免费」后才会被调用"
                 : preset && !takesKey
                   ? "无需 API Key，直接添加即可"
                   : "只需填写 API Key，请求地址已预设"}
@@ -263,40 +367,126 @@ function ProviderForm({
         {preset ? (
           <FieldGroup className="gap-5">
             <div className="flex flex-col items-center gap-2 py-2">
-              <ProviderIcon kind={kind} name={name || label} size="lg" />
+              <ProviderIcon kind={kind} name={name || fallbackName || label} size="lg" />
               <p className="max-w-xl text-center text-xs text-muted-foreground">{info?.description ?? preset.description}</p>
             </div>
 
-            <div className="grid gap-5 sm:grid-cols-2">
-              <Field>
-                <FieldLabel htmlFor="provider-name">供应商名称</FieldLabel>
-                <Input id="provider-name" value={name} onChange={(e) => setName(e.target.value)} placeholder={preset.name} />
-              </Field>
-              <Field data-invalid={notesInvalid || undefined}>
-                <FieldLabel htmlFor="provider-notes">备注</FieldLabel>
-                <Input
-                  id="provider-notes"
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="例如：公司专用账号"
-                  aria-invalid={notesInvalid || undefined}
-                />
-                {notesInvalid ? <FieldDescription>备注最多 200 个字。</FieldDescription> : null}
-              </Field>
-            </div>
-
-            <Field data-invalid={websiteInvalid || undefined}>
-              <FieldLabel htmlFor="provider-website">官网链接</FieldLabel>
-              <Input
-                id="provider-website"
-                value={website}
-                onChange={(e) => setWebsite(e.target.value)}
-                placeholder={PROVIDER_HOME[kind] ?? "https://"}
-                spellCheck={false}
-                aria-invalid={websiteInvalid || undefined}
-              />
-              {websiteInvalid ? <FieldDescription>请填写以 http:// 或 https:// 开头的网址。</FieldDescription> : null}
-            </Field>
+            {isMcp ? (
+              <>
+                {nameField}
+                {editing ? (
+                  <Field>
+                    <FieldLabel>连接方式</FieldLabel>
+                    <div className="font-mono text-xs break-all text-muted-foreground">{editing.endpoint}</div>
+                    <FieldDescription>地址和连接方式不能直接改，需要删除后重新添加。</FieldDescription>
+                  </Field>
+                ) : transport === "stdio" ? (
+                  <Field>
+                    <FieldLabel>连接方式</FieldLabel>
+                    <FieldDescription>用本地命令启动，命令在下方「高级设置」里填写。</FieldDescription>
+                  </Field>
+                ) : (
+                  <Field data-invalid={urlInvalid || undefined}>
+                    <FieldLabel htmlFor="mcp-url">地址</FieldLabel>
+                    <Input
+                      id="mcp-url"
+                      value={url}
+                      onChange={(e) => setUrl(e.target.value)}
+                      placeholder="https://example.com/mcp"
+                      spellCheck={false}
+                      autoFocus={!copy}
+                      aria-invalid={urlInvalid || undefined}
+                    />
+                    <FieldDescription>
+                      {urlInvalid
+                        ? "请填写以 http:// 或 https:// 开头的地址。"
+                        : transport === "sse"
+                          ? "服务商文档里的 SSE 地址。"
+                          : "服务商文档里的 MCP 地址，一般以 /mcp 结尾。"}
+                    </FieldDescription>
+                  </Field>
+                )}
+                {mcpHttp ? (
+                  <Field data-invalid={headerInvalid || headerNeedsKey || undefined}>
+                    <div className="flex items-baseline gap-2">
+                      <FieldLabel htmlFor="provider-key">API Key</FieldLabel>
+                      <span className="text-xs text-muted-foreground">选填</span>
+                    </div>
+                    <KeyInput
+                      value={key}
+                      onChange={keyChanged}
+                      show={showKey}
+                      setShow={setShowKey}
+                      placeholder={
+                        clearKey ? "保存后清除已保存的 Key" : savedKey ? `${savedText(savedKey.hint)}，留空保持不变` : "粘贴 API Key，没有就不填"
+                      }
+                      autoFocus={target.mode === "edit" && target.focus === "key"}
+                    />
+                    <FieldDescription>
+                      {savedKey && !clearKey ? (
+                        <>
+                          当前 Key {savedText(savedKey.hint)}。填写新 Key 会替换它。
+                          <Button type="button" variant="link" size="xs" className="h-auto px-1" onClick={() => setClearKey(true)}>
+                            清除已保存 Key
+                          </Button>
+                        </>
+                      ) : (
+                        <>
+                          以请求头 <span className="font-mono text-xs">{header.toLowerCase() === "authorization" ? `${header || DEFAULT_KEY_HEADER}: Bearer <Key>` : `${header}: <Key>`}</span>{" "}
+                          发送。只保存在本机（仅你的账户可读），不写进配置文件。
+                        </>
+                      )}
+                      <Button
+                        type="button"
+                        variant="link"
+                        size="xs"
+                        className="h-auto px-1"
+                        aria-expanded={keyHeaderOpen}
+                        onClick={() => setKeyHeaderOpen((o) => !o)}
+                      >
+                        高级
+                      </Button>
+                    </FieldDescription>
+                    {keyHeaderOpen ? (
+                      <Field className="mt-1">
+                        <FieldLabel htmlFor="mcp-key-header" className="text-xs font-normal">
+                          请求头名称
+                        </FieldLabel>
+                        <Input
+                          id="mcp-key-header"
+                          value={keyHeader}
+                          onChange={(e) => setKeyHeader(e.target.value)}
+                          placeholder={DEFAULT_KEY_HEADER}
+                          className="max-w-xs font-mono"
+                          spellCheck={false}
+                          aria-invalid={headerInvalid || headerNeedsKey || undefined}
+                        />
+                        <FieldDescription>
+                          {headerInvalid
+                            ? "请求头名称只能用字母、数字和 - 等符号，不能有空格。"
+                            : headerNeedsKey
+                              ? "改了请求头名称，请重新填写 Key。"
+                              : "默认 Authorization，发送「Bearer Key」。服务商要求 X-API-Key 等其他名称时改这里，Key 原样发送，不加 Bearer。"}
+                        </FieldDescription>
+                      </Field>
+                    ) : null}
+                  </Field>
+                ) : null}
+                <McpBilling billing={billing} setBilling={setBilling} />
+                <div className="grid gap-5 sm:grid-cols-2">
+                  {websiteField}
+                  {notesField}
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="grid gap-5 sm:grid-cols-2">
+                  {nameField}
+                  {notesField}
+                </div>
+                {websiteField}
+              </>
+            )}
 
             {takesKey ? (
               <Field>
@@ -315,37 +505,15 @@ function ProviderForm({
                     </a>
                   ) : null}
                 </div>
-                <InputGroup className="h-10">
-                  <InputGroupInput
-                    id="provider-key"
-                    type={showKey ? "text" : "password"}
-                    value={key}
-                    onChange={(e) => {
-                      setKey(e.target.value)
-                      if (e.target.value) setClearKey(false)
-                    }}
-                    placeholder={
-                      clearKey ? "保存后清除已保存的 Key" : savedHint ? `已保存（${savedHint}），留空保持不变` : "粘贴 API Key"
-                    }
-                    disabled={keySource === "env"}
-                    autoFocus={target.mode === "edit" ? target.focus === "key" : Boolean(target.preset)}
-                    autoComplete="off"
-                    autoCorrect="off"
-                    autoCapitalize="off"
-                    spellCheck={false}
-                    data-1p-ignore
-                  />
-                  <InputGroupAddon align="inline-end">
-                    <InputGroupButton
-                      size="icon-xs"
-                      onClick={() => setShowKey((s) => !s)}
-                      aria-label={showKey ? "隐藏 Key" : "显示 Key"}
-                      disabled={!key}
-                    >
-                      {showKey ? <EyeOffIcon /> : <EyeIcon />}
-                    </InputGroupButton>
-                  </InputGroupAddon>
-                </InputGroup>
+                <KeyInput
+                  value={key}
+                  onChange={keyChanged}
+                  show={showKey}
+                  setShow={setShowKey}
+                  placeholder={clearKey ? "保存后清除已保存的 Key" : savedHint ? `已保存（${savedHint}），留空保持不变` : "粘贴 API Key"}
+                  disabled={keySource === "env"}
+                  autoFocus={target.mode === "edit" ? target.focus === "key" : Boolean(target.preset)}
+                />
                 <FieldDescription>
                   {savedHint && !clearKey ? (
                     <>
@@ -361,26 +529,6 @@ function ProviderForm({
                   )}
                 </FieldDescription>
               </Field>
-            ) : null}
-
-            {isMcp ? (
-              <McpFields
-                editing={editing}
-                billing={billing}
-                setBilling={setBilling}
-                transport={transport}
-                setTransport={setTransport}
-                command={command}
-                setCommand={setCommand}
-                args={args}
-                setArgs={setArgs}
-                url={url}
-                setUrl={setUrl}
-                pairs={pairs}
-                setPairs={setPairs}
-                showValues={showValues}
-                setShowValues={setShowValues}
-              />
             ) : null}
 
             <FieldSet className="rounded-xl border bg-muted/30 p-4">
@@ -443,7 +591,28 @@ function ProviderForm({
                       <FieldDescription>Agent 看到的工具名前缀，只能用小写字母、数字和连字符。</FieldDescription>
                     </Field>
                   ) : null}
-                  {!isMcp ? (
+                  {isMcp ? (
+                    <McpAdvanced
+                      editing={editing}
+                      transport={transport}
+                      setTransport={(t) => {
+                        // Env vars and headers are different things: switching between a command and an address starts the pairs over.
+                        if ((t === "stdio") !== (transport === "stdio")) setPairs([])
+                        setTransport(t)
+                      }}
+                      command={command}
+                      setCommand={setCommand}
+                      args={args}
+                      setArgs={setArgs}
+                      pairs={pairs}
+                      setPairs={setPairs}
+                      showValues={showValues}
+                      setShowValues={setShowValues}
+                      saved={(mcpHttp ? editing?.upstreamHints?.headers : editing?.upstreamHints?.env)?.filter((h) => h.name !== savedKey?.name) ?? []}
+                      removed={removed}
+                      setRemoved={setRemoved}
+                    />
+                  ) : (
                     <Field>
                       <FieldLabel htmlFor="provider-endpoint">请求地址</FieldLabel>
                       <Input
@@ -455,7 +624,7 @@ function ProviderForm({
                       />
                       <FieldDescription>已按平台预设，一般不用改。</FieldDescription>
                     </Field>
-                  ) : null}
+                  )}
                   {takesKey ? (
                     <FieldSet>
                       <FieldLegend variant="label">Key 的保存方式</FieldLegend>
@@ -510,61 +679,95 @@ const pill = (on: boolean) =>
     on ? "bg-blue-500 text-white shadow-sm" : "bg-muted text-muted-foreground hover:bg-muted/70 hover:text-foreground",
   )
 
-function McpFields(p: {
+/** Password field with an eye toggle that only reveals what is being typed (saved keys never reach the app). */
+function KeyInput(p: {
+  value: string
+  onChange: (v: string) => void
+  show: boolean
+  setShow: (f: (s: boolean) => boolean) => void
+  placeholder: string
+  disabled?: boolean
+  autoFocus?: boolean
+}) {
+  return (
+    <InputGroup className="h-10">
+      <InputGroupInput
+        id="provider-key"
+        type={p.show ? "text" : "password"}
+        value={p.value}
+        onChange={(e) => p.onChange(e.target.value)}
+        placeholder={p.placeholder}
+        disabled={p.disabled}
+        autoFocus={p.autoFocus}
+        autoComplete="off"
+        autoCorrect="off"
+        autoCapitalize="off"
+        spellCheck={false}
+        data-1p-ignore
+      />
+      <InputGroupAddon align="inline-end">
+        <InputGroupButton size="icon-xs" onClick={() => p.setShow((s) => !s)} aria-label={p.show ? "隐藏 Key" : "显示 Key"} disabled={!p.value}>
+          {p.show ? <EyeOffIcon /> : <EyeIcon />}
+        </InputGroupButton>
+      </InputGroupAddon>
+    </InputGroup>
+  )
+}
+
+function McpBilling({ billing, setBilling }: { billing: Billing | "default"; setBilling: (b: Billing | "default") => void }) {
+  return (
+    <FieldSet>
+      <FieldLegend variant="label">计费方式</FieldLegend>
+      <RadioGroup value={billing === "default" ? "unknown" : billing} onValueChange={(v) => setBilling(v as Billing)} className="flex gap-4">
+        {(
+          [
+            ["free", "免费"],
+            ["paid", "付费"],
+            ["unknown", "未知"],
+          ] as const
+        ).map(([v, l]) => (
+          <Field key={v} orientation="horizontal" className="w-auto">
+            <RadioGroupItem value={v} id={`mcp-billing-${v}`} />
+            <FieldLabel htmlFor={`mcp-billing-${v}`} className="font-normal">
+              {l}
+            </FieldLabel>
+          </Field>
+        ))}
+      </RadioGroup>
+      <FieldDescription>计费未知的服务，所有调用都会被拦截。确认它不花钱时选「免费」。</FieldDescription>
+    </FieldSet>
+  )
+}
+
+/** 高级设置 of a custom provider: local command / SSE instead of an HTTP address, and raw env var or header pairs. */
+function McpAdvanced(p: {
   editing: ProviderStatus | null
-  billing: Billing | "default"
-  setBilling: (b: Billing | "default") => void
   transport: "stdio" | "http" | "sse"
   setTransport: (t: "stdio" | "http" | "sse") => void
   command: string
   setCommand: (s: string) => void
   args: string
   setArgs: (s: string) => void
-  url: string
-  setUrl: (s: string) => void
   pairs: Pair[]
   setPairs: (p: Pair[]) => void
   showValues: boolean
   setShowValues: (b: boolean) => void
+  /** Edit: saved names (besides the API key) with their masked tails. */
+  saved: SecretHint[]
+  removed: string[]
+  setRemoved: (r: string[]) => void
 }) {
   const stdio = p.editing ? Boolean(p.editing.endpoint?.startsWith("stdio")) : p.transport === "stdio"
   const what = stdio ? "环境变量" : "请求头"
   return (
     <>
-      <FieldSet>
-        <FieldLegend variant="label">计费方式</FieldLegend>
-        <RadioGroup value={p.billing === "default" ? "unknown" : p.billing} onValueChange={(v) => p.setBilling(v as Billing)} className="flex gap-4">
-          {(
-            [
-              ["free", "免费"],
-              ["paid", "付费"],
-              ["unknown", "未知"],
-            ] as const
-          ).map(([v, l]) => (
-            <Field key={v} orientation="horizontal" className="w-auto">
-              <RadioGroupItem value={v} id={`mcp-billing-${v}`} />
-              <FieldLabel htmlFor={`mcp-billing-${v}`} className="font-normal">
-                {l}
-              </FieldLabel>
-            </Field>
-          ))}
-        </RadioGroup>
-        <FieldDescription>计费未知的服务器，所有调用都会被拦截。确认它不花钱时选「免费」。</FieldDescription>
-      </FieldSet>
-
-      {p.editing ? (
-        <Field>
-          <FieldLabel>连接方式</FieldLabel>
-          <div className="font-mono text-xs break-all text-muted-foreground">{p.editing.endpoint}</div>
-          <FieldDescription>连接方式不能直接改，需要删除后重新添加。</FieldDescription>
-        </Field>
-      ) : (
+      {p.editing ? null : (
         <FieldSet>
           <FieldLegend variant="label">连接方式</FieldLegend>
           <ToggleGroup type="single" variant="outline" size="sm" value={p.transport} onValueChange={(v) => v && p.setTransport(v as "stdio")}>
-            <ToggleGroupItem value="stdio">本地命令</ToggleGroupItem>
             <ToggleGroupItem value="http">HTTP 地址</ToggleGroupItem>
             <ToggleGroupItem value="sse">SSE 地址</ToggleGroupItem>
+            <ToggleGroupItem value="stdio">本地命令</ToggleGroupItem>
           </ToggleGroup>
           {p.transport === "stdio" ? (
             <>
@@ -585,10 +788,7 @@ function McpFields(p: {
               </Field>
             </>
           ) : (
-            <Field>
-              <FieldLabel htmlFor="mcp-url">地址</FieldLabel>
-              <Input id="mcp-url" value={p.url} onChange={(e) => p.setUrl(e.target.value)} placeholder="https://example.com/mcp" spellCheck={false} />
-            </Field>
+            <FieldDescription>大多数服务用 HTTP 地址；文档写明 SSE 时再选 SSE。地址填在上方。</FieldDescription>
           )}
         </FieldSet>
       )}
@@ -601,13 +801,31 @@ function McpFields(p: {
             {p.showValues ? "隐藏值" : "显示值"}
           </Button>
         </div>
+        {p.saved.map((h) => {
+          const gone = p.removed.includes(h.name)
+          return (
+            <div key={h.name} className="flex items-center gap-2 text-sm">
+              <span className={cn("w-2/5 truncate font-mono", gone && "text-muted-foreground line-through")}>{h.name}</span>
+              <span className={cn("flex-1 text-muted-foreground", gone && "line-through")}>{savedText(h.hint)}</span>
+              {gone ? (
+                <Button type="button" variant="ghost" size="xs" onClick={() => p.setRemoved(p.removed.filter((n) => n !== h.name))}>
+                  撤销
+                </Button>
+              ) : (
+                <Button type="button" variant="ghost" size="icon" aria-label={`删除 ${h.name}`} onClick={() => p.setRemoved([...p.removed, h.name])}>
+                  <XIcon />
+                </Button>
+              )}
+            </div>
+          )
+        })}
         {p.pairs.map((pair, i) => (
           <div key={i} className="flex gap-2">
             <Input
               aria-label={`${what}名`}
               value={pair.k}
               onChange={(e) => p.setPairs(p.pairs.map((x, j) => (j === i ? { ...x, k: e.target.value } : x)))}
-              placeholder={stdio ? "API_KEY" : "Authorization"}
+              placeholder={stdio ? "API_KEY" : "X-Custom-Header"}
               className="w-2/5 font-mono"
               spellCheck={false}
             />
@@ -631,7 +849,11 @@ function McpFields(p: {
           </Button>
         </div>
         <FieldDescription>
-          {p.editing ? `已保存的${what}不会显示。在这里填写后，保存时会整体替换；不填则保持不变。` : `值只保存在本机，不写进配置文件。`}
+          {p.editing
+            ? `已保存的${what}只显示末 4 位。新填的会添加或替换同名项，其他已保存的保持不变。`
+            : stdio
+              ? "本地命令的 Key 一般放在环境变量里。值只保存在本机，不写进配置文件。"
+              : "API Key 填在上方即可，这里只在服务还要别的请求头时用。值只保存在本机，不写进配置文件。"}
         </FieldDescription>
       </FieldSet>
     </>

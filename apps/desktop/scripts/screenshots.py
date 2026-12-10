@@ -39,6 +39,13 @@ only shown by its last digits. Finally it puts CC Switch's main-zh.png and our l
 
   python3 apps/desktop/scripts/screenshots.py --ccstyle "$(mktemp -d)" docs/design/assets
 
+Custom mode (item 69) starts from an empty data dir and adds a 其他供应商 the way a user would: the empty state's
+「添加其他」 card, then the orange + (both open the custom form), an HTTP address and a fake key (hidden), 高级设置
+opened, save. It then checks on disk that config.json has no key and secrets.json holds the Authorization header
+with mode 0600, and shoots the edit page where the key shows only as its masked tail. Same leak check as above.
+
+  python3 apps/desktop/scripts/screenshots.py --custom "$(mktemp -d)" docs/design/assets
+
 Needs Python Playwright and a local Chrome (channel="chrome", throwaway profile).
 """
 
@@ -62,7 +69,7 @@ ALLOWED = {"provider", "clients", "restore", "search", "capabilities", "route", 
 WALK_ALLOWED = ALLOWED | {"import", "install"}
 STDIN_ALLOWED = {("provider", "add"), ("provider", "set"), ("config", "import")}
 
-mode = sys.argv[1] if sys.argv[1] in ("--walkthrough", "--phase3", "--phase4", "--ccstyle") else None
+mode = sys.argv[1] if sys.argv[1] in ("--walkthrough", "--phase3", "--phase4", "--ccstyle", "--custom") else None
 walk = mode is not None
 if walk:
     sys.argv.pop(1)
@@ -72,6 +79,8 @@ else:
 demo, out = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
 # Every IPC reply, for the walkthrough's key leak check.
 replies: list[str] = []
+# Every CLI argument list the page asked for (the key must only ever travel on stdin).
+argvs: list[str] = []
 # Every config location points into the demo dir; the real ~/.claude.json, ~/.codex and ~/.pi are never read.
 env = {**os.environ, "HOME": str(demo / "home"), "EVERY_FREE_API_HOME": str(demo / "as"), "CLAUDE_CONFIG_DIR": str(demo / "claude"),
        "CODEX_HOME": str(demo / "codex"), "PI_CODING_AGENT_DIR": str(demo / "pi-agent")}
@@ -103,6 +112,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             dest.write_text(p.stdout)
             return self.reply(200, json.dumps(str(dest)))
         argv = args.get("args", [])
+        argvs.append(json.dumps(argv))
         stdin = None
         if cmd == "every_free_api_stdin" and walk and tuple(argv[:2]) in STDIN_ALLOWED:
             stdin = args.get("stdin", "")
@@ -555,11 +565,106 @@ def ccstyle(browser):
         sys.exit("fake key leaked")
 
 
+def custom(browser):
+    """其他供应商 from the empty state and the +, with a fake key. Saves custom-*.png; fails on a leak or a bad secrets file."""
+    for d in ("home", "claude", "codex", "pi-agent"):
+        (demo / d).mkdir(parents=True, exist_ok=True)
+    ctx = browser.new_context(viewport={"width": 1280, "height": 1000}, device_scale_factor=2, color_scheme="light")
+    ctx.add_init_script(IPC)
+    ctx.add_init_script("localStorage.setItem('theme', 'light')")
+    ctx.add_init_script("localStorage.setItem('every-free-api.guide.dismissed', '1')")
+    page = ctx.new_page()
+    page.on("pageerror", lambda e: print("pageerror:", e, file=sys.stderr))
+
+    def shot(name, full=False):
+        page.wait_for_timeout(1000)
+        path = out / f"custom-{name}.png"
+        page.screenshot(path=str(path), full_page=full)
+        print(path)
+
+    page.goto(f"{base}#providers")
+    page.get_by_text("还没有添加任何工具供应商").wait_for()
+    page.get_by_role("button", name="添加其他").wait_for()
+    assert "填地址和 Key" in page.get_by_role("button", name="添加其他").inner_text()
+    shot("01-empty")
+
+    # The empty state's card opens the custom form ...
+    page.get_by_role("button", name="添加其他").click()
+    page.get_by_role("heading", name="添加供应商").wait_for()
+    assert page.get_by_role("radio", name="其他供应商").get_attribute("aria-checked") == "true"
+    page.get_by_role("button", name="取消").click()
+    # ... and so does the orange + in the top bar.
+    page.get_by_role("button", name="添加供应商").click()
+    page.get_by_role("heading", name="添加供应商").wait_for()
+    assert page.get_by_role("radio", name="其他供应商").get_attribute("aria-checked") == "true"
+    assert page.get_by_label("地址").get_attribute("placeholder") == "https://example.com/mcp"
+    page.mouse.move(5, 5)
+    shot("02-add-from-plus")
+
+    # Address (a closed local port, so nothing goes on the network), a fake key (hidden), free billing.
+    page.get_by_label("供应商名称").fill("示例工具平台")
+    page.get_by_label("地址").fill("http://127.0.0.1:9/mcp")
+    key = page.get_by_role("textbox", name="API Key")
+    key.fill(FAKE_KEY)
+    assert key.get_attribute("type") == "password"
+    page.get_by_role("radio", name="免费").click()
+    page.get_by_label("官网链接").fill("https://example.com")
+    page.get_by_label("备注").fill("演示用，假 Key")
+    shot("03-filled")
+
+    page.get_by_role("button", name="高级设置").click()
+    page.get_by_role("radio", name="本地命令").wait_for()
+    page.get_by_role("button", name="高级", exact=True).click()
+    page.get_by_label("请求头名称").wait_for()
+    page.get_by_role("button", name="添加请求头").scroll_into_view_if_needed()
+    shot("04-advanced")
+    page.get_by_role("button", name="高级", exact=True).click()
+
+    page.get_by_role("button", name="添加", exact=True).click()
+    page.get_by_role("list", name="供应商列表").wait_for()
+    page.get_by_text("示例工具平台").first.wait_for()
+
+    # On disk: the key is only in secrets.json (0600), as an Authorization: Bearer header.
+    cfg_text = (demo / "as/config.json").read_text()
+    secrets_path = demo / "as/secrets.json"
+    secrets = json.loads(secrets_path.read_text())
+    mode_bits = oct(secrets_path.stat().st_mode & 0o777)
+    provider = next(p for p in json.loads(cfg_text)["providers"] if p["name"] == "示例工具平台")
+    bundle = secrets.get(provider.get("upstreamSecretsKey", ""), {})
+    if provider["id"] != "127-0-0-1":
+        sys.exit(f"unexpected id {provider['id']}: a Chinese name should fall back to the address's host")
+    print(f"provider {provider['id']}: transport {provider.get('transport')}; secrets.json {mode_bits}; headers {sorted(bundle.get('headers', {}))}")
+    if FAKE_KEY in cfg_text or mode_bits != "0o600" or bundle.get("headers", {}).get("Authorization") != f"Bearer {FAKE_KEY}":
+        sys.exit("key in config.json, or secrets.json wrong")
+
+    # The connection test (a closed port, so it fails) shows its result as toasts; hide them so they do not cover the edit page.
+    page.get_by_text("连不上").first.wait_for(timeout=30000)
+    page.add_style_tag(content="[data-sonner-toaster] { display: none !important; }")
+
+    # Edit page: the saved key shows only as its masked tail.
+    page.get_by_test_id(f"provider-card-{provider['id']}").get_by_text("示例工具平台", exact=True).click()
+    page.get_by_role("heading", name="编辑 示例工具平台").wait_for()
+    key = page.get_by_role("textbox", name="API Key")
+    placeholder = key.get_attribute("placeholder") or ""
+    assert key.input_value() == ""
+    assert placeholder.startswith("已保存") and FAKE_KEY not in placeholder, placeholder
+    print(f"edit placeholder: {placeholder}")
+    page.mouse.move(5, 5)
+    shot("05-edit-masked")
+
+    text = page.content()
+    ctx.close()
+    leaks = [r for r in replies + argvs if FAKE_KEY in r] + (["page"] if FAKE_KEY in text else [])
+    print(f"IPC replies checked: {len(replies)}; CLI argument lists checked: {len(argvs)}; leaks: {len(leaks)}")
+    if leaks:
+        sys.exit("fake key leaked")
+
+
 with sync_playwright() as pw:
     browser = pw.chromium.launch(channel="chrome", headless=True)
-    if mode in ("--phase3", "--phase4", "--ccstyle"):
+    if mode in ("--phase3", "--phase4", "--ccstyle", "--custom"):
         try:
-            {"--phase3": phase3, "--phase4": phase4, "--ccstyle": ccstyle}[mode](browser)
+            {"--phase3": phase3, "--phase4": phase4, "--ccstyle": ccstyle, "--custom": custom}[mode](browser)
         except Exception:
             for c in browser.contexts:
                 for pg in c.pages:
