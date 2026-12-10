@@ -1,8 +1,10 @@
 import { useState } from "react"
-import { DownloadIcon, HistoryIcon, TerminalSquareIcon, Trash2Icon } from "lucide-react"
+import { CopyIcon, DownloadIcon, HistoryIcon, ImportIcon, TerminalSquareIcon, Trash2Icon } from "lucide-react"
 import { toast } from "sonner"
 
+import { ImportMcpDialog, newServers, useImportPreview } from "@/components/import-mcp-dialog"
 import { Page, QueryState, ReloadButton } from "@/components/page"
+import { usableProvider } from "@/components/onboarding-card"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import {
   AlertDialog,
@@ -33,8 +35,10 @@ import { Kbd } from "@/components/ui/kbd"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Spinner } from "@/components/ui/spinner"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { errorText, useCli } from "@/hooks/use-cli"
 import { api, type ClientStatus } from "@/lib/api"
+import { copyText, shortPath } from "@/lib/paths"
 
 const DESCRIPTION: Record<string, string> = {
   claude: "写入 Claude Code 用户级配置（~/.claude.json）的 mcpServers。",
@@ -59,7 +63,7 @@ function RestoreDialog({ client, onChanged }: { client: ClientStatus; onChanged:
     try {
       const r = await api.restore(client.id, from)
       toast.success(`已恢复 ${client.label} 配置`, {
-        description: `${r.file} ← ${baseName(r.from)}${r.previous ? `。恢复前的文件另存为 ${baseName(r.previous)}` : ""}。重启 ${client.label} 后生效。`,
+        description: `${shortPath(r.file)} ← ${baseName(r.from)}${r.previous ? `。恢复前的文件另存为 ${baseName(r.previous)}` : ""}。重启 ${client.label} 后生效。`,
       })
       setOpen(false)
       setPicked(null)
@@ -83,7 +87,7 @@ function RestoreDialog({ client, onChanged }: { client: ClientStatus; onChanged:
         <DialogHeader>
           <DialogTitle>恢复 {client.label} 配置</DialogTitle>
           <DialogDescription>
-            用所选备份覆盖 <span className="font-mono">{client.file}</span>。当前文件会先另存一份，恢复也能撤销。
+            用所选备份覆盖 <span className="font-mono">{shortPath(client.file)}</span>。当前文件会先另存一份，恢复也能撤销。
           </DialogDescription>
         </DialogHeader>
         <QueryState loading={q.loading} error={q.error} hasData={q.data != null}>
@@ -117,8 +121,34 @@ function RestoreDialog({ client, onChanged }: { client: ClientStatus; onChanged:
   )
 }
 
-function ClientCard({ client, onChanged }: { client: ClientStatus; onChanged: () => void }) {
+/** A path shortened to ~/…, full path in a tooltip, plus a copy button. */
+function PathLine({ label, value, mono = true, what }: { label: string; value: string; mono?: boolean; what: string }) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="shrink-0">{label}</span>
+      {mono ? (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <span className="min-w-0 truncate font-mono">{shortPath(value)}</span>
+          </TooltipTrigger>
+          <TooltipContent>{value}</TooltipContent>
+        </Tooltip>
+      ) : (
+        <Kbd>{value}</Kbd>
+      )}
+      <Button variant="ghost" size="icon-xs" onClick={() => copyText(value, what)} aria-label={`复制${what}`}>
+        <CopyIcon />
+      </Button>
+    </div>
+  )
+}
+
+function ClientCard({ client, onChanged, hasUsableProvider }: { client: ClientStatus; onChanged: () => void; hasUsableProvider: boolean }) {
   const [busy, setBusy] = useState(false)
+  const [justInstalled, setJustInstalled] = useState(false)
+  const preview = useImportPreview(client.id, client.supported && client.configDirExists)
+  const providers = useCli(["providers"], api.providers)
+  const importable = newServers(preview.data, providers.data).length
   const installed = client.installed === true
   const legacy = client.legacy ?? []
   const canWrite = client.supported && client.installed !== null && (installed || client.configDirExists)
@@ -127,10 +157,11 @@ function ClientCard({ client, onChanged }: { client: ClientStatus; onChanged: ()
     setBusy(true)
     try {
       const r = installed ? await api.uninstall(client.id) : await api.install(client.id)
+      setJustInstalled(!installed && r.changed)
       if (!r.changed) toast.info(installed ? "原本就没有安装" : "已经安装过了", { description: r.file })
       else
         toast.success(installed ? `已从 ${client.label} 卸载` : `已安装到 ${client.label}`, {
-          description: `${r.file}${r.removedLegacy?.length ? `，已删除旧名称条目 ${r.removedLegacy.join("、")}` : ""}${r.backup ? `（备份：${baseName(r.backup)}）` : ""}。重启 ${client.label} 后生效。`,
+          description: `${shortPath(r.file)}${r.removedLegacy?.length ? `，已删除旧名称条目 ${r.removedLegacy.join("、")}` : ""}${r.backup ? `（备份：${baseName(r.backup)}）` : ""}。重启 ${client.label} 后生效。`,
         })
       onChanged()
     } catch (e) {
@@ -159,18 +190,24 @@ function ClientCard({ client, onChanged }: { client: ClientStatus; onChanged: ()
         </CardAction>
       </CardHeader>
       <CardContent className="space-y-2 text-xs text-muted-foreground">
-        <div>
-          配置文件 <span className="font-mono break-all">{client.file}</span>
-        </div>
+        <PathLine label="配置文件" value={client.file} what="配置文件路径" />
         {client.entry ? (
           <div className="truncate font-mono" title={[client.entry.command, ...client.entry.args].join(" ")}>
             {client.entry.command} {client.entry.args.join(" ")}
           </div>
         ) : null}
+        <PathLine label="检查命令" value={client.checkCommand} mono={false} what="检查命令" />
         <div>
-          检查命令 <Kbd>{client.checkCommand}</Kbd>
-          {client.backups ? <span className="ml-2">备份 {client.backups} 份</span> : null}
+          历史备份 {client.backups} 份
+          {importable ? ` · 发现 ${importable} 个未导入的 MCP` : ""}
         </div>
+        {(installed || justInstalled) && !hasUsableProvider ? (
+          <Alert>
+            <AlertDescription>
+              已装入 {client.label}。别忘了去<a href="#providers" className="underline underline-offset-4">「供应商」页</a>添加工具平台并填写 Key。
+            </AlertDescription>
+          </Alert>
+        ) : null}
         {legacy.length && !client.error ? (
           <Alert>
             <AlertDescription>
@@ -188,7 +225,7 @@ function ClientCard({ client, onChanged }: { client: ClientStatus; onChanged: ()
           </Alert>
         ) : null}
       </CardContent>
-      <CardFooter className="gap-2">
+      <CardFooter className="flex-wrap gap-2">
         <AlertDialog>
           <AlertDialogTrigger asChild>
             <Button variant={installed ? "outline" : "default"} disabled={!canWrite || busy} aria-label={`${installed ? "卸载" : "安装到"} ${client.label}`}>
@@ -203,8 +240,8 @@ function ClientCard({ client, onChanged }: { client: ClientStatus; onChanged: ()
               </AlertDialogTitle>
               <AlertDialogDescription>
                 {installed
-                  ? `会从 ${client.file} 删除 every-free-api${legacy.length ? ` 和旧条目 ${legacy.join("、")}` : " 这一项"}，修改前先备份。`
-                  : `会在 ${client.file} 添加 every-free-api MCP 服务${legacy.length ? `，替换旧条目 ${legacy.join("、")}` : ""}，修改前先备份，其他配置不动。`}
+                  ? `会从 ${shortPath(client.file)} 删除 every-free-api${legacy.length ? ` 和旧条目 ${legacy.join("、")}` : " 这一项"}，修改前先备份。`
+                  : `会在 ${shortPath(client.file)} 添加 every-free-api MCP 服务${legacy.length ? `，替换旧条目 ${legacy.join("、")}` : ""}，修改前先备份，其他配置不动。`}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
@@ -213,6 +250,12 @@ function ClientCard({ client, onChanged }: { client: ClientStatus; onChanged: ()
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
+        <ImportMcpDialog client={client.id}>
+          <Button variant="outline" disabled={!client.supported || !client.configDirExists} aria-label={`从 ${client.label} 导入已有 MCP`}>
+            <ImportIcon />
+            导入已有 MCP{importable ? `（${importable}）` : ""}
+          </Button>
+        </ImportMcpDialog>
         <RestoreDialog client={client} onChanged={onChanged} />
       </CardFooter>
     </Card>
@@ -221,6 +264,8 @@ function ClientCard({ client, onChanged }: { client: ClientStatus; onChanged: ()
 
 export function ClientsPage() {
   const q = useCli(["clients"], api.clients)
+  const providers = useCli(["providers"], api.providers)
+  const hasUsableProvider = providers.data == null || providers.data.some(usableProvider)
   return (
     <Page
       title="客户端"
@@ -230,7 +275,7 @@ export function ClientsPage() {
       <QueryState loading={q.loading} error={q.error} hasData={q.data != null}>
         <div className="grid gap-4 lg:grid-cols-3">
           {(q.data ?? []).map((c) => (
-            <ClientCard key={c.id} client={c} onChanged={q.reload} />
+            <ClientCard key={c.id} client={c} onChanged={q.reload} hasUsableProvider={hasUsableProvider} />
           ))}
         </div>
       </QueryState>

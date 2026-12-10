@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import App from "@/App"
 import { BudgetForm } from "@/components/budget-form"
+import { GUIDE_DISMISSED_KEY } from "@/components/onboarding-card"
 import { ThemeProvider } from "@/components/theme-provider"
 import { Toaster } from "@/components/ui/sonner"
 import { api } from "@/lib/api"
@@ -12,13 +13,16 @@ import { callsPerDay } from "@/pages/logs"
 import { ProvidersPage } from "@/pages/providers"
 import { SettingsPage } from "@/pages/settings"
 import { RouteView } from "@/pages/tools"
-import { budget, codexBackups, route } from "@/test/fixtures"
+import { budget, clients, codexBackups, providers, route } from "@/test/fixtures"
 import { renderWithQuery } from "@/test/render"
 
 vi.mock("@/lib/api", async (importOriginal) => (await import("@/test/mock-api")).mockApiModule(importOriginal as never))
 
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.mocked(api.providers).mockResolvedValue(providers)
+  vi.mocked(api.clients).mockResolvedValue(clients)
+  localStorage.clear()
   window.location.hash = ""
 })
 
@@ -46,23 +50,150 @@ describe("App shell", () => {
   })
 })
 
+function renderProviders() {
+  return renderWithQuery(
+    <>
+      <ProvidersPage />
+      <Toaster />
+    </>,
+  )
+}
+
+const row = async (name: string) => (await screen.findByText(name, { selector: "td div" })).closest("tr")!
+
 describe("Providers", () => {
-  it("lists providers with key status and runs a connection test", async () => {
+  it("shows key, paid limit, balance and connection status in separate columns", async () => {
+    renderProviders()
+    const treg = await row("Treg")
+    expect(within(treg).getByRole("button", { name: "给 Treg 填 Key" })).toHaveTextContent("去填 Key")
+    expect(within(treg).getByText("或设置环境变量 TREG_TOKEN")).toBeInTheDocument()
+    expect(within(treg).getByText("允许付费 ≤ $0.05/次")).toBeInTheDocument()
+    expect(within(treg).getByText("填 Key 后可查")).toBeInTheDocument()
+    const monid = await row("Monid")
+    expect(within(monid).getByRole("button", { name: "修改 Monid 的 Key" })).toHaveTextContent("已配置 ••••7f2a")
+    expect(within(monid).getByText("仅免费")).toBeInTheDocument()
+    const fs = await row("fs")
+    expect(within(fs).getByText("计费未知·点此设置")).toBeInTheDocument()
+    expect(within(fs).getByText("不支持")).toBeInTheDocument()
+    expect(within(await row("Mock")).getByText("无需 Key")).toBeInTheDocument()
+    // Stats filter: only the provider without a key.
+    await userEvent.setup().click(screen.getByRole("button", { name: /缺少 Key/ }))
+    expect(screen.queryByText("Monid", { selector: "td div" })).not.toBeInTheDocument()
+    expect(screen.getByText("Treg", { selector: "td div" })).toBeInTheDocument()
+  })
+
+  it("runs a connection test and keeps it apart from the balance", async () => {
     const user = userEvent.setup()
-    renderWithQuery(
-      <>
-        <ProvidersPage />
-        <Toaster />
-      </>,
+    vi.mocked(api.testProvider).mockResolvedValueOnce({ id: "monid", supported: true, ok: false, status: "auth_failed", keyChecked: true, message: "API key rejected (HTTP 401)" })
+    renderProviders()
+    const monid = await row("Monid")
+    expect(within(monid).getByText("未测试")).toBeInTheDocument()
+    await user.click(within(monid).getByRole("button", { name: "查询" }))
+    expect(await within(monid).findByText("$12.50")).toBeInTheDocument()
+    expect(within(monid).getByText("未测试")).toBeInTheDocument()
+    await user.click(within(monid).getByRole("button", { name: "测试 monid" }))
+    expect(await screen.findByText("Monid 的 API Key 无效或已过期")).toBeInTheDocument()
+    expect(within(monid).getByText("Key 无效")).toBeInTheDocument()
+    expect(within(monid).getByText("$12.50")).toBeInTheDocument()
+
+    vi.mocked(api.testProvider).mockResolvedValueOnce({ id: "treg", supported: true, ok: true, status: "warning_no_key", keyChecked: false, message: "reachable" })
+    const treg = await row("Treg")
+    await user.click(within(treg).getByRole("button", { name: "测试 treg" }))
+    expect(await screen.findByText("Treg 可以连上，但还没填 API Key，暂时不能调用工具")).toBeInTheDocument()
+    expect(within(treg).getByText("可连接·缺 Key")).toBeInTheDocument()
+  })
+
+  it("enables a provider inline and deletes one after confirmation", async () => {
+    const user = userEvent.setup()
+    renderProviders()
+    await user.click(await screen.findByRole("switch", { name: "启用 fs" }))
+    await waitFor(() => expect(api.setEnabled).toHaveBeenCalledWith("fs", true))
+
+    await user.click(screen.getByRole("button", { name: "Treg 更多操作" }))
+    await user.click(await screen.findByRole("menuitem", { name: /删除供应商/ }))
+    expect(api.removeProvider).not.toHaveBeenCalled()
+    expect(await screen.findByText(/保存在本机的 Key、环境变量和请求头也会一起删除/)).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "删除" }))
+    await waitFor(() => expect(api.removeProvider).toHaveBeenCalledWith("treg"))
+  })
+
+  it("adds a preset with a masked key and a per-call limit, then tests it", async () => {
+    const user = userEvent.setup()
+    renderProviders()
+    await user.click(await screen.findByRole("button", { name: "添加供应商" }))
+    await user.click(await screen.findByRole("radio", { name: "o11" }))
+    expect(screen.getByRole("link", { name: /去 o11 获取 Key/ })).toHaveAttribute("href", "https://go.o11.ai/connect")
+    const key = screen.getByLabelText("API Key")
+    expect(key).toHaveAttribute("type", "password")
+    expect(key).toHaveAttribute("autocomplete", "off")
+    await user.type(key, "sk-fake-test-0001")
+    await user.click(screen.getByRole("button", { name: "显示 Key" }))
+    expect(key).toHaveAttribute("type", "text")
+    await user.click(screen.getByRole("button", { name: "隐藏 Key" }))
+    expect(key).toHaveAttribute("type", "password")
+
+    await user.click(screen.getByRole("switch", { name: /允许付费调用/ }))
+    const save = screen.getByRole("button", { name: "保存并测试" })
+    expect(save).toBeDisabled()
+    await user.click(screen.getByRole("button", { name: "$0.05" }))
+    await user.click(save)
+    await waitFor(() =>
+      expect(api.addProvider).toHaveBeenCalledWith(
+        expect.objectContaining({ preset: "o11", keyMode: "store", key: "sk-fake-test-0001", allowPaid: true, maxCostUsd: 0.05 }),
+      ),
     )
-    const row = (await screen.findByText("Treg")).closest("tr")!
-    expect(within(row).getByText("需要 Key")).toBeInTheDocument()
-    expect(within(row).getByText(/付费已授权/)).toBeInTheDocument()
-    const mockRow = screen.getByText("Mock").closest("tr")!
-    expect(within(mockRow).getByText("无需 Key")).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "测试 mock" }))
-    expect(api.testProvider).toHaveBeenCalledWith("mock")
-    expect(await screen.findByText("mock 连接正常")).toBeInTheDocument()
+    await waitFor(() => expect(api.testProvider).toHaveBeenCalledWith("o11"))
+  })
+
+  it("edits a saved key without ever showing it", async () => {
+    const user = userEvent.setup()
+    renderProviders()
+    await user.click(await screen.findByRole("button", { name: "修改 Monid 的 Key" }))
+    const key = await screen.findByLabelText("API Key")
+    expect(key).toHaveValue("")
+    expect(key).toHaveAttribute("placeholder", "已保存（••••7f2a），留空保持不变")
+    expect(key).toHaveFocus()
+    await user.click(screen.getByRole("button", { name: "保存" }))
+    await waitFor(() => expect(api.updateProvider).toHaveBeenCalledWith("monid", expect.objectContaining({ keyMode: "keep", allowPaid: false })))
+
+    await user.click(screen.getByRole("button", { name: "修改 Monid 的 Key" }))
+    await user.click(await screen.findByRole("button", { name: "清除已保存 Key" }))
+    await user.click(screen.getByRole("button", { name: "保存" }))
+    await waitFor(() => expect(api.updateProvider).toHaveBeenLastCalledWith("monid", expect.objectContaining({ keyMode: "clear" })))
+  })
+
+  it("empty state offers quick-start presets, MCP import and Mock, without terminal commands", async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.providers).mockResolvedValue([])
+    renderProviders()
+    expect(await screen.findByText("还没有添加任何工具供应商")).toBeInTheDocument()
+    expect(screen.queryByText(/终端|every-free-api init/)).not.toBeInTheDocument()
+    for (const name of ["Treg", "Monid", "o11", "ToolRouter"]) expect(screen.getByRole("button", { name })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /从 Claude Code \/ Codex \/ Pi 导入 MCP/ })).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: /添加 Mock 体验数据/ }))
+    await waitFor(() => expect(api.addProvider).toHaveBeenCalledWith({ preset: "mock", keyMode: "none", allowPaid: false }))
+    await user.click(screen.getByRole("button", { name: "Monid" }))
+    expect(await screen.findByRole("radio", { name: "Monid" })).toHaveAttribute("aria-checked", "true")
+  })
+
+  it("shows the 3-step guide until dismissed", async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.providers).mockResolvedValue([])
+    vi.mocked(api.clients).mockResolvedValue(clients.map((c) => ({ ...c, installed: false })))
+    const { unmount } = renderProviders()
+    const guide = await screen.findByRole("region", { name: "快速开始" }).catch(() => screen.findByLabelText("快速开始"))
+    expect(within(guide).getByText("进度 1/3")).toBeInTheDocument()
+    expect(await within(guide).findByText(/没有授权任何付费调用，当前不会产生费用/)).toBeInTheDocument()
+    expect(await within(guide).findByRole("button", { name: "导入已有 MCP（2）" })).toBeInTheDocument()
+    await user.click(within(guide).getByRole("button", { name: "安装到 Claude Code" }))
+    await waitFor(() => expect(api.install).toHaveBeenCalledWith("claude"))
+    await user.click(within(guide).getByRole("button", { name: "暂不提示" }))
+    expect(screen.queryByLabelText("快速开始")).not.toBeInTheDocument()
+    expect(localStorage.getItem(GUIDE_DISMISSED_KEY)).toBe("1")
+    unmount()
+    renderProviders()
+    expect(await screen.findByText("还没有添加任何工具供应商")).toBeInTheDocument()
+    expect(screen.queryByLabelText("快速开始")).not.toBeInTheDocument()
   })
 })
 
@@ -107,6 +238,34 @@ describe("Clients", () => {
     await user.click(screen.getByRole("radio", { name: "codex-config.toml.2026-12-09T09-00-01Z.bak" }))
     await user.click(screen.getByRole("button", { name: "恢复" }))
     await waitFor(() => expect(api.restore).toHaveBeenCalledWith("codex", codexBackups[1]))
+  })
+})
+
+describe("Clients: import and paths", () => {
+  it("imports picked MCP servers from a client, new ones pre-selected", async () => {
+    const user = userEvent.setup()
+    renderWithQuery(<ClientsPage />)
+    await user.click(await screen.findByRole("button", { name: "从 Claude Code 导入已有 MCP" }))
+    expect(await screen.findByText("已导入，会更新")).toBeInTheDocument()
+    expect(screen.getByText(/这是 Every Free API 自己/)).toBeInTheDocument()
+    expect(screen.getByRole("checkbox", { name: /^fs/ })).not.toBeChecked()
+    expect(screen.getByRole("checkbox", { name: /^web/ })).toBeChecked()
+    await user.click(screen.getByRole("checkbox", { name: /标记为免费/ }))
+    await user.click(screen.getByRole("button", { name: "导入 1 个" }))
+    await waitFor(() => expect(api.importServers).toHaveBeenCalledWith("claude", ["web"], true))
+  })
+
+  it("shortens home paths and copies the check command", async () => {
+    const user = userEvent.setup()
+    const writeText = vi.fn(async () => {})
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true })
+    vi.mocked(api.clients).mockResolvedValue([{ ...clients[0], file: "/Users/ezra/.claude.json" }])
+    renderWithQuery(<ClientsPage />)
+    expect(await screen.findByText("~/.claude.json")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "复制检查命令" }))
+    expect(writeText).toHaveBeenCalledWith("claude mcp list")
+    await user.click(screen.getByRole("button", { name: "复制配置文件路径" }))
+    expect(writeText).toHaveBeenLastCalledWith("/Users/ezra/.claude.json")
   })
 })
 
