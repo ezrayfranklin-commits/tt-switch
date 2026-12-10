@@ -10,6 +10,13 @@ command the Rust bridge runs, against the isolated demo data from scripts/demo-h
   (cd apps/desktop && npm run build)
   python3 apps/desktop/scripts/screenshots.py /tmp/as-demo docs/screenshots
 
+Walkthrough mode starts from an empty data dir (no providers) and clicks through the phase 2 first-run
+flow with no terminal: add a preset, type a fake key, enable a per-call cap, test the connection, import
+the MCP servers already in Claude Code and install into Claude Code. All writes stay in <empty dir>.
+Afterwards it checks that the fake key never shows up in any IPC response or in the page text.
+
+  python3 apps/desktop/scripts/screenshots.py --walkthrough "$(mktemp -d)" docs/design/assets
+
 Needs Python Playwright and a local Chrome (channel="chrome", throwaway profile).
 """
 
@@ -29,8 +36,19 @@ CLI = ROOT / "dist/cli/index.js"
 # Same first-argument allowlist idea as src-tauri/src/bridge.rs (read-only pages need only these).
 # `restore` is here only for the backup list in the restore dialog; the script never clicks restore.
 ALLOWED = {"provider", "clients", "restore", "search", "capabilities", "route", "strategy", "budget", "logs"}
+# Writes used by the walkthrough; they only touch the temp dir passed on the command line.
+WALK_ALLOWED = ALLOWED | {"import", "install"}
+STDIN_ALLOWED = {("provider", "add"), ("provider", "set")}
 
+walk = sys.argv[1] == "--walkthrough"
+if walk:
+    sys.argv.pop(1)
+    allowed = WALK_ALLOWED
+else:
+    allowed = ALLOWED
 demo, out = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
+# Every IPC reply, for the walkthrough's key leak check.
+replies: list[str] = []
 # Every config location points into the demo dir; the real ~/.claude.json, ~/.codex and ~/.pi are never read.
 env = {**os.environ, "HOME": str(demo / "home"), "EVERY_FREE_API_HOME": str(demo / "as"), "CLAUDE_CONFIG_DIR": str(demo / "claude"),
        "CODEX_HOME": str(demo / "codex"), "PI_CODING_AGENT_DIR": str(demo / "pi-agent")}
@@ -51,9 +69,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                    "data_dir": env["EVERY_FREE_API_HOME"], "claude_config_dir": env["CLAUDE_CONFIG_DIR"]}
             return self.reply(200, json.dumps(res))
         argv = args.get("args", [])
-        if cmd != "every_free_api" or not argv or argv[0] not in ALLOWED:
+        stdin = None
+        if cmd == "every_free_api_stdin" and walk and tuple(argv[:2]) in STDIN_ALLOWED:
+            stdin = args.get("stdin", "")
+        elif cmd != "every_free_api" or not argv or argv[0] not in allowed or any("stdin" in a for a in argv):
             return self.reply(400, json.dumps(f"not allowed: {argv}"))
-        p = subprocess.run(["node", str(CLI), *argv, "--json"], env=env, capture_output=True, text=True, timeout=60)
+        p = subprocess.run(["node", str(CLI), *argv, "--json"], env=env, input=stdin, capture_output=True, text=True, timeout=60)
+        replies.append(p.stdout + p.stderr)
         if p.returncode == 0 or p.stdout.strip().startswith(("{", "[")):
             return self.reply(200, json.dumps(p.stdout))
         return self.reply(500, json.dumps(p.stderr.strip() or f"exit {p.returncode}"))
@@ -96,12 +118,93 @@ SHOTS = [
     ("07-command-palette", "providers", "palette"),
 ]
 
+FAKE_KEY = "efa-fake-key-LEAKCHECK-0000-7f2a"
+
+
+def walkthrough(browser):
+    """Phase 2 first run, clicked through in the UI. Saves phase2-*.png and fails on a key leak."""
+    for d in ("home", "claude", "codex", "pi-agent"):
+        (demo / d).mkdir(parents=True, exist_ok=True)
+    # Two MCP servers the user already has in Claude Code (fake, never started), plus a fake env value.
+    (demo / "claude/.claude.json").write_text(json.dumps({"mcpServers": {
+        "fs": {"type": "stdio", "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"]},
+        "web": {"type": "http", "url": "http://127.0.0.1:9/mcp"},
+    }}, indent=2))
+    ctx = browser.new_context(viewport={"width": 1280, "height": 860}, device_scale_factor=2, color_scheme="light")
+    ctx.add_init_script(IPC)
+    ctx.add_init_script("localStorage.setItem('theme', 'light')")
+    page = ctx.new_page()
+    page.on("pageerror", lambda e: print("pageerror:", e, file=sys.stderr))
+
+    def shot(name):
+        page.wait_for_timeout(900)
+        path = out / f"phase2-{name}.png"
+        page.screenshot(path=str(path))
+        print(path)
+
+    page.goto(f"{base}#providers")
+    page.get_by_text("还没有添加任何工具供应商").wait_for()
+    page.get_by_text("进度 0/3").or_(page.get_by_text("进度 1/3")).wait_for()
+    shot("01-empty")
+
+    # 1. Pick a preset, type a fake key (masked), enable a per-call cap of $0.05.
+    page.get_by_role("button", name="Monid", exact=True).click()
+    dialog = page.get_by_role("dialog")
+    key = dialog.get_by_label("API Key")
+    key.fill(FAKE_KEY)
+    assert key.get_attribute("type") == "password"
+    dialog.get_by_role("switch", name="允许付费调用").click()
+    dialog.get_by_role("button", name="$0.05").click()
+    shot("02-add-dialog")
+    # 2. Save: the app tests the connection right away (free; the fake key is rejected).
+    dialog.get_by_role("button", name="保存并测试").click()
+    dialog.wait_for(state="hidden")
+    page.get_by_text("Key 无效").or_(page.get_by_text("连不上")).first.wait_for(timeout=30000)
+    shot("03-tested")
+
+    # 3. Import the MCP servers already in Claude Code.
+    page.get_by_role("button", name="导入 MCP").first.click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("checkbox", name="web").wait_for()
+    shot("04-import")
+    dialog.get_by_role("button", name="导入 2 个").click()
+    dialog.wait_for(state="hidden")
+    page.get_by_text("fs", exact=True).first.wait_for()
+
+    # 4. One-click install into the temp Claude Code config, from the clients page.
+    page.goto(f"{base}#clients")
+    page.get_by_role("button", name="安装到 Claude Code").click()
+    page.get_by_role("button", name="安装", exact=True).click()
+    page.get_by_text("已安装").first.wait_for()
+    shot("05-clients")
+
+    page.goto(f"{base}#providers")
+    page.reload()
+    page.get_by_text("Monid", exact=True).first.wait_for()
+    page.wait_for_load_state("networkidle")
+    shot("06-providers")
+
+    text = page.content()
+    ctx.close()
+    leaks = [r for r in replies if FAKE_KEY in r] + (["page"] if FAKE_KEY in text else [])
+    installed = json.loads((demo / "claude/.claude.json").read_text())["mcpServers"]
+    print(f"IPC replies checked: {len(replies)}; leaks: {len(leaks)}; claude servers: {sorted(installed)}")
+    if leaks:
+        sys.exit("fake key leaked")
+
+
 with sync_playwright() as pw:
     browser = pw.chromium.launch(channel="chrome", headless=True)
+    if walk:
+        walkthrough(browser)
+        browser.close()
+        server.shutdown()
+        sys.exit(0)
     for theme in ["light", "dark"]:
         ctx = browser.new_context(viewport={"width": 1280, "height": 820}, device_scale_factor=2, color_scheme=theme)
         ctx.add_init_script(IPC)
         ctx.add_init_script(f"localStorage.setItem('theme', '{theme}')")
+        ctx.add_init_script("localStorage.setItem('every-free-api.guide.dismissed', '1')")
         page = ctx.new_page()
         page.on("pageerror", lambda e: print("pageerror:", e, file=sys.stderr))
         for name, route, extra in SHOTS:

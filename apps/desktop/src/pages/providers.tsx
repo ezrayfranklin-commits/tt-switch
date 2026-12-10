@@ -48,7 +48,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { errorText, useCli } from "@/hooks/use-cli"
 import { api, usd, type ProviderStatus, type TestResult } from "@/lib/api"
-import { PRESET_INFO, TEST_STATUS_INFO } from "@/lib/labels"
+import { effectiveBilling, PRESET_INFO, TEST_STATUS_INFO } from "@/lib/labels"
 
 type Filter = "all" | "enabled" | "missingKey" | "paid"
 type Balance = { usd: number | null; at: Date; note?: string | null }
@@ -379,6 +379,7 @@ function ProviderRow({
 }) {
   const testing = busy.has(`test:${p.id}`)
   const kindLabel = PRESET_INFO[p.kind]?.label ?? p.kind
+  const billing = effectiveBilling(p)
   return (
     <TableRow>
       <TableCell>
@@ -411,12 +412,12 @@ function ProviderRow({
       </TableCell>
       <TableCell>
         <Button variant="ghost" size="xs" className="-ml-2" onClick={() => onEdit("paid")} aria-label={`设置 ${p.name} 的付费额度`}>
-          {p.billing === "unknown" ? (
+          {billing === "unknown" ? (
             <Badge variant="destructive">计费未知·点此设置</Badge>
           ) : p.paidAllowed ? (
             <span>允许付费 ≤ {usd(p.maxCostPerCallUsd)}/次</span>
           ) : (
-            <span className="text-muted-foreground">{p.billing === "free" ? "免费" : "仅免费"}</span>
+            <span className="text-muted-foreground">{billing === "free" ? "免费" : "仅免费"}</span>
           )}
         </Button>
       </TableCell>

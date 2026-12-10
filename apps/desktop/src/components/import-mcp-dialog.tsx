@@ -163,7 +163,9 @@ function ImportBody({ fixed, clients, onDone }: { fixed?: ClientId; clients?: Cl
                               <Badge variant="outline">{i.transport === "stdio" ? "本地命令" : i.transport.toUpperCase()}</Badge>
                               {known ? <Badge variant="secondary">已导入，会更新</Badge> : null}
                             </FieldTitle>
-                            <FieldDescription className="font-mono text-xs">{i.id}</FieldDescription>
+                            <FieldDescription className="text-xs">
+                              {i.id === i.name ? "导入后的供应商 ID 相同" : <>导入为供应商 <span className="font-mono">{i.id}</span></>}
+                            </FieldDescription>
                           </FieldContent>
                         </Field>
                       </FieldLabel>

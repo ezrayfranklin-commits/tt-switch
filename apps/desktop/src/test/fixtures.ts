@@ -69,7 +69,7 @@ export const providers: ProviderStatus[] = [
     name: "fs",
     kind: "mcp",
     enabled: false,
-    billing: "unknown",
+    billing: "default",
     paidAllowed: false,
     maxCostPerCallUsd: null,
     needsKey: false,

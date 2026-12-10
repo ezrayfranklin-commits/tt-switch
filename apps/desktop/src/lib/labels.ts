@@ -58,3 +58,8 @@ export const PRESET_INFO: Record<string, { label: string; description: string }>
 }
 
 export const QUICK_CAPS_USD = [0.01, 0.05, 0.1, 0.5]
+
+/** "default" on a plain MCP server means the price is unknown (MCP publishes no prices); platforms price per tool. */
+export function effectiveBilling(p: { kind: string; billing: string }): string {
+  return p.billing === "default" && p.kind === "mcp" ? "unknown" : p.billing
+}
