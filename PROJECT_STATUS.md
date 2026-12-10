@@ -1,6 +1,18 @@
-# Agent Switch 项目状态
+# Every Free API 项目状态
 
-更新于 2026-12-09（桌面应用自带命令行核心和 Node 运行时，用户不需要装 Node；README 写明未签名 App 怎么打开）。v0.1 已能在本地运行，代码已提交到本地 Git，未推送，也没有远端。
+更新于 2026-12-10（项目从 Agent Switch 改名为 Every Free API，见下方“改名”和 [ADR 0005](docs/adr/0005-rename-every-free-api.md)）。v0.1 已能在本地运行，代码已提交到本地 Git，未推送，也没有远端。
+
+## 改名（2026-12-10）
+
+Ezra 定名 **Every Free API**。英文标语 “Every API, free first. One entry for your agents to search and call thousands of tools at the lowest cost.”，中文标语“所有 API，免费优先。让 Agent 通过一个入口搜索和调用成千上万个工具，用最低的价格。”
+
+- 名称：npm 包 `every-free-api`，命令 `every-free-api` 和短命令 `efapi`，数据目录 `~/.every-free-api`，环境变量 `EVERY_FREE_API_HOME`，客户端里的 MCP 服务名 `every-free-api`，固定副本 `~/.every-free-api/bin/every-free-api`，日志库 `every-free-api.db`，MCP 服务器上报名、User-Agent（`every-free-api/0.1`）和日志前缀 `[every-free-api]`，真实测试开关 `EVERY_FREE_API_REAL_*`。
+- 桌面 App：`Every Free API.app`，bundle identifier 从 `dev.agentswitch.desktop` 改为 `dev.everyfreeapi.desktop`，sidecar `Contents/MacOS/every-free-api`，Tauri 命令 `every_free_api`，`EVERY_FREE_API_CLI`、`EVERY_FREE_API_NODE`（旧名仍读）。
+- 迁移（`src/core/fsutil.ts` 的 `prepareDataDir`，CLI 启动时运行）：没设数据目录变量、`~/.agent-switch` 存在且 `~/.every-free-api` 不存在时，复制旧目录（不复制 `bin/`，`agent-switch.db*` 改名为 `every-free-api.db*`，先复制到临时目录再改名），stderr 打一行提示，旧目录不动。只设 `AGENT_SWITCH_HOME` 时照用并提示已弃用，两个都设时用新的并提示旧的被忽略。指定目录里只有旧名日志库时继续用旧库。
+- 客户端：`install` 写 `every-free-api` 条目时删除旧的 `agent-switch` 条目（写前备份，Codex、Pi 保留旧条目里用户加的键），`uninstall` 新旧都删，`clients` 和桌面客户端页提示仍有旧条目的客户端，`import` 不会把旧名条目当成上游导入。
+- 文档：README（中英文，含标语和“从 Agent Switch 升级”）、`apps/desktop/README.md`、`AGENTS.md`、截图已重拍；ADR 0001–0004、`docs/research/`、`docs/testing/`、`docs/PROJECT_BRIEF.md` 正文不改，开头加了改名说明。
+- 仓库文件夹仍是 `/Users/ezra/agent-switch`：Orca 按这个路径登记了项目，改了会让调度找不到仓库。
+- 本机旧数据（只查看，未改动）：`~/.agent-switch/` 里有 `agent-switch.db`（2026-12-09）；旧 App 留下的 `~/Library/Caches|Logs|WebKit/dev.agentswitch.desktop`。真实 HOME 里还没有 `~/.every-free-api`，Ezra 下次运行 CLI 时会自动复制。
 
 ## 已完成
 
@@ -23,17 +35,17 @@
   - 一键安装和卸载到 `~/.claude.json` 用户级配置，写入前备份、原子写入，保留其他字段和 600 权限，支持 `CLAUDE_CONFIG_DIR`。
   - 首次运行时导入已有的 MCP 服务器，环境变量和请求头存入 secrets.json。
 - Codex 和 Pi 集成（[ADR 0003](docs/adr/0003-codex-and-pi-clients.md)）：
-  - `install|uninstall|import|restore codex|pi`。Codex 写 `~/.codex/config.toml` 的 `[mcp_servers.agent-switch]`（支持 `CODEX_HOME`），Pi 写 `~/.pi/agent/mcp.json` 的 `mcpServers`（支持 `PI_CODING_AGENT_DIR`）。
+  - `install|uninstall|import|restore codex|pi`。Codex 写 `~/.codex/config.toml` 的 `[mcp_servers.every-free-api]`（支持 `CODEX_HOME`），Pi 写 `~/.pi/agent/mcp.json` 的 `mcpServers`（支持 `PI_CODING_AGENT_DIR`）。
   - 自己改文件，不调用 `codex mcp add` 和 `pi mcp add`（Ezra 2026-12-09 确认）：官方命令不备份，Codex 重装会丢掉用户加的键并改文件权限，Pi 不是原子写入。
   - TOML 用 `@decimalturn/toml-patch` 3.3.5（MIT，锁定版本）：首次安装把独立的表追加到末尾，前面内容逐字节不变；更新只改有差异的键，保留注释和用户加的键（如 `tool_timeout_sec`）；写前再解析比对，不一致就拒绝写入。卸载后文本与安装前一致。
-  - 写入前备份到 `~/.agent-switch/backups/`（`codex-config.toml.*.bak`、`pi-mcp.json.*.bak`，各保留 10 份），原子写入，保留原文件权限；内容没变不写；配置目录不存在时报错；文件解析失败时不改动，也不打印内容。
+  - 写入前备份到 `~/.every-free-api/backups/`（`codex-config.toml.*.bak`、`pi-mcp.json.*.bak`，各保留 10 份），原子写入，保留原文件权限；内容没变不写；配置目录不存在时报错；文件解析失败时不改动，也不打印内容。
   - 新增 `restore <客户端>`（Claude Code 也可用）：默认恢复最新备份，`--list` 列出，`--from` 指定；恢复前先备份当前文件。
   - 导入读取用户级和 `--project` 项目级配置，计费为 unknown，标记免费前调用被阻止。复现不了的条目跳过并说明原因（Codex `bearer_token_env_var`、`env_http_headers`、`http_headers_helper`；Pi OAuth 和 `${NAME}`、`!命令` 展开）。`enabled = false` 导入后为停用。stdio 的 `cwd` 现在会传给上游。
-  - 实测 Codex 不把父进程的环境变量全部传给 MCP 服务器，所以安装条目在用户设置了 `AGENT_SWITCH_HOME` 时会把它写进 `env`（三个客户端都这样做）。
-  - 安装条目的 Node 路径（三个客户端，`src/clients/node-path.ts`，Ezra 2026-12-09 确认）：Homebrew 的 Node 写 `<前缀>/bin/node`（本机 `/opt/homebrew/bin/node`），不行再用 `<前缀>/opt/<formula>/bin/node`，不写带版本号的 Cellar 路径，`brew upgrade` 后不用重装；其他安装方式保持 `process.execPath`；`install <客户端> --node <路径>` 可以手动指定，路径不存在时报错。没有选 `npm link` 的 `agent-switch` 命令，因为它靠客户端的 PATH 找 `node`，从程序坞启动的图形客户端通常找不到。
+  - 实测 Codex 不把父进程的环境变量全部传给 MCP 服务器，所以安装条目在用户设置了 `EVERY_FREE_API_HOME` 时会把它写进 `env`（三个客户端都这样做）。
+  - 安装条目的 Node 路径（三个客户端，`src/clients/node-path.ts`，Ezra 2026-12-09 确认）：Homebrew 的 Node 写 `<前缀>/bin/node`（本机 `/opt/homebrew/bin/node`），不行再用 `<前缀>/opt/<formula>/bin/node`，不写带版本号的 Cellar 路径，`brew upgrade` 后不用重装；其他安装方式保持 `process.execPath`；`install <客户端> --node <路径>` 可以手动指定，路径不存在时报错。没有选 `npm link` 的 `every-free-api` 命令，因为它靠客户端的 PATH 找 `node`，从程序坞启动的图形客户端通常找不到。
   - 共享类型放在 `src/clients/common.ts`，客户端注册表在 `src/clients/index.ts`，CLI 按客户端分派。
 - 标准能力和比价路由（[ADR 0002](docs/adr/0002-capabilities-and-routing.md)）：
-  - 能力数据放在 `registry/`：`web.search`、`web.scrape`、`reddit.search`、`youtube.get_transcript`，各有输入输出 Schema、参数映射、输出映射和 `sideEffect`、`safeRetry`、`cacheable` 标记。用户可在 `~/.agent-switch/registry/` 放同 ID 文件覆盖。
+  - 能力数据放在 `registry/`：`web.search`、`web.scrape`、`reddit.search`、`youtube.get_transcript`，各有输入输出 Schema、参数映射、输出映射和 `sideEffect`、`safeRetry`、`cacheable` 标记。用户可在 `~/.every-free-api/registry/` 放同 ID 文件覆盖。
   - 只收录调用同一上游、参数一致、且至少两家平台都提供的实现，每个绑定写明核验级别（contract+example、contract、docs-summary）和证据。被排除的 22 个工具及原因见 `registry/excluded.json`，其中 2 个是只有 Treg 收录的 crawl4ai（`web.search`、`web.scrape`），标 `rule: single-platform`。注册表 Schema 要求每个实现至少两家平台；路由里单平台实现标 `single_platform`，只比价不调用；没有合格实现的能力保留定义，标为不可路由（`routable: false`），调用直接拒绝。目前四个能力都可路由。
   - 四种确定性策略：Free Only、Free First（默认）、Lowest Cost、Manual。Free First 没有可用的免费工具时，付费工具按价格从低到高回退，与 Lowest Cost 相同；同价时看供应商偏好顺序，再看价格来源和工具 ID。价格来源标为 official-live、local-estimate、manual 或 unknown；价格未知的工具不会被自动选中付费调用；没有密钥的供应商在比价中显示“需要 Key”，从不调用。
   - 预算：全局单次上限和总额上限（按日、月或全部），超出时在调用前阻止；单次上限取全局和供应商上限中较小的值并传给平台。
@@ -47,28 +59,29 @@
   - 模板 create-tauri-ui 1.2.2（MIT），Tauri 2 + React + Vite。组件全部用 shadcn CLI 生成（radix-nova 样式，和 CC Switch 一样基于 Radix），效果用 Magic UI 的 number-ticker、border-beam、blur-fade（MIT），另有 lucide、sonner、cmdk、recharts、TanStack Query。没有手写基础组件。
   - 五个页面：供应商（状态、是否需要 Key、余额、连接测试）、工具与能力（搜索、按能力比价、所选供应商和原因，可切换策略）、客户端（Claude Code、Codex、Pi 安装/卸载带确认，可选一份备份恢复；配置目录不存在时禁用安装）、日志与花费（调用记录、花费、按日图表、预算上限）、设置（默认策略、预算、桥接信息）。另有 ⌘K 命令面板。
   - 连接方式：Rust 桥接（`src-tauri/src/bridge.rs`）运行已构建的 CLI 加 `--json`，参数前缀白名单只放行界面用到的命令。为此给 CLI 补了 `--json` 输出（`provider presets|status|test|balance`、`clients`、`install|uninstall|restore`、`search`、`capabilities`、`route`、`strategy`、`budget`、`logs`），核心代码未改。`clients --json` 用 ClientTarget 注册表，另带 `file`、`configDirExists`、`installed`、`entry`、`backups`、`error`。
-  - 打包（ADR 0004 第 4 节）：`npm run app` 生成自带 CLI 和 Node 的 `Agent Switch.app`，145 MB（zip 46.7 MB，压缩 `.dmg` 47.7 MB）。CLI 用 esbuild 打成一个文件，再用 Node v26.15.0 官方的单文件可执行程序（SEA，`node --build-sea`）和 Node 合成一个 `agent-switch` 可执行文件（140.3 MB），作为 Tauri sidecar（`externalBin`）放在 `Contents/MacOS/`。能力表作为 SEA 资源打进去，`node:sqlite` 可用。构建脚本 `apps/desktop/scripts/build-sidecar.mjs`：按 `SHASUMS256.txt` 校验下载的 Node。只支持 Apple 芯片（arm64）的 Mac，不做 Intel 版（Ezra 2026-12-09 决定），中英文 README 已写明。
-  - 桥接：release 构建用 App 自带的 CLI，`tauri dev` 优先用仓库的 `dist/cli/index.js`，`AGENT_SWITCH_CLI` 可覆盖。设置页显示模式、CLI 路径、客户端使用的副本路径。只记录 CLI 命令词和耗时（不记参数）。
-  - 客户端启动命令：自带 CLI 安装客户端时，先把自己复制到 `~/.agent-switch/bin/agent-switch`（`src/clients/standalone.ts`），配置写成 `<副本> serve`，不依赖 Node 也不依赖 App 位置；App 启动时副本已存在就更新。`--node` 在这种模式下报错。
+  - 打包（ADR 0004 第 4 节）：`npm run app` 生成自带 CLI 和 Node 的 `Every Free API.app`，145 MB（zip 46.7 MB，压缩 `.dmg` 47.7 MB）。CLI 用 esbuild 打成一个文件，再用 Node v26.15.0 官方的单文件可执行程序（SEA，`node --build-sea`）和 Node 合成一个 `every-free-api` 可执行文件（140.3 MB），作为 Tauri sidecar（`externalBin`）放在 `Contents/MacOS/`。能力表作为 SEA 资源打进去，`node:sqlite` 可用。构建脚本 `apps/desktop/scripts/build-sidecar.mjs`：按 `SHASUMS256.txt` 校验下载的 Node。只支持 Apple 芯片（arm64）的 Mac，不做 Intel 版（Ezra 2026-12-09 决定），中英文 README 已写明。
+  - 桥接：release 构建用 App 自带的 CLI，`tauri dev` 优先用仓库的 `dist/cli/index.js`，`EVERY_FREE_API_CLI` 可覆盖。设置页显示模式、CLI 路径、客户端使用的副本路径。只记录 CLI 命令词和耗时（不记参数）。
+  - 客户端启动命令：自带 CLI 安装客户端时，先把自己复制到 `~/.every-free-api/bin/every-free-api`（`src/clients/standalone.ts`），配置写成 `<副本> serve`，不依赖 Node 也不依赖 App 位置；App 启动时副本已存在就更新。`--node` 在这种模式下报错。
   - 签名：不签名、不公证（Ezra 2026-12-09 决定，同 CC Switch 早期）。Tauri 用 `signingIdentity: "-"` 做完整的 ad-hoc 签名，`Entitlements.plist` 给 V8 需要的 `allow-jit` 和 `allow-unsigned-executable-memory`（hardened runtime 下没有这两项，Node 一启动就崩）。中英文 README 写明第一次打开的两种方法（隐私与安全性 > 仍要打开，或 `xattr -cr`）和原因。
   - 截图：`docs/screenshots/`，Mock 演示数据（`apps/desktop/scripts/demo-home.sh`），无密钥。
 
 ## 测试结果
 
-运行 `npm test` 共 169 项通过，20 项真实测试默认跳过。运行 `npm run test:real` 共 17 项通过，3 项跳过（Treg 付费调用，以及两项需要另设 `AGENT_SWITCH_REAL_CONVERSATION=1` 的真实对话）。桌面端组件测试 12 项，Rust `cargo test --lib` 4 项。
+2026-12-10 改名后重跑：`npm test` 共 180 项通过（新增 `tests/integration/rename-migration.test.ts` 11 项），20 项真实测试默认跳过。`npm run test:real` 共 17 项通过，3 项跳过（Treg 付费调用，以及两项需要另设 `EVERY_FREE_API_REAL_CONVERSATION=1` 的真实对话）。桌面端组件测试 12 项（客户端页旧条目提示并入已有用例），Rust `cargo test --lib` 4 项，ESLint 和 `tsc -b` 无报错。下面带 2026-12-09 日期、写着 agent-switch 的两项真实对话记录和隔离属性测试是改名前做的，没有用新名字重跑；其余真实测试已在改名后重跑。
 
 **已通过的真实测试**
 
-- 自带 CLI 的桌面应用（2026-12-09，macOS 27.0.1，arm64）：
-  - `tests/real/standalone.test.ts` 6 项，环境只有 `PATH=/usr/bin:/bin`（确认找不到 `node`），`HOME`、`AGENT_SWITCH_HOME` 和三个客户端配置目录都是临时目录：`--version`、`init`、读内置能力表；`provider status` 列出 mock；`route web.search` 比价；`call mock/echo`；安装到 Claude Code、Codex、Pi，三处命令都是副本路径加 `serve`；`claude mcp list` Connected；`pi mcp list --json` connected、4 个工具；Codex `app-server` 连上并通过 `call_tool` 调用 `mock/echo`。分别对单独构建的 sidecar 和打好的 `.app` 里的 sidecar 运行，全部通过。真实客户端配置的修改时间前后不变。
-  - 挪走 App：从复制的 `.app` 安装 Pi 后删除整个 `.app`，`pi mcp list` 仍显示 connected、4 个工具。
-  - 启动 App 本身（`open`，只给 `PATH=/usr/bin:/bin`，临时 HOME）：日志显示用的是 `Contents/MacOS/agent-switch`，界面加载后 `provider status`、`capabilities`、`route` 都成功；临时目录里预先放的旧副本被更新。
-  - 隔离属性：zip 加上 Safari 下载的 `com.apple.quarantine`，用归档实用工具解压。`spctl` 判定 rejected；`open` 后系统弹出“未打开‘Agent Switch’。Apple 无法验证……”，按钮只有“完成”和“移到废纸篓”，App 在 App Translocation 路径下被挂起，对话框关闭后 syspolicyd 记录 “Terminating process due to Gatekeeper rejection”。执行 `xattr -cr` 后签名仍有效，再 `open` 不弹窗，App 正常启动并调用 CLI。
+- 改名迁移（2026-12-10，`.app` 里的 CLI，`env -i PATH=/usr/bin:/bin`，临时 HOME）：预先放 `~/.agent-switch/config.json` 和 Claude 的旧 `agent-switch` 条目；第一次运行打印复制提示，新目录出现、旧目录不变；`clients` 提示旧条目；`install claude` 换成 `every-free-api` 条目，指向 `~/.every-free-api/bin/every-free-api`，并写了备份；`AGENT_SWITCH_HOME` 打印弃用提示。
+- 自带 CLI 的桌面应用（2026-12-09 首测，2026-12-10 改名后重建并重跑，macOS 27.0.1，arm64）：
+  - `tests/real/standalone.test.ts` 6 项，环境只有 `PATH=/usr/bin:/bin`（确认找不到 `node`），`HOME`、`EVERY_FREE_API_HOME` 和三个客户端配置目录都是临时目录：`--version`、`init`、读内置能力表；`provider status` 列出 mock；`route web.search` 比价；`call mock/echo`；安装到 Claude Code、Codex、Pi，三处命令都是副本路径加 `serve`；`claude mcp list` Connected；`pi mcp list --json` connected、4 个工具；Codex `app-server` 连上并通过 `call_tool` 调用 `mock/echo`。分别对单独构建的 sidecar 和打好的 `.app` 里的 sidecar 运行，全部通过。真实客户端配置的修改时间前后不变。
+  - 挪走 App（2026-12-09，改名前）：从复制的 `.app` 安装 Pi 后删除整个 `.app`，`pi mcp list` 仍显示 connected、4 个工具。
+  - 启动 App 本身（`open`，只给 `PATH=/usr/bin:/bin`，临时 HOME）：日志显示用的是 `Contents/MacOS/every-free-api`，界面加载后 `provider status`、`capabilities`、`route` 都成功；临时目录里预先放的旧副本被更新（2026-12-09）。2026-12-10 用改名后的 `Every Free API.app` 重做（`open -g`，后台打开）：日志在临时 HOME 的 `Library/Logs/dev.everyfreeapi.desktop/`，显示 `Standalone(.../Contents/MacOS/every-free-api)`、`main webview finished loading`、`provider status ok`。
+  - 隔离属性（2026-12-09，改名前，弹窗里还是旧名）：zip 加上 Safari 下载的 `com.apple.quarantine`，用归档实用工具解压。`spctl` 判定 rejected；`open` 后系统弹出“未打开‘Agent Switch’。Apple 无法验证……”，按钮只有“完成”和“移到废纸篓”，App 在 App Translocation 路径下被挂起，对话框关闭后 syspolicyd 记录 “Terminating process due to Gatekeeper rejection”。执行 `xattr -cr` 后签名仍有效，再 `open` 不弹窗，App 正常启动并调用 CLI。
 
-- Codex 0.174.0 和 Pi 1.8.0（`tests/real/clients.test.ts`，2026-12-09，临时 `CODEX_HOME`、`PI_CODING_AGENT_DIR`、`AGENT_SWITCH_HOME`，不调用模型，无需登录，花费为 0）：
-  - `agent-switch install codex` 后 `codex mcp list --json` 显示 agent-switch 已启用，stdio 命令正确。
-  - Codex app-server（`mcpServerStatus/list`）启动并连上 agent-switch，列出 4 个工具；`mcpServer/tool/call` 调用 `call_tool` → `mock/echo`，返回 `hello from codex`。这是 Codex 直接调用工具，没有经过模型。
-  - `agent-switch install pi` 后 `pi mcp list --json` 显示 `connected`，4 个工具。
+- Codex 0.174.0 和 Pi 1.8.0（`tests/real/clients.test.ts`，2026-12-09，临时 `CODEX_HOME`、`PI_CODING_AGENT_DIR`、`EVERY_FREE_API_HOME`，不调用模型，无需登录，花费为 0）：
+  - `every-free-api install codex` 后 `codex mcp list --json` 显示 every-free-api 已启用，stdio 命令正确。
+  - Codex app-server（`mcpServerStatus/list`）启动并连上 every-free-api，列出 4 个工具；`mcpServer/tool/call` 调用 `call_tool` → `mock/echo`，返回 `hello from codex`。这是 Codex 直接调用工具，没有经过模型。
+  - `every-free-api install pi` 后 `pi mcp list --json` 显示 `connected`，4 个工具。
   - 官方 `codex mcp add/remove other` 和 `pi mcp add/remove other` 改动文件后，我们的条目仍在；`uninstall pi` 后 Pi 不再列出它。
   - 测试前后对真实 `~/.codex/config.toml` 和 `~/.pi/agent/mcp.json` 只取修改时间和大小（不读内容），确认没有变化。
 
@@ -78,7 +91,7 @@
   - Codex（ChatGPT 登录，配置里的默认模型 `gpt-6.2-astra`）：输入 53,516 tokens（缓存 41,600），输出 118（推理 45）。订阅计费，看不到金额。第一次运行时临时目录忘了 `init`，模型照样调用了工具，但 Agent Switch 回答 `Unknown or disabled provider "mock"`（输入 53,444，输出 89）。补上 `init` 后重跑才算通过，所以 Codex 实际用了两次。
   - Pi（默认供应商 `evoltoken-vn-dual`，模型 `claude-opus-5-5`）：两次模型请求共 14,455 + 14,549 tokens（大部分是缓存读写），输出 173 + 10。Pi 显示费用 0，并标 `totalFromProvider: false`，即没有这个模型的价格，看不到实际金额。
   - 前后对 `~/.codex` 和 `~/.pi/agent` 的全部 8,925 个文件做了 SHA-256（32 MB 以上的文件比大小和修改时间）。配置文件全部没变：`~/.codex/config.toml`、`config.toml.bak`、`auth.json`、`hooks.json`、`AGENTS.md`、`version.json`、`chrome-native-hosts*.json`、`~/.pi/agent/mcp.json`、`settings.json`、`models.json`、`auth.json`。变化的只有运行时文件：Codex 的 `logs_2.sqlite*`、`state_5.sqlite-*`、`thread_history_1.sqlite-*`、`sqlite/codex.db-*`、`.codex-global-state.sqlite`、`models_cache.json`、`cache/codex_apps_tools/*.json`、`tmp/arg0-macos/*` 和 `.tmp/.staging/marketplace-*` 临时文件，以及其他正在运行的会话写入的 1 个 Codex 会话记录和 2 个 Pi 会话记录。这两次运行本身没有保存会话。
-  - 复现用 `tests/real/conversation.test.ts`，需要同时设置 `AGENT_SWITCH_REAL_TESTS=1` 和 `AGENT_SWITCH_REAL_CONVERSATION=1`，测试前后会比对配置文件哈希。这个文件按手动运行的命令编写，只做过类型检查，没有再跑一遍，以免多用额度。
+  - 复现用 `tests/real/conversation.test.ts`，需要同时设置 `EVERY_FREE_API_REAL_TESTS=1` 和 `EVERY_FREE_API_REAL_CONVERSATION=1`，测试前后会比对配置文件哈希。这个文件按手动运行的命令编写，只做过类型检查，没有再跑一遍，以免多用额度。
 - 跨供应商实时比价（`tests/real/routing.test.ts`，2026-12-09，无密钥、无调用）：从 Treg、o11、Monid 公开目录取价，`reddit.search` 三家都是 ScrapeCreators，Treg 和 Monid 为 $0.00188 official-live，o11 为 $0.00188 local-estimate，全部显示“需要 Key”，调用在发出前被阻止，花费为 0。`web.search`（移除 Treg 独有的 crawl4ai 后）比出 Treg 上 perplexity-fast $0.001、branddev $0.002534、perplexity $0.005，o11 上 branddev $0.0022（估算），o11 perplexity 和 perplexity-fast 价格未知；测试同时确认比价中没有 crawl4ai，且每个实现都来自至少两家平台。编译后的 CLI 在临时 HOME 中跑通 `capabilities`、`compare`、`route`、`call <能力>`、`strategy`、`budget`。
 - Treg 公开目录的搜索、描述和连接测试，免费且不需要 token。
 - 真实的 Claude Code 2.1.337 能识别安装的条目，`claude mcp list` 显示 `✔ Connected`。测试用临时的 `CLAUDE_CONFIG_DIR`，没有改动本机真实配置。
@@ -96,14 +109,14 @@
 - 通用 MCP 适配器真实启动 stdio 子进程（离线测试服务器），完成列出工具、调用和环境变量传递。
 - 编译后的 CLI 在临时 HOME 中完成以下流程：init 导入、install/uninstall、provider 增改删测、call 经过策略检查、logs 脱敏、serve 通过 stdio 走通 MCP。
 
-- 桌面界面（2026-12-09）：`npm run tauri dev` 在 macOS 上真实启动，窗口标题 “Agent Switch”，日志显示 `main webview finished loading`；`npm run tauri build` 生成 `.app`，用 Mock 演示目录启动后窗口在屏。Rust 测试 `runs_real_cli_with_mock` 经桥接真实运行编译后的 CLI（`HOME` 和三个客户端配置目录都是临时目录），取到 `provider status`、`search`、`clients` 的 JSON，对 Claude Code、Codex、Pi 依次安装、卸载、列备份、从备份恢复，`call` 被拒绝；测试前后真实 `~/.claude.json`、`~/.codex/config.toml`、`~/.pi/agent/mcp.json` 修改时间不变。`cli-json` 集成测试真实运行 CLI 的各个 `--json` 输出。
+- 桌面界面（2026-12-09）：`npm run tauri dev` 在 macOS 上真实启动，窗口标题 “Every Free API”，日志显示 `main webview finished loading`；`npm run tauri build` 生成 `.app`，用 Mock 演示目录启动后窗口在屏。Rust 测试 `runs_real_cli_with_mock` 经桥接真实运行编译后的 CLI（`HOME` 和三个客户端配置目录都是临时目录），取到 `provider status`、`search`、`clients` 的 JSON，对 Claude Code、Codex、Pi 依次安装、卸载、列备份、从备份恢复，`call` 被拒绝；测试前后真实 `~/.claude.json`、`~/.codex/config.toml`、`~/.pi/agent/mcp.json` 修改时间不变。`cli-json` 集成测试真实运行 CLI 的各个 `--json` 输出。
 
 **已通过的模拟测试**
 
 - Node 路径（`tests/unit/node-path.test.ts` 4 项，加 `cli-codex-pi.test.ts` 1 项）：Homebrew 下优先 `bin/node`，模拟 `brew upgrade` 后选出的路径仍有效；`bin/node` 指向别处或不存在时用 `opt/<formula>`；非 Homebrew、没有链接、路径不存在时保持原路径。三个客户端安装后 `command` 都是固定路径，`--node` 能覆盖并原位更新，路径不存在时报错。
 - Codex 和 Pi 配置读写（`tests/integration/cli-codex-pi.test.ts`，15 项，临时目录）：首次安装保留注释、行尾注释、其他服务器、profiles 和日期值，原文逐字节保留；备份内容等于原文件；保留 644 权限；重复安装不写不备份；路径变化时原位更新并保留用户加的 `tool_timeout_sec` 和注释、Pi 的 `exposure` 和缩进；卸载后文本复原，再卸载无改动；空文件、内联表、点号键形式的 `mcp_servers`；TOML 或 JSON 损坏时拒绝写入；配置目录不存在时报错；用户级和项目级读取；无法复现的鉴权方式被跳过。
 - CLI（编译后，临时 HOME）：`import codex|pi` 导入后密钥只在 secrets.json，客户端文件不变，调用先被阻止，`--billing free` 后经上游 stdio 子进程调用成功，重复导入不重复；`install --dry-run` 不写文件；`install`、重复 `install`、`uninstall`、重复 `uninstall`；`restore --list`、恢复最新、`--from` 恢复到原文件、拒绝非备份文件；未知客户端报错。
-- 自带 CLI 的辅助函数（`tests/unit/standalone.test.ts` 3 项）：Node 下 `isStandalone` 为假且 `serve` 命令不变；副本路径跟随 `AGENT_SWITCH_HOME`；复制、755 权限、保留修改时间、相同时不复制、源变化时替换。Rust `sync_binary` 测试同样的规则，`picks_cli` 测 CLI 选择顺序。
+- 自带 CLI 的辅助函数（`tests/unit/standalone.test.ts` 3 项）：Node 下 `isStandalone` 为假且 `serve` 命令不变；副本路径跟随 `EVERY_FREE_API_HOME`；复制、755 权限、保留修改时间、相同时不复制、源变化时替换。Rust `sync_binary` 测试同样的规则，`picks_cli` 测 CLI 选择顺序。
 - 桌面界面组件测试 12 项（新增设置页显示自带 CLI 和副本路径、不显示 Node 路径），以及原有 11 项（Vitest + Testing Library，替换 `src/lib/api.ts`）：侧栏五个页面和切页、命令面板跳转并搜索、供应商列表和连接测试、路由结果和候选表、客户端安装/卸载确认和无配置目录时禁用、选择备份恢复、预算保存和清空、负数校验、按日统计。Rust 白名单测试 1 项。ESLint、`tsc -b` 无报错。
 - 桌面截图 10 张（含 `08-clients-restore.png`）：无头 Chrome 打开生产构建，IPC 换成本地 HTTP，同样执行真实 CLI 的 `--json` 命令，数据是 Mock 演示目录。不是原生窗口截图。
 
@@ -141,23 +154,23 @@
 **因缺少权限或密钥而阻塞的测试**
 
 
-- Treg 付费调用（`tests/real` 中的 paid 用例）。需要 Ezra 授权并提供 `TREG_TOKEN`，还要设置 `AGENT_SWITCH_REAL_PAID=1`。按规定没有读取 `~/.treg/config.json`。
-- Monid：需要 Ezra 注册并在控制台创建 API key（或运行 `monid setup`），之后可免费测试 `sft/free/reddit/search` 的真实调用和余额。Monid 官方 MCP 需要 OAuth 登录，agent-switch 暂不支持。
+- Treg 付费调用（`tests/real` 中的 paid 用例）。需要 Ezra 授权并提供 `TREG_TOKEN`，还要设置 `EVERY_FREE_API_REAL_PAID=1`。按规定没有读取 `~/.treg/config.json`。
+- Monid：需要 Ezra 注册并在控制台创建 API key（或运行 `monid setup`），之后可免费测试 `sft/free/reddit/search` 的真实调用和余额。Monid 官方 MCP 需要 OAuth 登录，every-free-api 暂不支持。
 - o11：需要 Ezra 在 https://go.o11.ai/connect 连接账户、创建卡片并生成卡片密钥，才能测试 find_tools、inspect、余额和官方 MCP 工具列表（无密钥时返回 401 KEY_MISSING）。付费调用还需要给卡片充值并设上限。
-- ToolRouter：需要 Ezra 注册并在 https://toolrouter.com/dashboard/api-keys 创建 `tr_live_` 密钥，才能测试免费技能调用和余额。付费技能没有公开单价，agent-switch 会一直阻止。
+- ToolRouter：需要 Ezra 注册并在 https://toolrouter.com/dashboard/api-keys 创建 `tr_live_` 密钥，才能测试免费技能调用和余额。付费技能没有公开单价，every-free-api 会一直阻止。
 - 桌面原生窗口截图：本机屏幕处于锁定状态，`screencapture` 和 cua-driver 都只能拿到黑屏或报 `screen_locked`，改用无头 Chrome 截图。屏幕解锁后可用 `screencapture -l <窗口ID>` 补拍。
 - 按任务要求，没有调用任何创建账户、密钥或付款的接口（ToolRouter `POST /v1/auth/provision`、`account_setup`、`key_create`、`top_up_credits`，o11 `topup`、`create_api_key`，Monid 充值和优惠码接口）。
 
 ## 已知限制
 
 - Treg 目录用中文关键词搜不到结果，需要用英文。
-- Monid 条款 §3.3 禁止转售，ToolRouter 条款禁止转售和自动创建账户或密钥，o11 没有找到相关条款。agent-switch 只用用户自己的密钥在本机调用，不转售。
+- Monid 条款 §3.3 禁止转售，ToolRouter 条款禁止转售和自动创建账户或密钥，o11 没有找到相关条款。every-free-api 只用用户自己的密钥在本机调用，不转售。
 - ToolRouter 付费技能价格未知，o11 官方 MCP 的 `call` 和 ToolRouter MCP 的 `use_tool`、`route` 价格也未知，都会被策略阻止。o11 HTTP 适配器有实时价格，适合付费调用。
 - MCP 协议没有价格字段，导入的上游服务器计费为 unknown，默认会被阻止，需要用户用 `provider set <id> --billing free` 标记。
 - Node 22 上的 `node:sqlite` 是实验特性，CLI 已屏蔽相关警告。
 - 三个客户端都只安装到用户级配置。导入时会读取项目级配置（Claude Code 还有 local 级），但安装只写入用户级。Pi 中同名的项目级条目会覆盖用户级条目。
 - 安装条目里的 Node 路径只对 Homebrew 有升级保护。nvm、fnm 这类按版本分目录的安装，升级后要重新 `install` 或用 `--node` 指定。旧版本写入的带版本号的条目，需要重新运行一次 `install` 才会换成固定路径。`brew unlink` Node 后固定路径会失效。
-- 桌面应用 145 MB，几乎全是 Node 运行时；只支持 Apple 芯片的 Mac。未签名、未公证，第一次打开要按 README 手动放行。Node 有安全更新时要重新打包。客户端用的副本在 `~/.agent-switch/bin`，删除 App 不会删除它。前端 JS 约 1 MB，未拆包。
+- 桌面应用 145 MB，几乎全是 Node 运行时；只支持 Apple 芯片的 Mac。未签名、未公证，第一次打开要按 README 手动放行。Node 有安全更新时要重新打包。客户端用的副本在 `~/.every-free-api/bin`，删除 App 不会删除它。前端 JS 约 1 MB，未拆包。
 
 ## 下一步
 
@@ -169,3 +182,4 @@
 6. 支持更多客户端（Gemini CLI 等），桌面客户端页按 `clients --json` 自动列出。
 7. 桌面应用：屏幕解锁后补原生窗口截图，并由 Ezra 亲自走一遍“仍要打开”；Ezra 决定以后是否买证书签名公证、Node 用 26 还是 24、发布渠道（GitHub Releases 等）和副本更新策略。
 8. 发布到 npm 或公开仓库前须获得 Ezra 授权。
+9. 改名收尾（需 Ezra 决定）：何时去掉对 `AGENT_SWITCH_HOME`、`~/.agent-switch` 和旧 `agent-switch` 条目的兼容；是否注册域名并据此调整 bundle identifier；GitHub 仓库和 npm 包 `every-free-api`、`efapi`（2026-12-10 查询均未被占用）何时创建和发布。Ezra 自己的 `~/.agent-switch` 和客户端旧条目在他下次运行 CLI 和 `install` 时迁移，旧目录确认无误后可手动删除。

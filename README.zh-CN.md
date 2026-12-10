@@ -1,10 +1,12 @@
-# Agent Switch
+# Every Free API
 
 [English](README.md) | 中文
 
+**所有 API，免费优先。让 Agent 通过一个入口搜索和调用成千上万个工具，用最低的价格。**
+
 给 Claude Code、Codex 和 Pi 用的单个 MCP 服务器。它能搜索并调用你配置的所有供应商的工具，不用再一个个手动配置。
 
-状态：v0.1，可在本地运行，尚未发布到 npm。
+状态：v0.1，可在本地运行，尚未发布到 npm。原名 Agent Switch，升级方法见 [从 Agent Switch 升级](#从-agent-switch-升级)。
 
 ## 功能
 
@@ -15,7 +17,7 @@
 - 付费调用默认阻止，价格未知或未授权的供应商不会产生费用
 - 标准能力（`web.search`、`web.scrape`、`reddit.search`、`youtube.get_transcript`）：跨供应商比价，按固定规则选择供应商，策略有仅免费、免费优先、最低价和手动
 - 全局预算上限；每次调用带请求 ID，重试不会重复扣费；只有只读工具会自动换供应商，并记录日志
-- 本地运行，密钥只存在 `~/.agent-switch/secrets.json`（权限 600），不进入日志
+- 本地运行，密钥只存在 `~/.every-free-api/secrets.json`（权限 600），不进入日志
 - macOS 桌面应用（预览版，自带 Node）：供应商、能力比价、安装到 Claude Code、Codex 和 Pi、日志和花费、预算。见 [桌面应用](#桌面应用macos预览版)
 
 ## 安装
@@ -23,56 +25,68 @@
 需要 Node.js 22.13 或更高版本。[桌面应用](#安装应用)不需要 Node。
 
 ```bash
-git clone <本仓库地址> agent-switch && cd agent-switch
-npm install && npm run build && npm link   # 之后可直接使用 agent-switch 命令
+git clone <本仓库地址> every-free-api && cd every-free-api
+npm install && npm run build && npm link   # 之后可直接使用 every-free-api 命令，以及等价的短命令 efapi
 
-agent-switch init                # 创建 ~/.agent-switch，导入 Claude Code 的 MCP 服务器
-agent-switch install claude      # 写入 ~/.claude.json，写入前自动备份
-agent-switch install codex       # 在 ~/.codex/config.toml 加入 [mcp_servers.agent-switch]
-agent-switch install pi          # 写入 ~/.pi/agent/mcp.json
+every-free-api init                # 创建 ~/.every-free-api，导入 Claude Code 的 MCP 服务器
+every-free-api install claude      # 写入 ~/.claude.json，写入前自动备份
+every-free-api install codex       # 在 ~/.codex/config.toml 加入 [mcp_servers.every-free-api]
+every-free-api install pi          # 写入 ~/.pi/agent/mcp.json
 ```
 
 重启对应客户端后检查：
 
 | 客户端 | 检查命令 | 应看到 |
 | --- | --- | --- |
-| Claude Code | `claude mcp list` | `agent-switch: ... ✔ Connected` |
-| Codex | `codex mcp list` | `agent-switch ... enabled` |
-| Pi | `pi mcp list` | `agent-switch: connected, 4 tools` |
+| Claude Code | `claude mcp list` | `every-free-api: ... ✔ Connected` |
+| Codex | `codex mcp list` | `every-free-api ... enabled` |
+| Pi | `pi mcp list` | `every-free-api: connected, 4 tools` |
 
 每个客户端都支持 `uninstall`、`import` 和 `restore`：
 
 ```bash
-agent-switch install codex --dry-run    # 只显示要写入的条目，不写文件
-agent-switch uninstall pi               # 只删除 agent-switch 这一条，删除前备份
-agent-switch import codex               # 把 Codex 的 MCP 服务器导入为供应商（标记为免费前不能调用）
-agent-switch restore codex --list       # 列出 ~/.agent-switch/backups 里的备份，最新的在前
-agent-switch restore codex              # 恢复最新一份备份，恢复前当前文件也会备份
+every-free-api install codex --dry-run    # 只显示要写入的条目，不写文件
+every-free-api uninstall pi               # 只删除 every-free-api 这一条，删除前备份
+every-free-api import codex               # 把 Codex 的 MCP 服务器导入为供应商（标记为免费前不能调用）
+every-free-api restore codex --list       # 列出 ~/.every-free-api/backups 里的备份，最新的在前
+every-free-api restore codex              # 恢复最新一份备份，恢复前当前文件也会备份
 ```
 
 条目里的 Node 用升级后仍有效的路径：Homebrew 装的 Node 写 `/opt/homebrew/bin/node`（或 `<前缀>/opt/<formula>/bin/node`），不写带版本号的 Cellar 目录，`brew upgrade` 后不用重装。其他方式装的 Node 保持原路径；用 nvm 等工具时可以加 `--node <路径>` 指定。旧版本写的条目重新运行一次 `install` 就会原位更新。
 
-配置目录沿用各客户端自己的环境变量：`CLAUDE_CONFIG_DIR`、`CODEX_HOME`（目录须已存在）、`PI_CODING_AGENT_DIR`。安装只写用户级配置；`import --project <目录>` 还会读取项目级配置。Agent Switch 自己改配置文件，不调用 `codex mcp add` 或 `pi mcp add`，因为这两个命令不备份，重装时还会丢掉你在条目上加的设置，详见 [ADR 0003](docs/adr/0003-codex-and-pi-clients.md)。
+配置目录沿用各客户端自己的环境变量：`CLAUDE_CONFIG_DIR`、`CODEX_HOME`（目录须已存在）、`PI_CODING_AGENT_DIR`。安装只写用户级配置；`import --project <目录>` 还会读取项目级配置。Every Free API 自己改配置文件，不调用 `codex mcp add` 或 `pi mcp add`，因为这两个命令不备份，重装时还会丢掉你在条目上加的设置，详见 [ADR 0003](docs/adr/0003-codex-and-pi-clients.md)。
+
+`efapi` 和 `every-free-api` 是同一个命令，例如 `efapi search reddit posts`。数据目录可以用 `EVERY_FREE_API_HOME` 改到别处。
+
+### 从 Agent Switch 升级
+
+项目在 2026-12-10 之前叫 Agent Switch。升级不会删除任何东西：
+
+- 第一次运行时，会把 `~/.agent-switch` 复制到 `~/.every-free-api`（配置、密钥、日志、备份；不复制旧的 `bin/` 副本），并在 stderr 打印一行提示。旧目录保持原样，确认没问题后可自行删除。
+- `AGENT_SWITCH_HOME` 仍然有效，但会提示改用 `EVERY_FREE_API_HOME`。
+- `every-free-api clients` 会列出仍有旧 `agent-switch` 条目的客户端。`every-free-api install <客户端>` 会把它换成 `every-free-api`（写入前备份，你在旧条目上加的设置会保留）；`uninstall` 会把新旧两条都删掉。
+
+详见 [ADR 0005](docs/adr/0005-rename-every-free-api.md)。
 
 ## 使用
 
 ```bash
-agent-switch provider presets                 # 查看接口地址、认证方式和获取密钥的网址
-agent-switch provider add treg --key-stdin    # 粘贴 Treg token，也可设置环境变量 TREG_TOKEN
-agent-switch provider add mcp --id fs --command npx --arg -y --arg @modelcontextprotocol/server-filesystem --arg ~/Documents
-agent-switch provider list
-agent-switch provider test treg               # 手动测试连接，不产生费用
-agent-switch provider balance monid           # 查询账户余额（Monid、o11、ToolRouter），只读，不产生费用
+every-free-api provider presets                 # 查看接口地址、认证方式和获取密钥的网址
+every-free-api provider add treg --key-stdin    # 粘贴 Treg token，也可设置环境变量 TREG_TOKEN
+every-free-api provider add mcp --id fs --command npx --arg -y --arg @modelcontextprotocol/server-filesystem --arg ~/Documents
+every-free-api provider list
+every-free-api provider test treg               # 手动测试连接，不产生费用
+every-free-api provider balance monid           # 查询账户余额（Monid、o11、ToolRouter），只读，不产生费用
 
-agent-switch search reddit posts              # 与 Agent 使用同一套搜索
-agent-switch logs                             # 最近的调用记录，参数已脱敏
+every-free-api search reddit posts              # 与 Agent 使用同一套搜索
+every-free-api logs                             # 最近的调用记录，参数已脱敏
 ```
 
 付费调用需要按供应商单独开启：
 
 ```bash
-agent-switch provider set treg --allow-paid --max-cost-usd 0.05   # 设置单次调用上限
-agent-switch provider set fs --billing free                       # MCP 服务器默认计费未知，会被阻止
+every-free-api provider set treg --allow-paid --max-cost-usd 0.05   # 设置单次调用上限
+every-free-api provider set fs --billing free                       # MCP 服务器默认计费未知，会被阻止
 ```
 
 ### 工具平台
@@ -86,21 +100,21 @@ agent-switch provider set fs --billing free                       # MCP 服务�
 | `toolrouter` | https://api.toolrouter.com | `TOOLROUTER_API_KEY`（`tr_live_...`） | https://toolrouter.com/dashboard/api-keys | 能 | 免费技能可直接调用；付费技能没有公开价格，会被阻止 |
 | `toolrouter-mcp` | https://api.toolrouter.com/mcp | `TOOLROUTER_API_KEY` | 同上 | 只能列出工具 | `use_tool`、`route` 价格未知，会被阻止 |
 
-带 `-mcp` 的预设封装平台官方 MCP 服务器，只开放白名单里的工具，账户、密钥、充值和团队类工具一律隐藏。Monid 的 MCP 只支持 OAuth，agent-switch 暂不支持，所以 Monid 走 HTTP API。开启付费后，单次上限会传给平台（Monid 用 `maxCost`，o11 用 `maxCostMicros`）；未授权时传 0，平台只会执行免费调用。
+带 `-mcp` 的预设封装平台官方 MCP 服务器，只开放白名单里的工具，账户、密钥、充值和团队类工具一律隐藏。Monid 的 MCP 只支持 OAuth，every-free-api 暂不支持，所以 Monid 走 HTTP API。开启付费后，单次上限会传给平台（Monid 用 `maxCost`，o11 用 `maxCostMicros`）；未授权时传 0，平台只会执行免费调用。
 
 ### 标准能力和路由
 
 标准能力指多个供应商都在卖、只是工具名不同的同一件事，例如 `reddit.search`。每个能力是 [registry/capabilities](registry/capabilities) 下的一个 JSON 文件，包含输入输出 Schema 和每个供应商的参数映射。只收录调用同一上游接口、参数一致，并且至少两家平台都提供的工具；只有一家平台提供的工具和看起来相似但被排除的工具，原因都写在 [registry/excluded.json](registry/excluded.json)。设计说明见 [ADR 0002](docs/adr/0002-capabilities-and-routing.md)。
 
 ```bash
-agent-switch capabilities                         # 列出能力及各自的实现
-agent-switch compare reddit.search                # 各供应商价格对比，不发起调用
-agent-switch route web.search --strategy lowest-cost   # 会选哪个供应商，以及原因
-agent-switch call web.search --args '{"query":"mcp"}' --request-id my-1   # 用同一个 ID 重试不会重复扣费
+every-free-api capabilities                         # 列出能力及各自的实现
+every-free-api compare reddit.search                # 各供应商价格对比，不发起调用
+every-free-api route web.search --strategy lowest-cost   # 会选哪个供应商，以及原因
+every-free-api call web.search --args '{"query":"mcp"}' --request-id my-1   # 用同一个 ID 重试不会重复扣费
 
-agent-switch strategy lowest-cost --order treg,o11    # 默认策略和供应商优先顺序
-agent-switch budget set --max-per-call-usd 0.01 --max-total-usd 2 --window month
-agent-switch budget                                   # 查看上限和当前周期已花费金额
+every-free-api strategy lowest-cost --order treg,o11    # 默认策略和供应商优先顺序
+every-free-api budget set --max-per-call-usd 0.01 --max-total-usd 2 --window month
+every-free-api budget                                   # 查看上限和当前周期已花费金额
 ```
 
 | 策略 | 选择方式 |
@@ -124,25 +138,25 @@ agent-switch budget                                   # 查看上限和当前周
 
 应用里自带命令行核心和 Node 运行时，不需要另装 Node，也不需要装命令行版。目前只支持 Apple 芯片（M1 及以后）的 Mac，没有 Intel 版。安装后约 145 MB（zip 约 47 MB）。
 
-1. 解压，把 `Agent Switch.app` 拖进“应用程序”（`/Applications`）。
-2. 打开它。第一次打开时 macOS 会拦下，提示“未打开‘Agent Switch’。Apple 无法验证‘Agent Switch’是否包含可能危害 Mac 安全或泄漏隐私的恶意软件”。用下面任一方法放行一次：
-   - **系统设置：** 点“完成”，打开“系统设置 > 隐私与安全性”，往下翻到“安全性”，在“已阻止‘Agent Switch’……”旁边点“仍要打开”，再在弹出的对话框里点“仍要打开”，输入密码或用触控 ID 确认。
+1. 解压，把 `Every Free API.app` 拖进“应用程序”（`/Applications`）。
+2. 打开它。第一次打开时 macOS 会拦下，提示“未打开‘Every Free API’。Apple 无法验证‘Every Free API’是否包含可能危害 Mac 安全或泄漏隐私的恶意软件”。用下面任一方法放行一次：
+   - **系统设置：** 点“完成”，打开“系统设置 > 隐私与安全性”，往下翻到“安全性”，在“已阻止‘Every Free API’……”旁边点“仍要打开”，再在弹出的对话框里点“仍要打开”，输入密码或用触控 ID 确认。
    - **终端：**
      ```bash
-     xattr -cr "/Applications/Agent Switch.app"
+     xattr -cr "/Applications/Every Free API.app"
      ```
      这条命令去掉浏览器给下载文件加的隔离属性（quarantine），之后正常双击打开。
 
 原因：应用目前没有用 Apple 开发者证书签名，也没有经过 Apple 公证（CC Switch 早期也是这样）。Gatekeeper 只对签名并公证过的下载应用直接放行，其余的要你自己决定。请只对从本项目拿到的安装包这样做。背景见 [ADR 0004](docs/adr/0004-desktop-app.md) 第 4.6 节。
 
-在应用里给 Claude Code、Codex 或 Pi 安装时，应用会把自带的命令行复制到 `~/.agent-switch/bin/agent-switch`，客户端配置指向这个副本，所以挪动或删除应用不会让客户端失效。打开新版应用时会顺带更新这个副本。要彻底移除，先在应用里卸载各客户端，再删除应用和 `~/.agent-switch/bin`。
+在应用里给 Claude Code、Codex 或 Pi 安装时，应用会把自带的命令行复制到 `~/.every-free-api/bin/every-free-api`，客户端配置指向这个副本，所以挪动或删除应用不会让客户端失效。打开新版应用时会顺带更新这个副本。要彻底移除，先在应用里卸载各客户端，再删除应用和 `~/.every-free-api/bin`。用过早先的 `Agent Switch.app` 的话可以把它删掉：新应用在 macOS 看来是另一个应用（`dev.everyfreeapi.desktop`），深浅色设置要重选一次；仍指向 `~/.agent-switch/bin/agent-switch` 的客户端，重新安装一次就会改用新副本。
 
 ### 自己构建
 
 ```bash
 npm run build && cd apps/desktop && npm install
 npm run tauri dev   # 开发模式：用仓库里的 dist/cli/index.js 和本机 Node
-npm run app         # 打出带命令行核心的 Agent Switch.app，在 src-tauri/target/release/bundle/macos/
+npm run app         # 打出带命令行核心的 Every Free API.app，在 src-tauri/target/release/bundle/macos/
 ```
 
 更多截图见 [docs/screenshots](docs/screenshots)。详见 [apps/desktop/README.md](apps/desktop/README.md)、[ADR 0004](docs/adr/0004-desktop-app.md)、[开源组件清单](apps/desktop/CREDITS.md)。
@@ -153,7 +167,7 @@ npm run app         # 打出带命令行核心的 Agent Switch.app，在 src-tau
 npm test            # 单元测试和集成测试，无需联网
 npm run test:real   # 免费的真实测试：Treg、Monid、o11、ToolRouter 公开目录，实时比价，ToolRouter MCP 工具列表，
                     # 在临时配置目录中真实运行 claude mcp list、codex mcp list（另经 Codex app-server 调用一次工具）和 pi mcp list
-AGENT_SWITCH_REAL_CONVERSATION=1 npm run test:real   # 另外用已登录的 Codex 和 Pi 各做一次简短对话，让模型调用 Mock 工具
+EVERY_FREE_API_REAL_CONVERSATION=1 npm run test:real   # 另外用已登录的 Codex 和 Pi 各做一次简短对话，让模型调用 Mock 工具
                     # （会用掉账号额度；不改配置文件，测试前后比对哈希）
 ```
 

@@ -78,7 +78,8 @@ beforeAll(() => {
 });
 afterAll(() => {
   if (!HAVE) return;
-  fs.rmSync(tmp, { recursive: true, force: true });
+  // A client's child process (e.g. the gateway Codex started) can still be writing into tmp for a moment.
+  fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   expect(stamp(), "a real client config changed").toEqual(before);
 });
 
