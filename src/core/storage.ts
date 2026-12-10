@@ -41,6 +41,9 @@ export class Storage {
     if (file !== ":memory:") ensureDir(path.dirname(file));
     this.db = new DatabaseSync(file);
     if (file !== ":memory:") fs.chmodSync(file, 0o600); // call log lives here
+    // Several CLI processes may open the file at once (the desktop app loads pages in parallel):
+    // wait for the lock instead of failing with "database is locked".
+    this.db.exec("PRAGMA busy_timeout = 5000;");
     this.db.exec(`
       PRAGMA journal_mode = WAL;
       CREATE TABLE IF NOT EXISTS tools (
@@ -89,7 +92,7 @@ export class Storage {
 
   /** Replace every indexed tool of `provider` with `tools`. */
   replaceProviderTools(provider: string, tools: ToolInfo[]): void {
-    this.db.exec("BEGIN");
+    this.db.exec("BEGIN IMMEDIATE"); // take the write lock up front; a deferred read-then-write can fail with SQLITE_BUSY
     try {
       const old = this.db.prepare("SELECT rowid FROM tools WHERE provider = ?").all(provider) as Array<{ rowid: number }>;
       const delFts = this.db.prepare("DELETE FROM tools_fts WHERE rowid = ?");
@@ -105,7 +108,7 @@ export class Storage {
 
   /** Insert or update single tools (used to cache remote search results). */
   upsertTools(provider: string, tools: ToolInfo[]): void {
-    this.db.exec("BEGIN");
+    this.db.exec("BEGIN IMMEDIATE"); // take the write lock up front; a deferred read-then-write can fail with SQLITE_BUSY
     try {
       for (const t of tools) {
         const row = this.db.prepare("SELECT rowid FROM tools WHERE provider = ? AND name = ?").get(provider, t.name) as
