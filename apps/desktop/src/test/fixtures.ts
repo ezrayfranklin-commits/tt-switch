@@ -1,4 +1,7 @@
 import type {
+  CallLog,
+  ConfigImportResult,
+  LogsSummary,
   BudgetView,
   ClientStatus,
   ImportReport,
@@ -225,4 +228,41 @@ export const paidDetail: ToolDetail = {
   billing: "paid",
   priceUsd: 0.04,
   inputSchema: { type: "object", properties: { prompt: { type: "string" } }, required: ["prompt"] },
+}
+
+const at = (iso: string) => new Date(iso).toISOString()
+
+/** Three log rows: a paid success, a needs-key block and a failure. Newest first, like `logs --json`. */
+export const logs: CallLog[] = [
+  { id: 3, ts: at("2026-12-10T10:00:00Z"), provider: "treg", tool: "x.search", status: "blocked", reason: "lookup: needs_key: no key", cost_usd: null, cost_source: null, duration_ms: null, request_id: "req-3", attempt: 1, code: "needs_key" },
+  { id: 2, ts: at("2026-12-10T09:00:00Z"), provider: "mock", tool: "image.generate", status: "ok", reason: null, cost_usd: 0.04, cost_source: "manual", duration_ms: 12, request_id: "req-2", attempt: 2, code: null },
+  { id: 1, ts: at("2026-12-09T09:00:00Z"), provider: "mock", tool: "echo", status: "error", reason: "bad args", cost_usd: null, cost_source: null, duration_ms: 3, request_id: null, attempt: null, code: null },
+]
+
+export const logsSummary: LogsSummary = {
+  window: "month",
+  totalCalls: 3,
+  okCalls: 1,
+  errorCalls: 1,
+  blockedCalls: 1,
+  freeCalls: 2,
+  paidCalls: 1,
+  totalCostUsd: 0.04,
+  byProvider: [
+    { provider: "mock", calls: 2, costUsd: 0.04 },
+    { provider: "treg", calls: 1, costUsd: 0 },
+  ],
+  byDay: [
+    { day: "2026-12-09", ok: 0, error: 1, blocked: 0, costUsd: 0 },
+    { day: "2026-12-10", ok: 1, error: 0, blocked: 1, costUsd: 0.04 },
+  ],
+}
+
+export const importPreview: ConfigImportResult = {
+  changed: true,
+  dryRun: true,
+  backup: null,
+  providersCount: 2,
+  missingKeys: ["treg"],
+  diff: { providersAdded: ["treg"], providersRemoved: [], providersChanged: ["mock"], routingChanged: true, budgetChanged: false },
 }

@@ -170,3 +170,74 @@ export function routeSummary(r: RouteLike): string {
   ].filter(Boolean)
   return `现在没有可调用的供应商。${hints.length ? `候选里 ${hints.join("、")}，点行尾按钮处理后会立即重新比价。` : "调整策略或供应商设置后再试。"}`
 }
+
+/** Result badge of a log row. */
+export const LOG_STATUS: Record<string, { label: string; variant: "default" | "secondary" | "destructive" | "outline" }> = {
+  ok: { label: "成功", variant: "secondary" },
+  error: { label: "失败", variant: "destructive" },
+  blocked: { label: "已拦截", variant: "outline" },
+}
+
+/** Why a call was blocked, by the code the core stored with it (policy codes and route candidate statuses). */
+const LOG_BLOCK_REASON: Record<string, string> = {
+  disabled_by_user: "你在工具列表里关掉了这个工具，所以没有调用。",
+  needs_key: "还没填这个供应商的 Key，所以没有调用。",
+  paid_not_authorized: "这是付费工具，这个供应商还没开启付费调用。",
+  price_unknown: "这是付费工具，但没有公开单价。为避免意外扣费，一律不调用。",
+  billing_unknown: "不知道这个工具是否收费。为避免意外扣费，一律不调用。",
+  over_cap: "价格高于单次调用上限（供应商自己的上限或全局单次上限）。",
+  over_budget: "这次调用会超出剩余的总预算。",
+  not_free: "试运行只运行免费工具，这个工具不是免费的。",
+  unavailable: "供应商目录里找不到这个工具，或它暂时不可用。",
+  excluded_by_strategy: "当前的路由策略不使用这个供应商。",
+  single_platform: "只有一个平台提供这个能力，不参与自动路由。",
+}
+
+/** The log row's outcome in plain Chinese, from its status, code and cost (never the CLI's English reason). */
+export function logReason(l: { status: string; code?: string | null; cost_usd: number | null }): string {
+  if (l.status === "ok") return l.cost_usd ? `调用成功，花费 ${money(l.cost_usd)}。` : "调用成功，没有花钱。"
+  if (l.status === "error") return "调用失败：参数不对、供应商返回了错误，或网络出错。没有成功的调用不计花费。"
+  return (l.code && LOG_BLOCK_REASON[l.code]) || "被安全规则拦下，没有调用（这条是旧记录，没有保存具体原因）。"
+}
+
+/** One-click fixes for a blocked log row: each opens the page where the setting lives. */
+export type LogFix = "key" | "paid" | "cap" | "budget" | "tool"
+export const LOG_FIX: Record<LogFix, { label: string; href: string }> = {
+  key: { label: "去填该供应商的 Key", href: "#providers" },
+  paid: { label: "去开启该供应商付费授权", href: "#providers" },
+  cap: { label: "去调高该供应商单次上限", href: "#providers" },
+  budget: { label: "去提高预算", href: "#settings" },
+  tool: { label: "去重新打开这个工具", href: "#tools" },
+}
+
+export function logFixes(l: { status: string; code?: string | null }): LogFix[] {
+  if (l.status !== "blocked") return []
+  switch (l.code) {
+    case "needs_key":
+      return ["key"]
+    case "paid_not_authorized":
+      return ["paid"]
+    case "over_cap":
+      return ["cap", "budget"]
+    case "over_budget":
+      return ["budget"]
+    case "disabled_by_user":
+      return ["tool"]
+    default:
+      return []
+  }
+}
+
+/** File name for an exported config, e.g. every-free-api-config-2026-12-11-1530.json (the bridge accepts only this shape). */
+export function exportFileName(d = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, "0")
+  return `every-free-api-config-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`
+}
+
+/** A failed config import in plain Chinese (the CLI's checks are in English). */
+export function importErrorText(message: string): string {
+  if (/not valid JSON/i.test(message)) return "这个文件不是有效的 JSON，可能不是 Every Free API 导出的配置。"
+  if (/redacted value/i.test(message)) return "文件里有被打码的内容（***），请换成原来的值后再导入。"
+  if (/Invalid config|must be/i.test(message)) return "这不是有效的 Every Free API 配置文件，可能来自其他软件，或被改坏了。当前配置没有变化。"
+  return "导入失败，当前配置没有变化。"
+}

@@ -53,7 +53,13 @@ export async function mockApiModule(importOriginal: () => Promise<typeof import(
       setStrategy: vi.fn(async () => f.strategy),
       budget: vi.fn(async () => f.budget),
       setBudget: vi.fn(async () => ({})),
-      logs: vi.fn(async () => []),
+      clearBudget: vi.fn(async () => ({})),
+      logs: vi.fn(async () => f.logs),
+      logsSummary: vi.fn(async () => f.logsSummary),
+      saveConfigExport: vi.fn(async (name: string) => `/Users/x/Downloads/${name}`),
+      configImport: vi.fn(async (_text: string, dryRun: boolean) =>
+        dryRun ? f.importPreview : { ...f.importPreview, dryRun: false, backup: "/Users/x/.every-free-api/backups/config.json.20261211.bak" },
+      ),
       bridgeInfo: vi.fn(async () => null),
     },
   }

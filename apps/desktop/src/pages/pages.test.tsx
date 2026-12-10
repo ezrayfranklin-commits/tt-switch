@@ -9,11 +9,11 @@ import { ThemeProvider } from "@/components/theme-provider"
 import { Toaster } from "@/components/ui/sonner"
 import { api } from "@/lib/api"
 import { ClientsPage } from "@/pages/clients"
-import { callsPerDay } from "@/pages/logs"
+import { LogsPage, chartRows, filterLogs } from "@/pages/logs"
 import { ProvidersPage } from "@/pages/providers"
-import { SettingsPage } from "@/pages/settings"
+import { SettingsPage, displayOrder } from "@/pages/settings"
 import { RouteView, ToolsPage } from "@/pages/tools"
-import { budget, clients, codexBackups, paidDetail, providers, route, routeKeyed, routeNeedsKey } from "@/test/fixtures"
+import { budget, clients, codexBackups, logs, strategy, paidDetail, providers, route, routeKeyed, routeNeedsKey } from "@/test/fixtures"
 import { renderWithQuery } from "@/test/render"
 
 vi.mock("@/lib/api", async (importOriginal) => (await import("@/test/mock-api")).mockApiModule(importOriginal as never))
@@ -404,8 +404,17 @@ describe("Budget", () => {
   })
 })
 
+const settings = () =>
+  renderWithQuery(
+    <ThemeProvider>
+      <SettingsPage />
+      <Toaster />
+    </ThemeProvider>,
+  )
+
 describe("Settings", () => {
-  it("shows the bundled CLI and the copy clients run, without a Node path", async () => {
+  it("keeps the core connection details in a closed 开发者与诊断信息 section", async () => {
+    const user = userEvent.setup()
     vi.mocked(api.bridgeInfo).mockResolvedValueOnce({
       mode: "standalone",
       node: null,
@@ -417,28 +426,142 @@ describe("Settings", () => {
       codex_home: null,
       pi_dir: null,
     })
-    renderWithQuery(
-      <ThemeProvider>
-        <SettingsPage />
-      </ThemeProvider>,
-    )
+    settings()
+    expect(await screen.findByText("开发者与诊断信息")).toBeInTheDocument()
+    expect(screen.queryByText(/随应用附带的 CLI/)).not.toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "展开" }))
     expect(await screen.findByText(/随应用附带的 CLI/)).toBeInTheDocument()
     expect(screen.getByText(/客户端启动的副本: \/Users\/x\/.every-free-api\/bin\/every-free-api/)).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "在访达中打开数据目录" })).toBeInTheDocument()
     expect(screen.queryByText(/^node:/)).not.toBeInTheDocument()
+  })
+
+  it("reorders providers with the arrows and saves the order with the strategy and attempts", async () => {
+    const user = userEvent.setup()
+    settings()
+    const order = await screen.findByRole("region", { name: "供应商顺序" })
+    await waitFor(() => expect(within(order).getByText("Monid")).toBeInTheDocument())
+    expect(screen.getByRole("button", { name: "保存路由设置" })).toBeDisabled()
+    await user.click(within(order).getByRole("button", { name: "上移 Treg" }))
+    await user.click(screen.getByRole("radio", { name: /手动顺序/ }))
+    await user.click(screen.getByRole("button", { name: "保存路由设置" }))
+    await waitFor(() =>
+      expect(api.setStrategy).toHaveBeenCalledWith({ strategy: "manual", maxAttempts: undefined, providerOrder: ["treg", "mock", "monid", "fs"] }),
+    )
+  })
+
+  it("manual order without a saved list is highlighted and saving writes every provider", async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.strategy).mockResolvedValueOnce({ ...strategy, strategy: "manual" })
+    settings()
+    const order = await screen.findByRole("region", { name: "供应商顺序" })
+    expect(await within(order).findAllByText("保存后加入")).toHaveLength(4)
+    expect(within(order).getByText("手动顺序按这里依次尝试")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "保存路由设置" }))
+    await waitFor(() =>
+      expect(api.setStrategy).toHaveBeenCalledWith({ strategy: undefined, maxAttempts: undefined, providerOrder: ["mock", "treg", "monid", "fs"] }),
+    )
+  })
+
+  it("clears every global limit only after confirming", async () => {
+    const user = userEvent.setup()
+    settings()
+    await user.click(await screen.findByRole("button", { name: "清空所有上限" }))
+    expect(api.clearBudget).not.toHaveBeenCalled()
+    await user.click(await screen.findByRole("button", { name: "清空" }))
+    await waitFor(() => expect(api.clearBudget).toHaveBeenCalled())
+  })
+
+  it("exports to Downloads and says the file has no keys", async () => {
+    const user = userEvent.setup()
+    settings()
+    await user.click(await screen.findByRole("button", { name: /导出配置/ }))
+    await waitFor(() => expect(api.saveConfigExport).toHaveBeenCalledWith(expect.stringMatching(/^every-free-api-config-[\d-]+\.json$/)))
+    expect(await screen.findByText(/~\/Downloads\/every-free-api-config-.*文件里没有 Key/)).toBeInTheDocument()
+  })
+
+  it("previews an imported file's changes, then imports and names the backup", async () => {
+    const user = userEvent.setup()
+    settings()
+    const text = '{"version":1,"providers":[]}'
+    await user.upload(await screen.findByLabelText("选择配置文件"), new File([text], "old.json", { type: "application/json" }))
+    expect(await screen.findByText("用「old.json」替换当前配置？")).toBeInTheDocument()
+    expect(api.configImport).toHaveBeenCalledWith(text, true)
+    expect(screen.getByText("新增供应商：treg")).toBeInTheDocument()
+    expect(screen.getByText("路由策略或供应商顺序会改变")).toBeInTheDocument()
+    expect(screen.getByText(/导入后需要重新填写 Key：treg/)).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "导入" }))
+    await waitFor(() => expect(api.configImport).toHaveBeenCalledWith(text, false))
+    expect(await screen.findByText(/已备份到 ~\/.every-free-api\/backups\//)).toBeInTheDocument()
+  })
+
+  it("explains a bad file in Chinese and changes nothing", async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.configImport).mockRejectedValueOnce(new Error("Config is not valid JSON"))
+    settings()
+    await user.upload(await screen.findByLabelText("选择配置文件"), new File(["nope"], "x.json", { type: "application/json" }))
+    expect(await screen.findByText(/不是有效的 JSON/)).toBeInTheDocument()
+    expect(api.configImport).toHaveBeenCalledTimes(1)
+  })
+
+  it("orders saved providers first and appends new ones", () => {
+    expect(displayOrder(["treg", "gone", "mock"], [{ id: "mock" }, { id: "treg" }, { id: "fs" }])).toEqual(["treg", "mock", "fs"])
   })
 })
 
-describe("callsPerDay", () => {
-  it("groups calls by local day, oldest first, counting blocked calls apart", () => {
-    const at = (d: string) => new Date(d).toISOString()
-    const rows = callsPerDay([
-      { id: 3, ts: at("2026-12-10T10:00:00"), provider: "m", tool: "a", status: "blocked", reason: "x", cost_usd: null, cost_source: null, duration_ms: null, request_id: null, attempt: null },
-      { id: 2, ts: at("2026-12-10T09:00:00"), provider: "m", tool: "a", status: "ok", reason: null, cost_usd: 0.04, cost_source: "manual", duration_ms: 3, request_id: null, attempt: 1 },
-      { id: 1, ts: at("2026-12-09T09:00:00"), provider: "m", tool: "a", status: "ok", reason: null, cost_usd: 0, cost_source: "manual", duration_ms: 3, request_id: null, attempt: 1 },
+describe("Logs", () => {
+  it("shows spend, call counts and per-provider spend without a budget form", async () => {
+    renderWithQuery(<LogsPage />)
+    expect(await screen.findByText("各供应商花费（每月）")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "修改预算" })).toHaveAttribute("href", "#settings")
+    expect(screen.queryByRole("button", { name: "保存预算" })).not.toBeInTheDocument()
+    await waitFor(() => expect(api.logsSummary).toHaveBeenCalledWith("month"))
+    expect(await screen.findByText("已拦截 1")).toBeInTheDocument()
+    expect(screen.getByText(/\$0\.04 · 2 次/)).toBeInTheDocument()
+  })
+
+  it("filters rows by status and keyword", async () => {
+    const user = userEvent.setup()
+    renderWithQuery(<LogsPage />)
+    expect(await screen.findByText("显示 3 / 3 条（最近 200 条）")).toBeInTheDocument()
+    await user.type(screen.getByLabelText("搜索日志"), "req-2")
+    expect(screen.getByText("显示 1 / 3 条（最近 200 条）")).toBeInTheDocument()
+  })
+
+  it("opens a row in a Chinese details sheet with a one-click fix for a blocked call", async () => {
+    const user = userEvent.setup()
+    renderWithQuery(<LogsPage />)
+    await user.click(await screen.findByRole("row", { name: "查看 treg/x.search 的详情" }))
+    const sheet = await screen.findByRole("dialog")
+    expect(within(sheet).getByText("调用详情")).toBeInTheDocument()
+    expect(within(sheet).getByText("还没填这个供应商的 Key，所以没有调用。")).toBeInTheDocument()
+    expect(within(sheet).getByText("req-3")).toBeInTheDocument()
+    expect(within(sheet).getByRole("link", { name: "去填该供应商的 Key" })).toHaveAttribute("href", "#providers")
+    expect(within(sheet).queryByText(/needs_key|no key/)).not.toBeInTheDocument()
+  })
+
+  it("details of a retried paid call name the attempt and the price source", async () => {
+    const user = userEvent.setup()
+    renderWithQuery(<LogsPage />)
+    await user.click(await screen.findByRole("row", { name: "查看 mock/image.generate 的详情" }))
+    const sheet = await screen.findByRole("dialog")
+    expect(within(sheet).getByText(/第 2 次尝试/)).toBeInTheDocument()
+    expect(within(sheet).getByText("手动标注")).toBeInTheDocument()
+    expect(within(sheet).getByText("12 ms")).toBeInTheDocument()
+    expect(within(sheet).queryByRole("link")).not.toBeInTheDocument()
+  })
+})
+
+describe("chartRows and filterLogs", () => {
+  it("labels UTC days as M/D and keeps the order", () => {
+    expect(chartRows([{ day: "2026-12-09", ok: 1, error: 0, blocked: 2, costUsd: 0.1 }])).toEqual([
+      { day: "12/9", ok: 1, error: 0, blocked: 2, costUsd: 0.1 },
     ])
-    expect(rows).toEqual([
-      { day: "12/9", calls: 1, blocked: 0, cost: 0 },
-      { day: "12/10", calls: 1, blocked: 1, cost: 0.04 },
-    ])
+  })
+
+  it("combines the status, provider and keyword filters", () => {
+    expect(filterLogs(logs, { status: "blocked", provider: "all", keyword: "" }).map((l) => l.id)).toEqual([3])
+    expect(filterLogs(logs, { status: "all", provider: "mock", keyword: "ECHO" }).map((l) => l.id)).toEqual([1])
+    expect(filterLogs(logs, { status: "ok", provider: "treg", keyword: "" })).toEqual([])
   })
 })
