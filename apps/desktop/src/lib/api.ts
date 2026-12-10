@@ -10,10 +10,13 @@ export type Billing = "free" | "paid" | "unknown"
 export type Strategy = "free-only" | "free-first" | "lowest-cost" | "manual"
 export type BudgetWindow = "day" | "month" | "all"
 
+export type ToolPolicyMode = "all" | "allowlist" | "denylist"
+
 export interface ProviderStatus {
   id: string
   name: string
   kind: string
+  description?: string
   enabled: boolean
   billing: string
   paidAllowed: boolean
@@ -21,8 +24,15 @@ export interface ProviderStatus {
   needsKey: boolean
   hasKey: boolean | null
   keyRef: string
+  /** Where the key comes from. Key values never reach the app, only `keyHint` (e.g. "••••7f2a"). */
+  keySource?: "none" | "store" | "env"
+  keyEnvName?: string | null
+  keyHint?: string | null
   signupUrl: string | null
+  docsUrl?: string | null
   endpoint: string | null
+  toolPolicy?: { mode: ToolPolicyMode; tools: string[] }
+  indexedToolCount?: number
   canTest: boolean
   canBalance: boolean
   methods: string[]
@@ -30,11 +40,58 @@ export interface ProviderStatus {
   error?: string
 }
 
+export interface ProviderPreset {
+  kind: string
+  defaultId: string
+  name: string
+  description: string
+  endpoint?: string
+  authMethod: string
+  /** Set when the preset takes an API key (its default environment variable). */
+  keyEnv?: string
+  signupUrl?: string
+  docsUrl?: string
+}
+
+/** ok: works (key verified when keyChecked). warning_no_key: reachable, but no key yet. */
+export type TestStatus = "ok" | "warning_no_key" | "auth_failed" | "network_error"
+
 export interface TestResult {
   id: string
   supported: boolean
   ok: boolean
+  status: TestStatus
+  keyChecked: boolean
+  balanceUsd?: number | null
   message: string
+}
+
+/** Form values for adding or changing a provider. `key` goes over stdin only, never into the arguments. */
+export interface ProviderInput {
+  preset: string
+  id?: string
+  name?: string
+  endpoint?: string
+  /** "keep" leaves the saved key as it is (edit only). */
+  keyMode: "keep" | "store" | "env" | "clear" | "none"
+  key?: string
+  keyEnv?: string
+  allowPaid: boolean
+  maxCostUsd?: number
+  billing?: Billing | "default"
+  /** mcp only. */
+  transport?: { type: "stdio"; command: string; args: string[] } | { type: "http" | "sse"; url: string }
+  /** mcp only: env vars (stdio) and headers (HTTP); sent over stdin. Undefined keeps the saved ones (edit). */
+  secrets?: { env: Record<string, string>; headers: Record<string, string> }
+}
+
+export interface ImportReport {
+  client: ClientId
+  dryRun: boolean
+  file: string
+  markedFree: boolean
+  imported: Array<{ id: string; name: string; from: string; transport: string }>
+  skipped: Array<{ name: string; reason: string }>
 }
 
 export interface BalanceResult {
@@ -199,7 +256,7 @@ export interface BridgeInfo {
 
 export class NotInDesktopError extends Error {
   constructor() {
-    super("请在 Every Free API 桌面应用中打开（npm run tauri dev）")
+    super("请在 Every Free API 桌面应用中打开")
   }
 }
 
@@ -210,8 +267,63 @@ export async function cli<T>(args: string[]): Promise<T> {
   return JSON.parse(raw) as T
 }
 
+/** Same, with `stdin` written to the CLI's standard input (keys and other secrets; never in `args`). */
+export async function cliStdin<T>(args: string[], stdin: string): Promise<T> {
+  if (!isTauri()) throw new NotInDesktopError()
+  const raw = await invoke<string>("every_free_api_stdin", { args, stdin })
+  return JSON.parse(raw) as T
+}
+
+/**
+ * CLI arguments for `provider add` / `provider set`, plus what goes over stdin.
+ * At most one of the key and the MCP secrets is sent (both use stdin), and neither ever lands in `args`.
+ */
+export function providerArgs(input: ProviderInput, mode: "add" | "set", id?: string): { args: string[]; stdin: string | null } {
+  const args = mode === "add" ? ["provider", "add", input.preset] : ["provider", "set", id ?? input.id ?? ""]
+  if (mode === "add" && input.id) args.push("--id", input.id)
+  if (input.name) args.push("--name", input.name)
+  if (input.endpoint) args.push("--endpoint", input.endpoint)
+  let stdin: string | null = null
+  if (input.keyMode === "store" && input.key) {
+    args.push("--key-stdin")
+    stdin = input.key
+  } else if (input.keyMode === "env" && input.keyEnv) args.push("--key-env", input.keyEnv)
+  else if (input.keyMode === "clear" && mode === "set") args.push("--clear-key")
+  if (input.allowPaid) args.push("--allow-paid", "--max-cost-usd", String(input.maxCostUsd ?? 0))
+  else if (mode === "set") args.push("--no-allow-paid")
+  if (input.billing && (mode === "set" || input.billing !== "default")) args.push("--billing", input.billing)
+  if (mode === "add" && input.transport) {
+    if (input.transport.type === "stdio") {
+      args.push("--command", input.transport.command)
+      for (const a of input.transport.args) args.push(`--arg=${a}`)
+    } else args.push("--url", input.transport.url, "--transport", input.transport.type)
+  }
+  const s = input.secrets
+  if (s && stdin === null && (mode === "set" || Object.keys(s.env).length || Object.keys(s.headers).length)) {
+    args.push("--secrets-stdin")
+    stdin = JSON.stringify(s)
+  }
+  return { args, stdin }
+}
+
+async function writeProvider(input: ProviderInput, mode: "add" | "set", id?: string) {
+  const { args, stdin } = providerArgs(input, mode, id)
+  const r = stdin === null ? await cli<{ provider: ProviderStatus }>(args) : await cliStdin<{ provider: ProviderStatus }>(args, stdin)
+  return r.provider
+}
+
 export const api = {
   providers: () => cli<ProviderStatus[]>(["provider", "status"]),
+  presets: () => cli<ProviderPreset[]>(["provider", "presets"]),
+  addProvider: (input: ProviderInput) => writeProvider(input, "add"),
+  updateProvider: (id: string, input: ProviderInput) => writeProvider(input, "set", id),
+  setEnabled: (id: string, enabled: boolean) =>
+    cli<{ provider: ProviderStatus }>(["provider", "set", id, enabled ? "--enable" : "--disable"]).then((r) => r.provider),
+  removeProvider: (id: string) => cli<{ id: string; removed: boolean; secretsDeleted: boolean }>(["provider", "remove", id]),
+  importPreview: (client: ClientId) => cli<ImportReport>(["import", client, "--dry-run"]),
+  importServers: (client: ClientId, names: string[], markFree: boolean) =>
+    cli<ImportReport>(["import", client, ...names.map((n) => `--only=${n}`), ...(markFree ? ["--mark-free"] : [])]),
+  openDataDir: () => (isTauri() ? invoke<string>("open_data_dir") : Promise.reject(new NotInDesktopError())),
   testProvider: (id: string) => cli<TestResult>(["provider", "test", id]),
   balance: (id: string) => cli<BalanceResult>(["provider", "balance", id]),
   clients: () => cli<ClientStatus[]>(["clients"]),

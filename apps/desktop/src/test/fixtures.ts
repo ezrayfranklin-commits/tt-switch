@@ -1,4 +1,4 @@
-import type { BudgetView, ClientStatus, ProviderStatus, RouteResult, StrategySettings } from "@/lib/api"
+import type { BudgetView, ClientStatus, ImportReport, ProviderPreset, ProviderStatus, RouteResult, StrategySettings } from "@/lib/api"
 
 export const providers: ProviderStatus[] = [
   {
@@ -12,6 +12,9 @@ export const providers: ProviderStatus[] = [
     needsKey: false,
     hasKey: null,
     keyRef: "none",
+    keySource: "none",
+    keyEnvName: null,
+    keyHint: null,
     signupUrl: null,
     endpoint: null,
     canTest: true,
@@ -30,6 +33,9 @@ export const providers: ProviderStatus[] = [
     needsKey: true,
     hasKey: false,
     keyRef: "env:TREG_TOKEN (not set)",
+    keySource: "env",
+    keyEnvName: "TREG_TOKEN",
+    keyHint: null,
     signupUrl: "https://treg.to",
     endpoint: "https://treg.to",
     canTest: true,
@@ -37,7 +43,70 @@ export const providers: ProviderStatus[] = [
     methods: ["searchTools", "testConnection", "getBalance"],
     importedFrom: null,
   },
+  {
+    id: "monid",
+    name: "Monid",
+    kind: "monid",
+    enabled: true,
+    billing: "default",
+    paidAllowed: false,
+    maxCostPerCallUsd: null,
+    needsKey: true,
+    hasKey: true,
+    keyRef: "stored",
+    keySource: "store",
+    keyEnvName: "MONID_API_KEY",
+    keyHint: "••••7f2a",
+    signupUrl: "https://monid.ai",
+    endpoint: "https://api.monid.ai",
+    canTest: true,
+    canBalance: true,
+    methods: ["searchTools", "testConnection", "getBalance"],
+    importedFrom: null,
+  },
+  {
+    id: "fs",
+    name: "fs",
+    kind: "mcp",
+    enabled: false,
+    billing: "unknown",
+    paidAllowed: false,
+    maxCostPerCallUsd: null,
+    needsKey: false,
+    hasKey: null,
+    keyRef: "none",
+    keySource: "none",
+    keyEnvName: null,
+    keyHint: null,
+    signupUrl: null,
+    endpoint: "stdio: npx -y server-filesystem",
+    canTest: true,
+    canBalance: false,
+    methods: ["listTools", "testConnection"],
+    importedFrom: "claude-code:user:fs",
+  },
 ]
+
+export const presets: ProviderPreset[] = [
+  { kind: "mock", defaultId: "mock", name: "Mock", description: "Offline fake data", authMethod: "none" },
+  { kind: "treg", defaultId: "treg", name: "Treg", description: "Tool gateway", endpoint: "https://treg.to", authMethod: "header", keyEnv: "TREG_TOKEN", signupUrl: "https://treg.to" },
+  { kind: "monid", defaultId: "monid", name: "Monid", description: "Data APIs", endpoint: "https://api.monid.ai", authMethod: "bearer", keyEnv: "MONID_API_KEY", signupUrl: "https://monid.ai" },
+  { kind: "o11", defaultId: "o11", name: "o11", description: "Tools", authMethod: "bearer", keyEnv: "O11_API_KEY", signupUrl: "https://go.o11.ai/connect" },
+  { kind: "toolrouter", defaultId: "toolrouter", name: "ToolRouter", description: "Tools", authMethod: "bearer", keyEnv: "TOOLROUTER_API_KEY", signupUrl: "https://toolrouter.com/dashboard/api-keys" },
+  { kind: "mcp", defaultId: "mcp", name: "MCP server", description: "Any MCP server", authMethod: "none" },
+]
+
+export const claudeImport: ImportReport = {
+  client: "claude",
+  dryRun: true,
+  file: "/Users/x/.claude.json",
+  markedFree: false,
+  imported: [
+    { id: "fs", name: "fs", from: "claude-code:user:fs", transport: "stdio" },
+    { id: "web", name: "web", from: "claude-code:user:web", transport: "http" },
+  ],
+  skipped: [{ name: "every-free-api", reason: "this is Every Free API itself (or its old name, Agent Switch)" }],
+}
 
 export const codexBackups = ["/tmp/as/backups/codex-config.toml.2026-12-09T10-00-02Z.bak", "/tmp/as/backups/codex-config.toml.2026-12-09T09-00-01Z.bak"]
 

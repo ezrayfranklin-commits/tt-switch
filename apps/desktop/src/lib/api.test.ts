@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
-import { cli, NotInDesktopError, usd } from "./api"
+import { cli, NotInDesktopError, providerArgs, usd } from "./api"
+import { shortPath } from "./paths"
 
 describe("usd", () => {
   it("formats unknown, free and paid prices", () => {
@@ -15,5 +16,50 @@ describe("usd", () => {
 describe("cli", () => {
   it("refuses to run outside the desktop app", async () => {
     await expect(cli(["provider", "status"])).rejects.toBeInstanceOf(NotInDesktopError)
+  })
+})
+
+describe("providerArgs", () => {
+  it("sends the key over stdin only", () => {
+    const r = providerArgs({ preset: "monid", keyMode: "store", key: "sk-secret-1234", allowPaid: true, maxCostUsd: 0.05 }, "add")
+    expect(r.args).toEqual(["provider", "add", "monid", "--key-stdin", "--allow-paid", "--max-cost-usd", "0.05"])
+    expect(r.args.join(" ")).not.toContain("sk-secret")
+    expect(r.stdin).toBe("sk-secret-1234")
+  })
+
+  it("keeps, clears or points at an env var when editing", () => {
+    expect(providerArgs({ preset: "monid", keyMode: "keep", allowPaid: false }, "set", "monid")).toEqual({
+      args: ["provider", "set", "monid", "--no-allow-paid"],
+      stdin: null,
+    })
+    expect(providerArgs({ preset: "monid", keyMode: "clear", allowPaid: false }, "set", "monid").args).toContain("--clear-key")
+    expect(providerArgs({ preset: "monid", keyMode: "env", keyEnv: "MY_KEY", allowPaid: false }, "set", "monid").args).toEqual([
+      "provider", "set", "monid", "--key-env", "MY_KEY", "--no-allow-paid",
+    ])
+  })
+
+  it("adds an MCP server with its secrets on stdin", () => {
+    const r = providerArgs(
+      {
+        preset: "mcp",
+        keyMode: "none",
+        allowPaid: false,
+        billing: "free",
+        transport: { type: "stdio", command: "npx", args: ["-y", "pkg"] },
+        secrets: { env: { API_KEY: "v-secret" }, headers: {} },
+      },
+      "add",
+    )
+    expect(r.args).toEqual(["provider", "add", "mcp", "--billing", "free", "--command", "npx", "--arg=-y", "--arg=pkg", "--secrets-stdin"])
+    expect(JSON.parse(r.stdin!)).toEqual({ env: { API_KEY: "v-secret" }, headers: {} })
+  })
+})
+
+describe("shortPath", () => {
+  it("shortens home folders only", () => {
+    expect(shortPath("/Users/ezra/.claude.json")).toBe("~/.claude.json")
+    expect(shortPath("/home/ezra/.codex/config.toml")).toBe("~/.codex/config.toml")
+    expect(shortPath("C:\\Users\\ezra\\.claude.json")).toBe("~\\.claude.json")
+    expect(shortPath("/tmp/claude/.claude.json")).toBe("/tmp/claude/.claude.json")
   })
 })
