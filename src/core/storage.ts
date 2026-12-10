@@ -28,6 +28,19 @@ export interface CallSummary {
   byDay: Array<{ day: string; ok: number; error: number; blocked: number; costUsd: number }>;
 }
 
+/** Run `fn`, retrying for up to ~10 s while SQLite reports the database as locked or busy. */
+function retryWhileBusy(fn: () => void): void {
+  const pause = new Int32Array(new SharedArrayBuffer(4));
+  for (let i = 0; ; i++) {
+    try {
+      return fn();
+    } catch (e) {
+      if (i >= 100 || !/database is locked|SQLITE_BUSY|database is busy/i.test(String((e as Error).message))) throw e;
+      Atomics.wait(pause, 0, 0, 100);
+    }
+  }
+}
+
 const round6 = (n: number) => Number(Number(n).toFixed(6));
 
 /**
@@ -44,8 +57,22 @@ export class Storage {
     // Several CLI processes may open the file at once (the desktop app loads pages in parallel):
     // wait for the lock instead of failing with "database is locked".
     this.db.exec("PRAGMA busy_timeout = 5000;");
+    // Switching a new file to WAL does not wait on busy_timeout, so retry while another process holds it.
+    retryWhileBusy(() => this.db.exec("PRAGMA journal_mode = WAL;"));
+    // Tables and added columns in one write transaction: a second process waits here, then sees the columns
+    // the first one added (otherwise both try ALTER TABLE and one fails with "duplicate column name").
+    retryWhileBusy(() => this.db.exec("BEGIN IMMEDIATE"));
+    try {
+      this.migrate();
+      this.db.exec("COMMIT");
+    } catch (e) {
+      this.db.exec("ROLLBACK");
+      throw e;
+    }
+  }
+
+  private migrate(): void {
     this.db.exec(`
-      PRAGMA journal_mode = WAL;
       CREATE TABLE IF NOT EXISTS tools (
         rowid INTEGER PRIMARY KEY,
         provider TEXT NOT NULL,

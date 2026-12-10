@@ -39,4 +39,18 @@ describe("parallel CLI processes", () => {
     const { stdout } = await run("node", [CLI, "logs", "--limit", "50", "--json"], { env });
     expect((JSON.parse(stdout) as unknown[]).length).toBe(6);
   }, 60_000);
+
+  // First launch: the provider list asks for providers, route order and this month's spend at once,
+  // so several processes create the database file together.
+  it("a brand-new data dir survives parallel first reads", async () => {
+    for (let round = 0; round < 5; round++) {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "efa-fresh-"));
+      const fresh = { ...env, EVERY_FREE_API_HOME: path.join(dir, "as") };
+      const jobs: string[][] = [];
+      for (let i = 0; i < 3; i++) jobs.push(["provider", "status", "--json"], ["strategy", "--json"], ["logs", "summary", "--window", "month", "--json"]);
+      const results = await Promise.allSettled(jobs.map((a) => run("node", [CLI, ...a], { env: fresh })));
+      const failed = results.flatMap((r, i) => (r.status === "rejected" ? [`${jobs[i].join(" ")}: ${String((r.reason as Error).message)}`] : []));
+      expect(failed).toEqual([]);
+    }
+  }, 60_000);
 });
