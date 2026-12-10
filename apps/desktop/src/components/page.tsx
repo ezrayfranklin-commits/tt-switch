@@ -1,10 +1,13 @@
-import type { ReactNode } from "react"
+import { createContext, useContext, type ReactNode } from "react"
 import { AlertCircleIcon, RefreshCwIcon } from "lucide-react"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { BlurFade } from "@/components/ui/blur-fade"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+
+/** True inside the app shell, whose top bar already shows the page title next to the back arrow. */
+export const InShellContext = createContext(false)
 
 /** Page layout: title row plus content. Composition of library parts only. */
 export function Page({
@@ -18,12 +21,13 @@ export function Page({
   actions?: ReactNode
   children: ReactNode
 }) {
+  const inShell = useContext(InShellContext)
   return (
     <div className="flex flex-col gap-6 p-6">
       <BlurFade duration={0.25} inView={false}>
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="space-y-1">
-            <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+            {inShell ? null : <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>}
             {description ? <p className="text-sm text-muted-foreground">{description}</p> : null}
           </div>
           {actions ? <div className="flex items-center gap-2">{actions}</div> : null}
