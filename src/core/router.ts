@@ -102,7 +102,8 @@ export function argsHash(target: string, args: unknown): string {
   return createHash("sha256").update(`${target}\n${stableJson(args)}`).digest("hex");
 }
 
-function windowStart(w: "day" | "month" | "all", now = new Date()): string | undefined {
+/** Start of the budget window (UTC), or undefined for "all". */
+export function windowStart(w: "day" | "month" | "all", now = new Date()): string | undefined {
   if (w === "all") return undefined;
   const d = w === "day" ? Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) : Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
   return new Date(d).toISOString();

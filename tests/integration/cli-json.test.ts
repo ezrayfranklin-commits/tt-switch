@@ -12,11 +12,18 @@ const CLI = path.join(ROOT, "dist/cli/index.js");
 let home: string;
 let env: NodeJS.ProcessEnv;
 
-function json(args: string[]): any {
-  const r = spawnSync(process.execPath, [CLI, ...args, "--json"], { env, encoding: "utf8" });
+function json(args: string[], input?: string): any {
+  const r = spawnSync(process.execPath, [CLI, ...args, "--json"], { env, encoding: "utf8", input });
   if (r.status !== 0) throw new Error(`${args.join(" ")} exited ${r.status}: ${r.stderr}`);
   return JSON.parse(r.stdout);
 }
+
+function run(args: string[], input?: string) {
+  return spawnSync(process.execPath, [CLI, ...args], { env, encoding: "utf8", input });
+}
+
+/** Fake key; never a real one. */
+const KEY = "treg_fake_0123456789abcdef7f2a";
 
 beforeAll(() => {
   execFileSync("npx", ["tsc", "-p", "tsconfig.json"], { cwd: ROOT, stdio: "inherit" });
@@ -95,5 +102,121 @@ describe("CLI --json outputs used by the desktop app", () => {
     spawnSync(process.execPath, [CLI, "call", "mock/echo", "--args", '{"text":"hi"}'], { env });
     const logs = json(["logs"]);
     expect(logs[0]).toMatchObject({ provider: "mock", tool: "echo", status: "ok" });
+  });
+
+  it("provider add/set/remove with keys from stdin and env (keys never printed)", () => {
+    const added = json(["provider", "add", "treg", "--key-stdin", "--endpoint", "http://127.0.0.1:9"], KEY + "\n");
+    expect(added.provider).toMatchObject({ id: "treg", kind: "treg", needsKey: true, hasKey: true, keySource: "store", keyHint: "••••7f2a", canBalance: true });
+    const secrets = path.join(home, ".every-free-api", "secrets.json");
+    expect(fs.statSync(secrets).mode & 0o777).toBe(0o600);
+    expect(JSON.parse(fs.readFileSync(secrets, "utf8"))["provider:treg:key"]).toBe(KEY);
+
+    // A dead local endpoint: structured network_error, no outside traffic, no key in the output.
+    const t = run(["provider", "test", "treg", "--json"]);
+    const tr = JSON.parse(t.stdout);
+    expect(tr).toMatchObject({ id: "treg", supported: true, ok: false, status: "network_error", keyChecked: false });
+
+    const replaced = json(["provider", "set", "treg", "--key-stdin"], "treg_fake_other_key_99999abcd\n");
+    expect(replaced.provider.keyHint).toBe("••••abcd");
+    const viaEnv = json(["provider", "set", "treg", "--key-env", "MY_TREG_KEY", "--name", "Treg main"]);
+    expect(viaEnv.provider).toMatchObject({ name: "Treg main", keySource: "env", keyEnvName: "MY_TREG_KEY", hasKey: false, keyHint: null });
+    expect(JSON.parse(fs.readFileSync(secrets, "utf8"))).not.toHaveProperty("provider:treg:key");
+    env.MY_TREG_KEY = KEY;
+    expect(json(["provider", "set", "treg"]).provider).toMatchObject({ hasKey: true, keyHint: "••••7f2a" });
+    expect(json(["provider", "set", "treg", "--clear-key"]).provider).toMatchObject({ keySource: "none", hasKey: false });
+
+    const paid = json(["provider", "set", "treg", "--allow-paid", "--max-cost-usd", "0.05", "--billing", "paid", "--disable"]);
+    expect(paid.provider).toMatchObject({ paidAllowed: true, maxCostPerCallUsd: 0.05, billing: "paid", enabled: false });
+    expect(run(["provider", "set", "treg", "--key-stdin", "--clear-key"], KEY).stderr).toMatch(/only one of/);
+    expect(run(["provider", "set", "treg", "--key-env", "1BAD"]).stderr).toMatch(/Invalid environment variable name/);
+    expect(run(["provider", "set", "mock", "--key-stdin"], KEY).stderr).toMatch(/does not take an API key/);
+
+    for (const args of [["provider", "status", "--json"], ["config", "export"]]) expect(run(args).stdout).not.toContain(KEY);
+    expect(json(["provider", "remove", "treg"])).toEqual({ id: "treg", removed: true, secretsDeleted: false });
+    expect(json(["provider", "status"]).map((p: { id: string }) => p.id)).toEqual(["mock"]);
+  });
+
+  it("missing key hint points at provider set --key-stdin", () => {
+    json(["provider", "add", "treg", "--key-env", "UNSET_TREG_VAR_X", "--endpoint", "http://127.0.0.1:9"]);
+    const r = JSON.parse(run(["provider", "test", "treg", "--json"]).stdout);
+    // The catalog search fails first on a dead endpoint; the no-key path is covered in tests/unit/treg.test.ts.
+    expect(r.status).toBe("network_error");
+    const b = run(["provider", "balance", "treg", "--json"]);
+    expect(b.stdout + b.stderr).toContain("every-free-api provider set treg --key-stdin");
+  });
+
+  it("per-tool switches: provider tools, search, describe and call", () => {
+    const before = json(["provider", "tools", "mock"]);
+    expect(before).toMatchObject({ provider: "mock", source: "local-index", toolPolicy: { mode: "all", tools: [] }, error: null });
+    expect(before.tools.find((t: { name: string }) => t.name === "echo")).toMatchObject({ id: "mock/echo", enabled: true, billing: "free" });
+
+    const off = json(["provider", "set", "mock", "--disable-tool", "echo"]);
+    expect(off.provider.toolPolicy).toEqual({ mode: "denylist", tools: ["echo"] });
+    expect(json(["provider", "tools", "mock"]).tools.find((t: { name: string }) => t.name === "echo").enabled).toBe(false);
+    expect(json(["search", "echo"]).hits.map((h: { id: string }) => h.id)).not.toContain("mock/echo");
+    const all = json(["search", "echo", "--include-disabled"]).hits.find((h: { id: string }) => h.id === "mock/echo");
+    expect(all).toMatchObject({ enabled: false });
+    const d = json(["describe", "mock/echo"]);
+    expect(d).toMatchObject({ id: "mock/echo", provider: "mock", billing: "free", enabled: false });
+    expect(d.disabledReason).toContain("--enable-tool echo");
+    const call = run(["call", "mock/echo", "--args", '{"text":"hi"}']);
+    expect(call.status).not.toBe(0);
+    expect(call.stdout + call.stderr).toMatch(/turned off by the user/);
+
+    const allow = json(["provider", "set", "mock", "--tool-mode", "allowlist", "--enable-tool", "weather.lookup"]);
+    expect(allow.provider.toolPolicy).toEqual({ mode: "allowlist", tools: ["weather.lookup"] });
+    expect(json(["describe", "mock/weather.lookup"]).enabled).toBe(true);
+    expect(json(["provider", "set", "mock", "--clear-tool-rules"]).provider.toolPolicy).toEqual({ mode: "all", tools: [] });
+    expect(run(["provider", "set", "mock", "--tool-mode", "bogus"]).status).not.toBe(0);
+  });
+
+  it("init, import and logs summary", () => {
+    expect(json(["init", "--no-import"])).toMatchObject({ created: false, addedMock: false, imported: [], skipped: [] });
+    fs.writeFileSync(
+      path.join(home, "claude", ".claude.json"),
+      JSON.stringify({ mcpServers: { files: { command: "node", args: ["x.js"], env: { FILES_TOKEN: "abcdef123456" } }, other: { url: "https://example.invalid/mcp", type: "http" } } }),
+    );
+    const dry = json(["import", "claude", "--dry-run"]);
+    expect(dry).toMatchObject({ client: "claude", dryRun: true });
+    expect(dry.imported.map((i: { id: string }) => i.id).sort()).toEqual(["files", "other"]);
+    expect(json(["provider", "status"]).map((p: { id: string }) => p.id)).toEqual(["mock"]);
+    const rep = json(["import", "claude", "--only", "files", "--only", "nope", "--mark-free"]);
+    expect(rep.imported).toEqual([{ id: "files", name: "files", from: "claude-code:user:files", transport: "stdio" }]);
+    expect(rep.skipped).toContainEqual({ name: "nope", reason: expect.stringContaining("not found") });
+    expect(json(["provider", "status"]).find((p: { id: string }) => p.id === "files")).toMatchObject({ billing: "free", kind: "mcp" });
+
+    run(["call", "mock/echo", "--args", '{"text":"hi"}']);
+    run(["call", "mock/echo", "--args", '{"text":"again"}']);
+    const s = json(["logs", "summary"]);
+    expect(s).toMatchObject({ window: "month", totalCalls: 2, okCalls: 2, freeCalls: 2, paidCalls: 0, totalCostUsd: 0 });
+    expect(s.byProvider).toEqual([{ provider: "mock", calls: 2, costUsd: 0 }]);
+    expect(s.byDay).toHaveLength(1);
+    expect(json(["logs", "list", "--limit", "1"])).toHaveLength(1);
+  });
+
+  it("config export has no keys; import validates and backs up first", () => {
+    json(["provider", "add", "treg", "--key-stdin"], KEY);
+    const exported = run(["config", "export"]).stdout;
+    expect(exported).not.toContain(KEY);
+    const cfg = JSON.parse(exported);
+    expect(cfg.providers.map((p: { id: string }) => p.id)).toEqual(["mock", "treg"]);
+    expect(cfg.providers[1].auth).toEqual({ type: "store", key: "provider:treg:key" });
+
+    const file = path.join(home, "cfg.json");
+    cfg.providers[0].enabled = false;
+    fs.writeFileSync(file, JSON.stringify(cfg));
+    expect(json(["config", "import", file, "--dry-run"])).toMatchObject({ changed: true, dryRun: true, backup: null });
+    const r = json(["config", "import", file]);
+    expect(r).toMatchObject({ changed: true, dryRun: false, providersCount: 2, missingKeys: [] });
+    expect(fs.existsSync(r.backup)).toBe(true);
+    expect(JSON.parse(fs.readFileSync(r.backup, "utf8")).providers[0].enabled).toBe(true);
+    expect(json(["provider", "status"])[0].enabled).toBe(false);
+    expect(json(["config", "import", file])).toMatchObject({ changed: false, backup: null });
+
+    fs.writeFileSync(file, JSON.stringify({ version: 2, providers: [{ id: "Bad Id" }] }));
+    const bad = run(["config", "import", file, "--json"]);
+    expect(bad.status).not.toBe(0);
+    expect(bad.stderr).toMatch(/version must be 1/);
+    expect(json(["provider", "status"])).toHaveLength(2);
   });
 });

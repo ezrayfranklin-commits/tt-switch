@@ -3,7 +3,7 @@ import type { AppConfig, ProviderConfig, UpstreamTransport } from "../core/types
 import { type FoundServer, isOwnEntry } from "./common.js";
 
 export interface ImportReport {
-  imported: Array<{ id: string; from: string; transport: string }>;
+  imported: Array<{ id: string; name: string; from: string; transport: string }>;
   skipped: Array<{ name: string; reason: string }>;
 }
 
@@ -74,11 +74,12 @@ export function importServers(cfg: AppConfig, found: FoundServer[], opts: { sour
       importedFrom: from,
       createdAt: prev?.createdAt ?? new Date().toISOString(),
     };
+    if (prev?.toolPolicy) provider.toolPolicy = prev.toolPolicy; // the user's per-tool switches survive a re-import
     if (!opts.dryRun) {
       if (hasSecrets) setSecret(secretsKey, { env: { ...(f.entry.env ?? {}) }, headers: { ...(f.entry.headers ?? {}) } });
       upsertProvider(cfg, provider);
     }
-    report.imported.push({ id, from, transport: transport.type });
+    report.imported.push({ id, name: f.name, from, transport: transport.type });
   }
   return report;
 }

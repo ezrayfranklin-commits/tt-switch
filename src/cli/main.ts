@@ -13,8 +13,10 @@ import { importClaudeServers, importServers } from "../clients/import.js";
 import {
   backupsDir,
   configPath,
+  dbPath,
   deleteSecret,
   describeSecretRef,
+  getSecretHint,
   getProvider,
   loadConfig,
   saveConfig,
@@ -25,10 +27,22 @@ import {
 import { atomicWrite, backupFile, dataDir, ensureDir, HOME_ENV, LEGACY_HOME_ENV, listBackups, prepareDataDir } from "../core/fsutil.js";
 import { redact, redactString } from "../core/redact.js";
 import { unroutableReason } from "../core/capabilities.js";
-import type { CapabilityComparison } from "../core/router.js";
+import { toolDisabledReason } from "../core/policy.js";
+import { type CapabilityComparison, windowStart } from "../core/router.js";
+import { Storage } from "../core/storage.js";
 import { explainChoice, STATUS_LABEL } from "../core/routing.js";
 import { type Billing, type ProviderConfig, type RoutingStrategy, type SecretRef, STRATEGIES } from "../core/types.js";
 import { createGatewayServer } from "../gateway/server.js";
+import {
+  applyToolRules,
+  keySecretName,
+  providerStatus,
+  redactStrings,
+  registerProviderSecrets,
+  toolRow,
+  validateEnvName,
+  validateImportedConfig,
+} from "./provider-ops.js";
 import { logErr, openRuntime } from "./runtime.js";
 
 const out = (s = ""): void => {
@@ -38,11 +52,52 @@ const out = (s = ""): void => {
 /** Machine-readable output for the desktop app and scripts. Always redacted. */
 const printJson = (v: unknown): void => out(JSON.stringify(redact(v), null, 2));
 
-async function readStdin(): Promise<string> {
-  if (process.stdin.isTTY) process.stderr.write("Paste the key, then press Enter and Ctrl-D: ");
+async function readStdin(prompt = "Paste the key, then press Enter and Ctrl-D: "): Promise<string> {
+  if (process.stdin.isTTY) process.stderr.write(prompt);
   const chunks: Buffer[] = [];
   for await (const c of process.stdin) chunks.push(c as Buffer);
   return Buffer.concat(chunks).toString("utf8").trim();
+}
+
+/** Read a key from stdin. Keys never come from argv (they would show up in `ps`). */
+async function readKeyStdin(): Promise<string> {
+  const key = await readStdin();
+  if (!key) throw new Error("No key read from stdin");
+  if (/[\r\n]/.test(key)) throw new Error("The key must be a single line");
+  return key;
+}
+
+/** MCP upstream env vars / headers as JSON on stdin: {"env": {...}, "headers": {...}}. */
+async function readSecretsStdin(): Promise<{ env: Record<string, string>; headers: Record<string, string> }> {
+  const text = await readStdin('Paste {"env": {...}, "headers": {...}} JSON, then press Enter and Ctrl-D: ');
+  let v: unknown;
+  try {
+    v = JSON.parse(text);
+  } catch {
+    throw new Error('--secrets-stdin expects JSON like {"env": {"KEY": "value"}, "headers": {"Authorization": "..."}}');
+  }
+  const pick = (x: unknown, name: string): Record<string, string> => {
+    if (x === undefined) return {};
+    if (!x || typeof x !== "object" || Array.isArray(x) || Object.values(x).some((y) => typeof y !== "string")) throw new Error(`--secrets-stdin: "${name}" must map names to strings`);
+    return x as Record<string, string>;
+  };
+  const o = (v ?? {}) as Record<string, unknown>;
+  if (typeof o !== "object" || Array.isArray(o)) throw new Error("--secrets-stdin expects a JSON object");
+  return { env: pick(o.env, "env"), headers: pick(o.headers, "headers") };
+}
+
+/** Open the tool index read/write without starting any provider. */
+function openStorage(): Storage {
+  return new Storage(dbPath());
+}
+
+function statusOf(p: ProviderConfig) {
+  const storage = openStorage();
+  try {
+    return providerStatus(p, storage);
+  } finally {
+    storage.close();
+  }
 }
 
 function parsePairs(list: string[] | undefined): Record<string, string> {
@@ -143,22 +198,29 @@ export async function main(argv: string[]): Promise<void> {
     .command("init")
     .description("Create ~/.every-free-api, add the mock provider and import Claude Code's MCP servers (first run)")
     .option("--no-import", "skip importing Claude Code MCP servers")
+    .option("--mock-only", "only add the mock provider (implies --no-import)")
     .option("--project <dir>", "also import local/project-scope servers for this project")
-    .action((o: { import: boolean; project?: string }) => {
+    .option("--json", "JSON output")
+    .action((o: { import: boolean; mockOnly?: boolean; project?: string; json?: boolean }) => {
       ensureDir(dataDir());
       const cfg = loadConfig();
       const first = !fs.existsSync(configPath());
-      if (!cfg.providers.some((p) => p.kind === "mock")) {
+      const addedMock = !cfg.providers.some((p) => p.kind === "mock");
+      if (addedMock) {
         upsertProvider(cfg, { id: "mock", name: "Mock", kind: "mock", enabled: true, authorization: { allowPaid: false }, createdAt: new Date().toISOString() });
       }
-      if (o.import) {
+      let rep: { imported: Array<{ id: string; name: string; from: string; transport: string }>; skipped: Array<{ name: string; reason: string }> } = { imported: [], skipped: [] };
+      if (o.import && !o.mockOnly) {
         const found = readClaudeServers({ projectDir: o.project });
-        const rep = importClaudeServers(cfg, found);
-        out(`Imported ${rep.imported.length} MCP server(s) from Claude Code (${claudeJsonPath()}).`);
-        for (const i of rep.imported) out(`  + ${i.id} (${i.transport}, ${i.from})`);
-        for (const s of rep.skipped) out(`  - ${s.name}: ${s.reason}`);
+        rep = importClaudeServers(cfg, found);
+        if (!o.json) {
+          out(`Imported ${rep.imported.length} MCP server(s) from Claude Code (${claudeJsonPath()}).`);
+          for (const i of rep.imported) out(`  + ${i.id} (${i.transport}, ${i.from})`);
+          for (const s of rep.skipped) out(`  - ${s.name}: ${s.reason}`);
+        }
       }
       saveConfig(cfg);
+      if (o.json) return printJson({ created: first, configPath: configPath(), addedMock, imported: rep.imported, skipped: rep.skipped });
       out(`${first ? "Created" : "Updated"} ${configPath()}`);
       out("Next: every-free-api provider list | every-free-api install claude (or codex, pi)");
     });
@@ -189,25 +251,36 @@ export async function main(argv: string[]): Promise<void> {
     .option("--endpoint <url>", "override the preset endpoint")
     .option("--key-env <VAR>", "read the key from this environment variable at runtime")
     .option("--key-stdin", "read the key from stdin and store it in ~/.every-free-api/secrets.json (0600)")
+    .option("--allow-paid", "authorize paid calls (needs --max-cost-usd)")
+    .option("--max-cost-usd <usd>", "per-call USD ceiling", parseUsd)
     .option("--command <cmd>", "mcp: stdio command")
     .option("--arg <arg>", "mcp: stdio argument (repeatable)", collect)
     .option("--url <url>", "mcp: server URL")
     .addOption(new Option("--transport <t>", "mcp: transport for --url").choices(["http", "sse"]).default("http"))
     .option("--env <KEY=VALUE>", "mcp: env var for the stdio server, stored as a secret (repeatable)", collect)
     .option("--header <KEY=VALUE>", "mcp: HTTP header, stored as a secret (repeatable)", collect)
+    .option("--secrets-stdin", 'mcp: read env vars / headers as JSON from stdin: {"env": {...}, "headers": {...}}')
     .addOption(new Option("--billing <b>", "billing override").choices(["free", "paid", "unknown"]))
+    .option("--json", "JSON output: { provider } (never includes the key)")
     .action(async (presetKind: string, o) => {
       const preset = getPreset(presetKind);
       const cfg = loadConfig();
       const id: string = o.id ?? preset.defaultId;
       validateProviderId(id);
       if (cfg.providers.some((p) => p.id === id)) throw new Error(`Provider "${id}" already exists. Use --id or 'provider remove ${id}'.`);
+      if (o.keyStdin && o.secretsStdin) throw new Error("Use either --key-stdin or --secrets-stdin, not both (both read stdin)");
+      if (o.keyStdin && o.keyEnv) throw new Error("Use either --key-stdin or --key-env, not both");
+      if ((o.keyStdin || o.keyEnv) && !preset.keyEnv) throw new Error(`The ${preset.kind} preset does not take an API key${preset.kind === "mcp" ? "; use --env/--header or --secrets-stdin" : ""}`);
+      if (o.secretsStdin && preset.kind !== "mcp") throw new Error("--secrets-stdin is for the mcp preset only");
+      if (o.keyEnv) validateEnvName(o.keyEnv);
+      if (o.allowPaid && o.maxCostUsd === undefined) throw new Error("--allow-paid needs --max-cost-usd <usd>");
+      if (preset.kind === "mcp" && !o.command && !o.url) throw new Error("mcp preset needs --command or --url");
+      if (o.endpoint) new URL(o.endpoint); // throws on a malformed URL
       let auth: SecretRef = { type: "none" };
       if (o.keyStdin) {
-        const key = await readStdin();
-        if (!key) throw new Error("No key read from stdin");
-        setSecret(`provider:${id}:key`, key);
-        auth = { type: "store", key: `provider:${id}:key` };
+        const key = await readKeyStdin();
+        setSecret(keySecretName(id), key);
+        auth = { type: "store", key: keySecretName(id) };
       } else if (o.keyEnv) auth = { type: "env", name: o.keyEnv };
       else if (preset.keyEnv) auth = { type: "env", name: preset.keyEnv };
 
@@ -217,17 +290,17 @@ export async function main(argv: string[]): Promise<void> {
         kind: preset.kind,
         enabled: true,
         billing: o.billing as Billing | undefined,
-        authorization: { allowPaid: false },
+        authorization: { allowPaid: Boolean(o.allowPaid), ...(o.maxCostUsd !== undefined ? { maxCostPerCallUsd: o.maxCostUsd } : {}) },
         auth,
         endpoint: o.endpoint ?? preset.endpoint,
         createdAt: new Date().toISOString(),
       };
       if (preset.kind === "mcp") {
         if (o.command) p.transport = { type: "stdio", command: o.command, args: o.arg ?? [] };
-        else if (o.url) p.transport = { type: o.transport, url: o.url };
-        else throw new Error("mcp preset needs --command or --url");
-        const env = parsePairs(o.env);
-        const headers = parsePairs(o.header);
+        else p.transport = { type: o.transport, url: o.url };
+        const fromStdin = o.secretsStdin ? await readSecretsStdin() : { env: {}, headers: {} };
+        const env = { ...parsePairs(o.env), ...fromStdin.env };
+        const headers = { ...parsePairs(o.header), ...fromStdin.headers };
         if (Object.keys(env).length || Object.keys(headers).length) {
           p.upstreamSecretsKey = `upstream:${id}`;
           setSecret(p.upstreamSecretsKey, { env, headers });
@@ -235,9 +308,10 @@ export async function main(argv: string[]): Promise<void> {
       }
       upsertProvider(cfg, p);
       saveConfig(cfg);
+      if (o.json) return printJson({ provider: statusOf(p) });
       out(`Added provider "${id}" (${preset.kind}).`);
       if (preset.signupUrl && auth.type !== "store") out(`Key: ${describeSecretRef(auth)}. Get one at ${preset.signupUrl}`);
-      out(`Paid calls are blocked until you run: every-free-api provider set ${id} --allow-paid --max-cost-usd <usd>`);
+      if (!p.authorization.allowPaid) out(`Paid calls are blocked until you run: every-free-api provider set ${id} --allow-paid --max-cost-usd <usd>`);
     });
 
   provider
@@ -257,38 +331,13 @@ export async function main(argv: string[]): Promise<void> {
     .option("--json", "JSON output")
     .action((o: { json?: boolean }) => {
       const cfg = loadConfig();
-      const rows = cfg.providers.map((p) => {
-        const preset = PRESETS.find((x) => x.kind === p.kind);
-        let methods: string[] = [];
-        let hasKey: boolean | null = null;
-        let error: string | undefined;
-        try {
-          const a = createAdapter(p);
-          methods = a.capabilities().methods;
-          hasKey = a.hasCredentials ? a.hasCredentials() : null;
-        } catch (e) {
-          error = (e as Error).message;
-        }
-        return {
-          id: p.id,
-          name: p.name,
-          kind: p.kind,
-          enabled: p.enabled,
-          billing: p.billing ?? "default",
-          paidAllowed: p.authorization.allowPaid,
-          maxCostPerCallUsd: p.authorization.maxCostPerCallUsd ?? null,
-          needsKey: Boolean(preset?.keyEnv),
-          hasKey,
-          keyRef: describeSecretRef(p.auth),
-          signupUrl: preset?.signupUrl ?? null,
-          endpoint: p.transport ? (p.transport.type === "stdio" ? `stdio ${p.transport.command}` : p.transport.url) : (p.endpoint ?? null),
-          canTest: methods.includes("testConnection"),
-          canBalance: methods.includes("getBalance"),
-          methods,
-          importedFrom: p.importedFrom ?? null,
-          error,
-        };
-      });
+      const storage = openStorage();
+      let rows: ReturnType<typeof providerStatus>[];
+      try {
+        rows = cfg.providers.map((p) => providerStatus(p, storage));
+      } finally {
+        storage.close();
+      }
       if (o.json) return printJson(rows);
       if (!rows.length) return out("No providers. Run: every-free-api init");
       for (const r of rows) out(`${r.enabled ? "●" : "○"} ${r.id.padEnd(18)} key=${r.keyRef}${r.needsKey && !r.hasKey ? " (需要 Key / key required)" : ""} methods=${r.methods.join(",")}`);
@@ -297,41 +346,140 @@ export async function main(argv: string[]): Promise<void> {
   provider
     .command("remove <id>")
     .description("Remove a provider and its stored secrets")
-    .action((id: string) => {
+    .option("--json", "JSON output")
+    .action((id: string, o: { json?: boolean }) => {
       const cfg = loadConfig();
       const p = getProvider(cfg, id);
       cfg.providers = cfg.providers.filter((x) => x.id !== id);
       saveConfig(cfg);
-      if (p.auth?.type === "store") deleteSecret(p.auth.key);
-      if (p.upstreamSecretsKey) deleteSecret(p.upstreamSecretsKey);
+      const keys = [p.auth?.type === "store" ? p.auth.key : undefined, p.upstreamSecretsKey].filter((k): k is string => Boolean(k));
+      for (const k of keys) deleteSecret(k);
+      if (o.json) return printJson({ id, removed: true, secretsDeleted: keys.length > 0 });
       out(`Removed ${id}.`);
     });
 
   provider
     .command("set <id>")
-    .description("Change billing, paid-call authorization or enabled state")
+    .description("Change a provider: name, endpoint, key, billing, paid-call authorization, enabled state, per-tool switches")
+    .option("--name <name>", "display name")
+    .option("--endpoint <url>", "API endpoint (not for mcp providers)")
+    .option("--key-stdin", "replace the key: read it from stdin and store it in ~/.every-free-api/secrets.json (0600)")
+    .option("--key-env <VAR>", "read the key from this environment variable at runtime (removes a stored key)")
+    .option("--clear-key", "remove the key (deletes a stored key)")
+    .option("--secrets-stdin", 'mcp: replace env vars / headers with JSON from stdin: {"env": {...}, "headers": {...}}')
     .addOption(new Option("--billing <b>", "billing override (manual)").choices(["free", "paid", "unknown", "default"]))
     .option("--allow-paid", "authorize paid calls (needs --max-cost-usd)")
     .option("--no-allow-paid", "block paid calls")
-    .option("--max-cost-usd <usd>", "per-call USD ceiling", parseFloat)
+    .option("--max-cost-usd <usd>", "per-call USD ceiling", parseUsd)
     .option("--enable", "enable")
     .option("--disable", "disable")
-    .action((id: string, o) => {
+    .addOption(new Option("--tool-mode <mode>", "per-tool switch mode (a mode change starts an empty list)").choices(["all", "allowlist", "denylist"]))
+    .option("--disable-tool <name>", "turn one tool off (repeatable)", collect)
+    .option("--enable-tool <name>", "turn one tool back on (repeatable)", collect)
+    .option("--clear-tool-rules", "turn every tool on again")
+    .option("--json", "JSON output: { provider } (never includes the key)")
+    .action(async (id: string, o) => {
       const cfg = loadConfig();
       const p = getProvider(cfg, id);
-      if (o.billing) p.billing = o.billing === "default" ? undefined : (o.billing as Billing);
-      if (o.maxCostUsd !== undefined) {
-        if (!(o.maxCostUsd >= 0)) throw new Error("--max-cost-usd must be a number >= 0");
-        p.authorization.maxCostPerCallUsd = o.maxCostUsd;
+      const preset = PRESETS.find((x) => x.kind === p.kind);
+      const keyOps = [o.keyStdin, o.keyEnv !== undefined, o.clearKey].filter(Boolean).length;
+      if (keyOps > 1) throw new Error("Use only one of --key-stdin, --key-env, --clear-key");
+      if (o.keyStdin && o.secretsStdin) throw new Error("Use either --key-stdin or --secrets-stdin, not both (both read stdin)");
+      if ((o.keyStdin || o.keyEnv !== undefined) && !preset?.keyEnv)
+        throw new Error(`Provider "${id}" (${p.kind}) does not take an API key${p.kind === "mcp" ? "; use --secrets-stdin for env vars / headers" : ""}`);
+      if (o.secretsStdin && p.kind !== "mcp") throw new Error("--secrets-stdin is for mcp providers only");
+      if (o.keyEnv !== undefined) validateEnvName(o.keyEnv);
+      if (o.endpoint !== undefined) {
+        if (p.kind === "mcp") throw new Error("mcp providers have a transport, not an endpoint; remove and re-add to change it");
+        new URL(o.endpoint); // throws on a malformed URL
       }
-      if (o.allowPaid === true) {
-        if (p.authorization.maxCostPerCallUsd == null) throw new Error("--allow-paid needs --max-cost-usd <usd>");
-        p.authorization.allowPaid = true;
-      } else if (o.allowPaid === false) p.authorization.allowPaid = false;
+      if (o.name !== undefined && !String(o.name).trim()) throw new Error("--name must not be empty");
+      if (o.enable && o.disable) throw new Error("Use either --enable or --disable");
+      // Validate the tool switches before anything is written.
+      const toolPolicy =
+        o.clearToolRules || o.toolMode !== undefined || o.disableTool || o.enableTool
+          ? applyToolRules(p.toolPolicy, { clear: o.clearToolRules, mode: o.toolMode, disable: o.disableTool, enable: o.enableTool })
+          : p.toolPolicy;
+      const maxCost = o.maxCostUsd ?? p.authorization.maxCostPerCallUsd;
+      if (o.allowPaid === true && maxCost == null) throw new Error("--allow-paid needs --max-cost-usd <usd>");
+
+      const oldStore = p.auth?.type === "store" ? p.auth.key : undefined;
+      const changes: string[] = [];
+      if (o.keyStdin) {
+        const key = await readKeyStdin();
+        setSecret(keySecretName(id), key);
+        p.auth = { type: "store", key: keySecretName(id) };
+        if (oldStore && oldStore !== keySecretName(id)) deleteSecret(oldStore);
+        changes.push("key replaced");
+      } else if (o.keyEnv !== undefined) {
+        p.auth = { type: "env", name: o.keyEnv };
+        if (oldStore) deleteSecret(oldStore);
+        changes.push(`key from env ${o.keyEnv}`);
+      } else if (o.clearKey) {
+        p.auth = { type: "none" };
+        if (oldStore) deleteSecret(oldStore);
+        changes.push("key cleared");
+      }
+      if (o.secretsStdin) {
+        const { env, headers } = await readSecretsStdin();
+        const key = p.upstreamSecretsKey ?? `upstream:${id}`;
+        if (Object.keys(env).length || Object.keys(headers).length) {
+          setSecret(key, { env, headers });
+          p.upstreamSecretsKey = key;
+        } else {
+          deleteSecret(key);
+          p.upstreamSecretsKey = undefined;
+        }
+        changes.push("env vars / headers replaced");
+      }
+      if (o.name !== undefined) p.name = String(o.name).trim();
+      if (o.endpoint !== undefined) p.endpoint = o.endpoint;
+      if (o.billing) p.billing = o.billing === "default" ? undefined : (o.billing as Billing);
+      if (o.maxCostUsd !== undefined) p.authorization.maxCostPerCallUsd = o.maxCostUsd;
+      if (o.allowPaid === true) p.authorization.allowPaid = true;
+      else if (o.allowPaid === false) p.authorization.allowPaid = false;
       if (o.enable) p.enabled = true;
       if (o.disable) p.enabled = false;
+      if (toolPolicy) p.toolPolicy = toolPolicy;
+      else delete p.toolPolicy;
       saveConfig(cfg);
+      if (o.json) return printJson({ provider: statusOf(p) });
       printProvider(p);
+      if (changes.length) out(changes.join("; "));
+      if (p.toolPolicy) out(`tools: ${p.toolPolicy.mode} ${p.toolPolicy.tools.join(", ") || "(none)"}`);
+    });
+
+  provider
+    .command("tools <id>")
+    .description("List a provider's known tools with on/off state (local index; remote-search providers show tools seen so far)")
+    .option("--refresh", "re-fetch the tool list from the provider first (list-based providers)")
+    .option("--json", "JSON output")
+    .action(async (id: string, o: { refresh?: boolean; json?: boolean }) => {
+      const p = getProvider(loadConfig(), id);
+      const storage = openStorage();
+      let error: string | null = null;
+      let source: "local-index" | "remote-search-only" = "remote-search-only";
+      try {
+        const adapter = createAdapter(p);
+        try {
+          if (adapter.capabilities().methods.includes("listTools")) {
+            source = "local-index";
+            if (o.refresh || storage.countTools(id) === 0) storage.replaceProviderTools(id, await adapter.listTools!());
+          }
+        } finally {
+          await adapter.close?.();
+        }
+      } catch (e) {
+        error = redactString((e as Error).message);
+      }
+      const tools = storage.listProviderTools(id).map((t) => toolRow(p, t));
+      storage.close();
+      const toolPolicy = p.toolPolicy ?? { mode: "all", tools: [] };
+      if (o.json) return printJson({ provider: id, source, total: tools.length, toolPolicy, tools, error });
+      if (error) out(`! ${error}`);
+      out(`${id}: ${tools.length} tools (${source}), mode ${toolPolicy.mode}`);
+      for (const t of tools) out(`${t.enabled ? "●" : "○"} ${t.name}  ${t.billing}${t.priceUsd == null ? "" : ` $${t.priceUsd}`}`);
+      if (source === "remote-search-only") out("This provider searches a remote catalog; tools appear here after a search finds them.");
     });
 
   provider
@@ -341,7 +489,10 @@ export async function main(argv: string[]): Promise<void> {
     .action(async (id: string, o: { json?: boolean }) => {
       const p = getProvider(loadConfig(), id);
       const adapter = createAdapter(p);
-      if (!adapter.testConnection) return o.json ? printJson({ id, supported: false, ok: false, message: "no connection test available" }) : out(`${id}: no connection test available`);
+      if (!adapter.testConnection)
+        return o.json
+          ? printJson({ id, supported: false, ok: false, status: "network_error", keyChecked: false, message: "no connection test available" })
+          : out(`${id}: no connection test available`);
       const r = await adapter.testConnection();
       await adapter.close?.();
       if (o.json) {
@@ -349,7 +500,7 @@ export async function main(argv: string[]): Promise<void> {
         if (!r.ok) process.exitCode = 1;
         return;
       }
-      out(`${r.ok ? "OK  " : "FAIL"} ${id}: ${r.message}`);
+      out(`${r.status === "ok" ? "OK  " : r.ok ? "WARN" : "FAIL"} ${id}: ${r.message}`);
       if (r.details) out(JSON.stringify(redact(r.details), null, 2));
       if (!r.ok) process.exitCode = 1;
     });
@@ -378,15 +529,27 @@ export async function main(argv: string[]): Promise<void> {
     .description("Import a client's MCP servers as upstream providers (claude, codex or pi)")
     .option("--dry-run", "show what would be imported")
     .option("--project <dir>", "also import project-scope servers for this project")
-    .action((clientId: string, o: { dryRun?: boolean; project?: string }) => {
+    .option("--only <name>", "import only this server (repeatable)", collect)
+    .option("--mark-free", "mark the servers imported now as free (you confirm they cost nothing)")
+    .option("--json", "JSON output")
+    .action((clientId: string, o: { dryRun?: boolean; project?: string; only?: string[]; markFree?: boolean; json?: boolean }) => {
       const client = getClient(clientId);
       const cfg = loadConfig();
-      const rep = importServers(cfg, client.read({ projectDir: o.project }), { source: client.source, dryRun: o.dryRun });
+      let found = client.read({ projectDir: o.project });
+      const missing: Array<{ name: string; reason: string }> = [];
+      if (o.only) {
+        for (const n of o.only) if (!found.some((f) => f.name === n)) missing.push({ name: n, reason: `not found in ${client.configFile()}` });
+        found = found.filter((f) => o.only!.includes(f.name));
+      }
+      const rep = importServers(cfg, found, { source: client.source, dryRun: o.dryRun });
+      rep.skipped.push(...missing);
+      if (o.markFree && !o.dryRun) for (const i of rep.imported) getProvider(cfg, i.id).billing = "free";
       if (!o.dryRun) saveConfig(cfg);
+      if (o.json) return printJson({ client: client.id, dryRun: Boolean(o.dryRun), file: client.configFile(), markedFree: Boolean(o.markFree), ...rep });
       for (const i of rep.imported) out(`${o.dryRun ? "would import" : "imported"} ${i.id} (${i.transport}, ${i.from})`);
       for (const s of rep.skipped) out(`skipped ${s.name}: ${s.reason}`);
       if (!rep.imported.length && !rep.skipped.length) out(`No MCP servers found in ${client.configFile()}.`);
-      if (rep.imported.length) out("Billing of imported servers is unknown, so calls are blocked until you mark them: every-free-api provider set <id> --billing free");
+      if (rep.imported.length && !o.markFree) out("Billing of imported servers is unknown, so calls are blocked until you mark them: every-free-api provider set <id> --billing free");
     });
 
   program
@@ -501,10 +664,14 @@ export async function main(argv: string[]): Promise<void> {
     .description("Search tools across providers")
     .option("--provider <id>")
     .option("--limit <n>", "max results", (v) => parseInt(v, 10), 10)
+    .addOption(new Option("--billing <b>", "only free or only paid tools").choices(["free", "paid"]))
+    .option("--include-disabled", "also show tools you switched off (enabled: false)")
     .option("--json", "JSON output")
-    .action(async (q: string[], o: { provider?: string; limit: number; json?: boolean }) => {
+    .action(async (q: string[], o: { provider?: string; limit: number; billing?: "free" | "paid"; includeDisabled?: boolean; json?: boolean }) => {
       const { router, storage } = openRuntime({ verbose: false });
-      const { hits, errors } = await router.search(q.join(" "), { limit: o.limit, provider: o.provider });
+      const res = await router.search(q.join(" "), { limit: o.limit, provider: o.provider, includeDisabled: o.includeDisabled });
+      const hits = o.billing ? res.hits.filter((h) => h.billing === o.billing) : res.hits;
+      const errors = res.errors;
       if (o.json) {
         printJson({ query: q.join(" "), hits, errors });
         await router.close();
@@ -513,7 +680,7 @@ export async function main(argv: string[]): Promise<void> {
       }
       for (const h of hits) {
         const price = h.priceUsd == null ? `price unknown` : `$${h.priceUsd} ${h.priceModel ?? ""} (${h.priceSource})`;
-        out(`${h.id}\n    ${h.billing} · ${price}\n    ${h.description}`);
+        out(`${h.id}${h.enabled ? "" : "  [off]"}\n    ${h.billing} · ${price}\n    ${h.description}`);
       }
       for (const [pid, e] of Object.entries(errors)) out(`! ${pid}: ${e}`);
       if (!hits.length) out("No results.");
@@ -524,12 +691,33 @@ export async function main(argv: string[]): Promise<void> {
   program
     .command("describe <toolId>")
     .description("Show a tool's schema, billing and price")
-    .action(async (id: string) => {
+    .option("--json", "JSON output with billing, price, sources and on/off state")
+    .action(async (id: string, o: { json?: boolean }) => {
       const { router, storage } = openRuntime({ verbose: false });
-      const { tool } = await router.describe(id);
-      out(JSON.stringify(tool, null, 2));
-      await router.close();
-      storage.close();
+      try {
+        const { provider: p, tool } = await router.describe(id);
+        if (!o.json) return out(JSON.stringify(tool, null, 2));
+        const off = toolDisabledReason(p, tool.name);
+        printJson({
+          id: `${p.id}/${tool.name}`,
+          provider: p.id,
+          name: tool.name,
+          title: tool.title ?? null,
+          description: tool.description,
+          billing: p.billing ?? tool.billing.value ?? "unknown",
+          billingSource: p.billing ? "manual" : tool.billing.source,
+          priceUsd: tool.price.value?.usd ?? null,
+          priceSource: tool.price.source,
+          priceModel: tool.price.value?.model ?? null,
+          inputSchema: tool.inputSchema,
+          enabled: !off,
+          ...(off ? { disabledReason: off } : {}),
+          unavailable: tool.unavailable ?? null,
+        });
+      } finally {
+        await router.close();
+        storage.close();
+      }
     });
 
   program
@@ -712,13 +900,14 @@ export async function main(argv: string[]): Promise<void> {
       out(`saved: ${JSON.stringify(cfg.budget ?? {})}`);
     });
 
-  program
-    .command("logs")
+  const logs = program.command("logs").description("Call log (arguments are redacted)");
+  logs
+    .command("list", { isDefault: true })
     .description("Recent calls (arguments are redacted)")
     .option("--limit <n>", "rows", (v) => parseInt(v, 10), 20)
     .option("--json", "JSON output (newest first)")
     .action((o: { limit: number; json?: boolean }) => {
-      const { storage } = openRuntime({ verbose: false });
+      const storage = openStorage();
       if (o.json) {
         printJson(storage.recentCalls(o.limit));
         storage.close();
@@ -730,6 +919,76 @@ export async function main(argv: string[]): Promise<void> {
         );
       }
       storage.close();
+    });
+  logs
+    .command("summary")
+    .description("Call counts and spend per provider and per day")
+    .addOption(new Option("--window <w>", "time window (UTC, like the budget)").choices(["day", "month", "all"]).default("month"))
+    .option("--json", "JSON output")
+    .action((o: { window: "day" | "month" | "all"; json?: boolean }) => {
+      const storage = openStorage();
+      const s = storage.callSummary(windowStart(o.window));
+      storage.close();
+      if (o.json) return printJson({ window: o.window, ...s });
+      out(`${o.window === "all" ? "all time" : `this ${o.window}`}: ${s.totalCalls} calls (${s.okCalls} ok, ${s.errorCalls} error, ${s.blockedCalls} blocked), ${s.paidCalls} paid, $${s.totalCostUsd}`);
+      for (const p of s.byProvider) out(`  ${p.provider.padEnd(18)} ${String(p.calls).padStart(6)} calls  $${p.costUsd}`);
+    });
+
+  // ---- config export / import (keys stay in secrets.json and are never exported)
+  const config = program.command("config").description("Export or import config.json (keys are never included)");
+  config
+    .command("export")
+    .description("Print config.json without any key (keys stay in secrets.json)")
+    .option("--out <file>", "write to this file (0600) instead of stdout")
+    .option("--json", "JSON output (the config itself; same as without --json)")
+    .action((o: { out?: string }) => {
+      const cfg = loadConfig();
+      // config.json holds only key references; mask any key value that slipped into args or URLs anyway.
+      registerProviderSecrets(cfg);
+      const text = JSON.stringify(redactStrings(cfg), null, 2) + "\n";
+      if (!o.out) {
+        process.stdout.write(text);
+        return;
+      }
+      const file = path.resolve(o.out);
+      if (fs.existsSync(file)) throw new Error(`${file} already exists`);
+      atomicWrite(file, text, 0o600);
+      process.stderr.write(`Exported ${cfg.providers.length} provider(s) to ${file} (no keys).\n`);
+    });
+  config
+    .command("import [file]")
+    .description("Replace config.json with an exported config (backs up the current one first; secrets.json is untouched)")
+    .option("--stdin", "read the config JSON from stdin")
+    .option("--dry-run", "validate and report without writing")
+    .option("--json", "JSON output")
+    .action(async (file: string | undefined, o: { stdin?: boolean; dryRun?: boolean; json?: boolean }) => {
+      if (Boolean(file) === Boolean(o.stdin)) throw new Error("Give a file or --stdin");
+      const text = o.stdin ? await readStdin("Paste the config JSON, then press Enter and Ctrl-D: ") : fs.readFileSync(path.resolve(file!), "utf8");
+      let raw: unknown;
+      try {
+        raw = JSON.parse(text);
+      } catch {
+        throw new Error("Config is not valid JSON");
+      }
+      const next = validateImportedConfig(raw);
+      const before = fs.existsSync(configPath()) ? JSON.stringify(loadConfig()) : null;
+      const changed = before !== JSON.stringify(next);
+      let backup: string | null = null;
+      if (changed && !o.dryRun) {
+        ensureDir(dataDir());
+        backup = backupFile(configPath(), backupsDir(), { keep: 10 });
+        saveConfig(next);
+      }
+      const missingKeys = next.providers.filter((p) => p.auth?.type === "store" && !getSecretHint(p.auth)).map((p) => p.id);
+      if (o.json) return printJson({ changed, dryRun: Boolean(o.dryRun), backup, providersCount: next.providers.length, missingKeys });
+      out(
+        !changed
+          ? "No change."
+          : o.dryRun
+            ? `Would replace ${configPath()} (${next.providers.length} providers).`
+            : `Imported ${next.providers.length} provider(s) into ${configPath()}${backup ? ` (previous config saved as ${backup})` : ""}.`,
+      );
+      if (missingKeys.length) out(`No stored key on this machine for: ${missingKeys.join(", ")}. Add with: every-free-api provider set <id> --key-stdin`);
     });
 
   // ---- serve
