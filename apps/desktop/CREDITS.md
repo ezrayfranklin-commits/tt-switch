@@ -12,7 +12,7 @@ The desktop app is assembled from these open-source projects. Licenses were chec
 
 | Project | Source | License | Used for |
 |---|---|---|---|
-| shadcn/ui (style `radix-nova`), CLI `shadcn` 4.24.1 | https://ui.shadcn.com | MIT | All components in `src/components/ui` except the three Magic UI files: sidebar, table, card, tabs, dialog, alert-dialog, command, badge, button, input, field, select, radio-group, switch, chart, sonner, kbd, empty, item, spinner, skeleton, tooltip, … |
+| shadcn/ui (style `radix-nova`), CLI `shadcn` 4.24.1 | https://ui.shadcn.com | MIT | All components in `src/components/ui` except the three Magic UI files: sidebar, table, card, tabs, dialog, alert-dialog, command, badge, button, input, field, select, radio-group, switch, chart, sonner, kbd, empty, item, spinner, skeleton, tooltip, checkbox, collapsible, popover (the last three added 2026-12-10 with `npx shadcn@4.24.1 add checkbox collapsible popover`), … |
 | Radix UI (`radix-ui` 1.8.4) | https://www.radix-ui.com | MIT | Primitives under shadcn/ui |
 | Magic UI: `number-ticker`, `border-beam`, `blur-fade` | https://magicui.design (registry via shadcn CLI) | MIT | Animated stat numbers, highlighted chosen provider, title fade-in |
 | motion 15 | https://motion.dev | MIT | Animation runtime required by Magic UI |
