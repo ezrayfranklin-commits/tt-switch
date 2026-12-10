@@ -6,7 +6,7 @@ import { Page, QueryState } from "@/components/page"
 import { useTheme } from "@/components/theme-provider"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Field, FieldContent, FieldDescription, FieldLabel, FieldTitle } from "@/components/ui/field"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Spinner } from "@/components/ui/spinner"
@@ -120,6 +120,15 @@ export function SettingsPage() {
                 ? "桌面应用调用随应用附带的 CLI（内置 Node，无需另装），读取和修改配置（every-free-api … --json）。"
                 : "开发模式：桌面应用通过仓库里的 CLI 读取和修改配置（node dist/cli/index.js … --json）。"}
             </CardDescription>
+            <CardAction>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => api.openDataDir().catch((e) => toast.error("打不开数据目录", { description: errorText(e) }))}
+              >
+                在访达中打开数据目录
+              </Button>
+            </CardAction>
           </CardHeader>
           <CardContent className="space-y-1 font-mono text-xs text-muted-foreground">
             {bridge.data.node ? <div>node: {bridge.data.node}</div> : null}

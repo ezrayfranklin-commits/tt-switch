@@ -36,6 +36,22 @@ Ezra 定名 **Every Free API**。英文标语 “Every API, free first. One entr
   - 新命令 `every_free_api_stdin(args, stdin)`：只放行 `provider add`、`provider set`、`config import`，且必须正好带一个 stdin 参数；用管道写入后关闭，日志只记命令词和耗时，报错不回显参数。
   - 新命令 `open_data_dir`：用 opener 插件在访达里打开数据目录（不存在就先建），返回路径。
 
+## 人用体验改造第二阶段（2026-12-10）
+
+按设计 0001 第 8 节第二阶段，桌面端接上第一阶段的写接口。新组件只用 shadcn CLI 加了 checkbox、collapsible、popover（`apps/desktop/CREDITS.md` 已更新），组件内部没改。
+
+- 供应商页（`pages/providers.tsx`）：
+  - 顶部「快速开始 · 3 步」卡片（`components/onboarding-card.tsx`）：添加供应商（Mock 不算）、装到 AI 客户端、花费保护（显示策略和已授权的付费上限）。可「暂不提示」（存 localStorage），前两步完成后自动收起。
+  - 空状态：快速开始按钮 Treg、Monid、o11、ToolRouter，「添加供应商」「从 Claude Code / Codex / Pi 导入 MCP」，次要按钮「添加 Mock 体验数据（离线、免费）」。首次启动不自动加 Mock，CLI `init` 不变。
+  - 添加/编辑对话框（`components/provider-dialog.tsx`）：预设快选、Key 输入默认遮住、眼睛按钮只显示正在输入的 Key、「去 XX 获取 Key」外链、允许付费开关和单次上限（快捷 $0.01/0.05/0.1/0.5）、自定义 MCP（命令或 URL、环境变量/请求头）。Key 只经 `every_free_api_stdin`（`--key-stdin`/`--secrets-stdin`）传给 CLI；已存的 Key 只显示尾号。保存后能测试的会自动测一次。
+  - 表格：行内启用 `Switch`、Key 尾号、付费额度、余额（单独一列，手动查询，带时间）、连接状态（按 `TestResult.status` 分 正常 / 未验证 Key / Key 无效 / 连不上）、测试连接、编辑 / 官网 / 删除（`AlertDialog` 确认）。四个统计卡可点击筛选。CLI 错误里带终端命令的提示（如缺 Key）换成界面操作（「填写 Key」）。
+  - 导入的 MCP 计费为默认时显示「计费未知·点此设置」（MCP 没有价格，`default` 等于未知）。
+- 导入已有 MCP（`components/import-mcp-dialog.tsx`，供应商页、引导卡、客户端页共用）：先 `--dry-run` 预览，勾选后导入，可选「标记为免费」。
+- 客户端页（`pages/clients.tsx`）：路径缩短（`~` 开头、中间省略，悬停看全路径）、复制配置文件路径和检查命令、「导入已有 MCP（n）」、安装后没有可用供应商时提示去供应商页。
+- 设置页「核心连接」卡片加「在访达中打开数据目录」（`open_data_dir`），只在 App 里显示。完整的设置页调整留给第三阶段。
+- 截图：`docs/screenshots/` 重拍（供应商页换成新表格）；第一次使用流程 `docs/design/assets/phase2-01-empty.png` 到 `phase2-06-providers.png`。
+- `apps/desktop/scripts/screenshots.py --walkthrough <临时目录> <输出目录>`：在空数据目录里用无头 Chrome 点完整流程（选 Monid 预设、填假 Key、开单次上限 $0.05、保存并测试、导入 Claude Code 里的 2 个 MCP、一键安装到临时 Claude Code），之后检查假 Key 没有出现在任何 IPC 返回和页面里（23 次 IPC，0 次泄露）。
+
 ## 已完成
 
 - CC Switch 发展史调研见 [docs/research/cc-switch-history.md](docs/research/cc-switch-history.md)，技术栈决策见 [ADR 0001](docs/adr/0001-tech-stack.md)。
@@ -208,7 +224,7 @@ Ezra 定名 **Every Free API**。英文标语 “Every API, free first. One entr
 1. Ezra 授权 Treg token 和单次付费上限后，补做一次付费调用的真实测试。
 2. Ezra 提供 Monid、o11、ToolRouter 密钥后，先做免费的真实调用（Monid `sft`、ToolRouter 免费技能）和余额查询，再用有密钥的 o11 MCP 核对 `O11_MCP_RULES` 的工具名。
 3. 拿到 Treg token 后用 `provider test treg`、`provider balance treg` 核对余额字段名（只用免费接口）；需要时支持 `X-Treg-Org`。
-4. 人用体验改造第二阶段：桌面页面接上新接口（设计 0001 第 8 节）。
+4. 人用体验改造第三阶段（设计 0001 第 8 节）：工具页按工具开关、日志花费汇总、设置页整理。第二阶段的「在访达中打开数据目录」还没在打包 App 里点过：App 窗口开在别的桌面空间，后台截图是白屏，需要 Ezra 同意切到前台或亲自点一次。
 5. 补写 Provider Adapter 开发文档、Issue 和 PR 模板、贡献指南。
 6. 有账号后，用最便宜的只读能力（如 Treg perplexity-fast `web.search`，$0.001）各做一次真实调用，确认输出映射、`outputRoot` 和幂等键去重。
 7. 支持更多客户端（Gemini CLI 等），桌面客户端页按 `clients --json` 自动列出。
