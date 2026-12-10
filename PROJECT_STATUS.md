@@ -69,6 +69,27 @@ Ezra 定名 **Every Free API**。英文标语 “Every API, free first. One entr
 - 截图：`docs/design/assets/phase3-01-browse.png` 到 `phase3-09-disabled.png`（`screenshots.py --phase3 <空目录> <输出目录>`：Mock + Treg + Monid 不填 Key，关掉 echo、抽屉里试运行天气工具、付费工具按钮置灰、Reddit 搜索比价两行缺 Key、在 Treg 行填假 Key 后同一页变成「未开付费」、再开 $0.01 上限变成「可调用」、已禁用页全部恢复；25 次 IPC 0 次泄露，试运行 1 次，花费 0）。`docs/screenshots/` 重拍。
 - 测试基础：集成测试原来各自在 `beforeAll` 跑 `tsc`，负载高时一个文件重写 `dist` 会撞上另一个文件正在跑 CLI（`cli-json` 偶发拿到空的供应商列表），改成 vitest `globalSetup` 只构建一次。
 
+## 人用体验改造第四阶段（2026-12-10，四个阶段全部完成）
+
+按设计 0001 第 8 节第四阶段：花费洞察、路由顺序和配置迁移。没有加新的 shadcn 组件。到这一阶段为止，设计 0001 的四个阶段都已完成；还没做的都需要真实 Key 或 Ezra 在原生窗口里操作，列在本节末尾。
+
+- 后端：
+  - 日志表加 `code` 列（启动时迁移），被拦下的调用记下原因代码（`disabled_by_user`、`paid_not_authorized`、`not_free`、`needs_key`、`unavailable` 等），`logs --json` 返回 `code`。界面按代码显示中文原因，不显示英文 `reason`。
+  - `config import --json` 增加 `diff`（新增、删除、修改的供应商，路由和预算是否变化），`--dry-run` 也返回，界面先预览再导入。
+- 桌面端 API 和 Rust 桥接：`setStrategy` 支持 `providerOrder`（`strategy --order=<ids>`，空值清除）和 `maxAttempts`；`clearBudget`（`budget set --clear`）；`logsSummary`；`configImport` 只经 `every_free_api_stdin`。新 Tauri 命令 `save_config_export`：运行 `config export`，写到 `~/Downloads/every-free-api-config-<时间>.json`，0600，不覆盖已有文件，文件名必须符合这个格式。
+- 设置页（`pages/settings.tsx`）：
+  - 路由：四种策略单选，当前策略带「当前」标记；供应商顺序可上下移动，手动顺序时高亮并注明「手动顺序按这里依次尝试」，未保存进顺序的新供应商标「保存后加入」；「恢复为添加顺序」；一次调用最多尝试 1–10 个供应商（说明有副作用的工具只试 1 次）。只保存改动的项。
+  - 预算卡片加「清空所有上限」（确认后执行）。
+  - 导入与导出配置：导出到「下载」，提示文件里没有 Key；从文件导入先显示变化（新增、删除、修改的供应商，路由、预算变化，缺 Key 的供应商），确认后导入并提示备份路径；内容完全相同时只提示，不弹窗。CLI 报错翻译成中文。
+  - 开发者与诊断信息默认收起（`Collapsible`，展开/收起），里面是 CLI 路径、数据目录和「在访达中打开数据目录」。
+- 日志与花费页（`pages/logs.tsx`）：三张卡片（本周期花费和预算进度、调用次数和免费占比、各供应商花费），本月每日调用次数/花费图表（带图例，可切换），按结果、供应商、关键词筛选，点一行打开详情抽屉（中文原因、请求 ID、重试次数，以及对应的修复入口，如「去开启该供应商付费授权」「去填该供应商的 Key」）。抽屉不显示调用参数。被拦下或失败的调用花费显示 $0，只有成功但没有价格的才显示「未知」。
+- 截图：`docs/design/assets/phase4-01-settings-order.png` 到 `phase4-09-logs-sheet-blocked.png`（`screenshots.py --phase4 <空目录> <输出目录>`：Mock 演示数据加 Treg 假 Key，补几天演示日志；在界面里选手动顺序、把 Mock (paid allowed) 移到最前、最多尝试 5 个并保存，`route demo.lookup` 随之选中 mock-paid；导出到临时 HOME 的 Downloads，文件里没有假 Key；改一份配置导入，预览显示删除 mock-paid 和预算变化，导入后生成备份；清空上限确认框；诊断信息；日志卡片、花费图、筛选、被拦调用的详情抽屉。17 次 IPC，0 次泄露）。`docs/screenshots/` 重拍。
+- 中英文 README 的桌面应用一节改写：界面里可以添加供应商、填写 Key、开关工具、排列供应商顺序、导入导出配置，不需要终端。
+
+四个阶段都完成后仍未做的（原因）：
+- 原生 App 窗口里手动点击第二到第四阶段的界面（包括「在访达中打开数据目录」和导出到真实「下载」文件夹）：按规定不把 App 切到前台，后台窗口截图是白屏；界面只在无头 Chrome 加真实 CLI 和组件测试里走过，需要 Ezra 亲自点一遍。
+- Treg、Monid、o11、ToolRouter 的真实 Key 验证、余额和付费调用：没有 Key，按规定不读本机密钥、不注册、不付款。日志页的花费数据只用 Mock 验证过。
+
 ## 已完成
 
 - CC Switch 发展史调研见 [docs/research/cc-switch-history.md](docs/research/cc-switch-history.md)，技术栈决策见 [ADR 0001](docs/adr/0001-tech-stack.md)。
@@ -121,6 +142,8 @@ Ezra 定名 **Every Free API**。英文标语 “Every API, free first. One entr
   - 截图：`docs/screenshots/`，Mock 演示数据（`apps/desktop/scripts/demo-home.sh`），无密钥。
 
 ## 测试结果
+
+2026-12-10 第四阶段后：`npm test` 共 208 项通过，20 项真实测试默认跳过（`tests/integration/cli-json.test.ts` 新增 3 项：设置的顺序决定 `route` 的选择顺序；`config export` 不含假 Key；`config import` 自动备份、0600、只留 10 份）。桌面端 Vitest 60 项（设置页 8 项、日志页 4 项、图表和筛选 2 项、`labels` 第四阶段 3 项、`api-commands` 第四阶段 4 项）、`tsc -b`、ESLint 无报错；Rust `cargo test --lib` 7 项（新增 `save_config_export` 的文件名校验、0600 写入和不覆盖）。重建 sidecar 和 arm64 `.app`（145 MB）：自带 CLI 在 `env -i PATH=/usr/bin:/bin` 和临时 HOME 下跑通 `--version`、`init`、`strategy manual --order=mock --max-attempts=2`、`logs summary`；`open -g` 后台启动 App（临时 HOME 和数据目录），日志显示 `Standalone(.../Contents/MacOS/every-free-api)`、`main webview finished loading`，`provider status`、`clients`、`strategy` 都成功，没有切到前台。
 
 2026-12-10 第三阶段后：`npm test` 共 205 项通过，20 项真实测试默认跳过（新增 `tests/integration/tool-switch.test.ts` 2 项：关掉的工具 MCP `search_tools` 搜不到、`call_tool` 返回 `disabled_by_user` 并记日志，`--free-only` 不会调用付费工具；`tests/integration/concurrent-cli.test.ts` 1 项）。连续跑 4 次（其中 1 次与 App 打包同时进行）都通过。桌面端 Vitest 41 项（工具页 9 项、`lib/labels.test.ts` 5 项、`lib/api-commands.test.ts` 4 项）、`tsc -b`、ESLint 无报错；Rust `cargo test --lib` 6 项（桥接白名单加了只放行 `call --free-only`）。重建 sidecar 和 arm64 `.app`。
 
@@ -243,7 +266,7 @@ Ezra 定名 **Every Free API**。英文标语 “Every API, free first. One entr
 1. Ezra 授权 Treg token 和单次付费上限后，补做一次付费调用的真实测试。
 2. Ezra 提供 Monid、o11、ToolRouter 密钥后，先做免费的真实调用（Monid `sft`、ToolRouter 免费技能）和余额查询，再用有密钥的 o11 MCP 核对 `O11_MCP_RULES` 的工具名。
 3. 拿到 Treg token 后用 `provider test treg`、`provider balance treg` 核对余额字段名（只用免费接口）；需要时支持 `X-Treg-Org`。
-4. 人用体验改造后续阶段（设计 0001 第 8 节）：日志花费汇总、设置页整理。第二阶段的「在访达中打开数据目录」还没在打包 App 里点过：App 窗口开在别的桌面空间，后台截图是白屏，需要 Ezra 同意切到前台或亲自点一次。第三阶段的界面只在无头 Chrome 加真实 CLI 里走过，没有在打包 App 窗口里点过。
+4. 人用体验改造四个阶段已完成。剩下的是 Ezra 在打包 App 窗口里亲自点一遍第二到第四阶段的界面（「在访达中打开数据目录」、导出到「下载」、导入配置、日志详情抽屉），这些只在无头 Chrome 加真实 CLI 里走过：App 窗口开在别的桌面空间，后台截图是白屏，按规定不切到前台。
 5. 补写 Provider Adapter 开发文档、Issue 和 PR 模板、贡献指南。
 6. 有账号后，用最便宜的只读能力（如 Treg perplexity-fast `web.search`，$0.001）各做一次真实调用，确认输出映射、`outputRoot` 和幂等键去重。
 7. 支持更多客户端（Gemini CLI 等），桌面客户端页按 `clients --json` 自动列出。

@@ -18,7 +18,7 @@ Status: v0.1, works locally, not yet published to npm. Formerly called Agent Swi
 - Standard capabilities (`web.search`, `web.scrape`, `reddit.search`, `youtube.get_transcript`) with a price comparison across providers and deterministic routing: Free Only, Free First, Lowest Cost, Manual
 - Global budget caps, request IDs so a retry is never charged twice, and logged failover for read-only tools only
 - Runs locally. Keys stay in `~/.every-free-api/secrets.json` (mode 600) and never reach the logs
-- macOS desktop app (preview) with Node built in: providers, capability price comparison, install for Claude Code, Codex and Pi, logs and spend, budget. See [Desktop app](#desktop-app-macos-preview)
+- macOS desktop app (preview) with Node built in: add providers, enter keys, switch tools on or off, compare prices, install for Claude Code, Codex and Pi, see logs and spend, set budgets and provider order, and export or import the config, all without a terminal. See [Desktop app](#desktop-app-macos-preview)
 
 ## Install
 
@@ -130,7 +130,15 @@ Then ask Claude Code something like "find a tool that searches Reddit and get th
 
 ## Desktop app (macOS, preview)
 
-`apps/desktop` is a Tauri 2 + React + shadcn/ui app with five pages: Providers (status, key, balance, connection test), Tools & capabilities (search, per-capability price comparison, which provider the strategy picks and why), Clients (install, uninstall and restore a backup for Claude Code, Codex and Pi), Logs & spend (calls, spend, budget caps) and Settings (default strategy, budget). It runs the CLI with `--json` and adds no logic of its own.
+`apps/desktop` is a Tauri 2 + React + shadcn/ui app. Everyday setup works in the app without a terminal:
+
+- **Providers:** add a provider (Treg, Monid or your own MCP server, or import MCP servers already set up in Claude Code, Codex or Pi), enter or replace its key, test the connection, check the balance, turn on paid calls with a per-call cap, disable or remove it. A saved key only shows its last characters.
+- **Tools & capabilities:** search tools, compare prices per standard capability, see which provider the strategy picks and why, switch single tools on or off, and try free tools.
+- **Clients:** install, uninstall and restore a backup for Claude Code, Codex and Pi.
+- **Logs & spend:** spend this period, call counts, spend per provider, a chart of daily calls or spend this month, and filters by result, provider and keyword. Opening a call shows why it was blocked and links to the setting that fixes it.
+- **Settings:** routing strategy, manual provider order, how many providers one call may try, budget caps (with a clear-all), export the config to Downloads (without keys), and import a config file (shows the changes first and backs up the current config).
+
+It runs the CLI with `--json` and adds no logic of its own.
 
 ![Tools & capabilities](docs/screenshots/02-tools-compare.png)
 
