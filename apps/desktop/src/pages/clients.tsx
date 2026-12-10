@@ -83,11 +83,11 @@ function RestoreDialog({ client, onChanged }: { client: ClientStatus; onChanged:
           恢复备份
         </Button>
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent className="sm:max-w-lg [&>*]:min-w-0">
         <DialogHeader>
           <DialogTitle>恢复 {client.label} 配置</DialogTitle>
           <DialogDescription>
-            用所选备份覆盖 <span className="font-mono">{shortPath(client.file)}</span>。当前文件会先另存一份，恢复也能撤销。
+            用所选备份覆盖 <span className="font-mono break-all">{shortPath(client.file)}</span>。当前文件会先另存一份，恢复也能撤销。
           </DialogDescription>
         </DialogHeader>
         <QueryState loading={q.loading} error={q.error} hasData={q.data != null}>
@@ -96,7 +96,7 @@ function RestoreDialog({ client, onChanged }: { client: ClientStatus; onChanged:
               {list.map((b, i) => (
                 <FieldLabel key={b} htmlFor={`backup-${i}`}>
                   <Field orientation="horizontal">
-                    <FieldTitle className="font-mono text-xs">
+                    <FieldTitle className="min-w-0 font-mono text-xs break-all">
                       {baseName(b)}
                       {i === 0 ? <Badge variant="secondary">最新</Badge> : null}
                     </FieldTitle>
