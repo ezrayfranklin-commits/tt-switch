@@ -319,6 +319,7 @@ export function SettingsPage() {
   const bridge = useCli(["bridge"], api.bridgeInfo)
   const { theme, setTheme } = useTheme()
   const [clearing, setClearing] = useState(false)
+  const [diagOpen, setDiagOpen] = useState(false)
   const b = budget.data
   const hasLimits = b != null && (b.maxTotalUsd != null || b.maxPerCallUsd != null)
 
@@ -405,16 +406,16 @@ export function SettingsPage() {
         </CardContent>
       </Card>
       {bridge.data ? (
-        <Collapsible>
+        <Collapsible open={diagOpen} onOpenChange={setDiagOpen}>
           <Card>
             <CardHeader>
               <CardTitle>开发者与诊断信息</CardTitle>
               <CardDescription>排查问题时才需要看。</CardDescription>
               <CardAction>
                 <CollapsibleTrigger asChild>
-                  <Button variant="ghost" size="sm" className="group">
-                    展开
-                    <ChevronDownIcon className="transition-transform group-data-[state=open]:rotate-180" />
+                  <Button variant="ghost" size="sm">
+                    {diagOpen ? "收起" : "展开"}
+                    <ChevronDownIcon className={diagOpen ? "rotate-180 transition-transform" : "transition-transform"} />
                   </Button>
                 </CollapsibleTrigger>
               </CardAction>

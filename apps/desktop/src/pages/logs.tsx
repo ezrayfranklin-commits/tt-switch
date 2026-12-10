@@ -57,7 +57,9 @@ export function filterLogs(logs: CallLog[], f: { status: StatusFilter; provider:
   )
 }
 
-const cost = (v: number | null) => (v == null ? "未知" : v === 0 ? "$0" : usd(v))
+/** Blocked and failed calls were never billed; only a successful call without a price is unknown. */
+const cost = (l: Pick<CallLog, "status" | "cost_usd">) =>
+  l.status !== "ok" ? "$0" : l.cost_usd == null ? "未知" : l.cost_usd === 0 ? "$0" : usd(l.cost_usd)
 
 export function LogsPage() {
   const budget = useCli(["budget"], api.budget)
@@ -138,7 +140,7 @@ export function LogsPage() {
                 <div className="flex justify-between gap-2">
                   <span className="truncate font-mono">{p.provider}</span>
                   <span className="text-muted-foreground tabular-nums">
-                    {cost(p.costUsd)} · {p.calls} 次
+                    {p.costUsd ? usd(p.costUsd) : "$0"} · {p.calls} 次
                   </span>
                 </div>
                 <Progress value={topCost ? (p.costUsd / topCost) * 100 : 0} aria-label={`${p.provider} 花费占比`} />
@@ -255,7 +257,7 @@ export function LogsPage() {
                     <TableCell>
                       <Badge variant={LOG_STATUS[l.status]?.variant ?? "outline"}>{LOG_STATUS[l.status]?.label ?? l.status}</Badge>
                     </TableCell>
-                    <TableCell className="text-right tabular-nums">{cost(l.cost_usd)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{cost(l)}</TableCell>
                     <TableCell className="text-right text-xs tabular-nums">{l.duration_ms == null ? "–" : `${l.duration_ms} ms`}</TableCell>
                     <TableCell className="max-w-sm truncate text-xs text-muted-foreground">{logReason(l)}</TableCell>
                   </TableRow>
@@ -278,7 +280,7 @@ function LogDetailsSheet({ log, onClose }: { log: CallLog | null; onClose: () =>
         ["时间", new Date(log.ts).toLocaleString("zh-CN", { hour12: false })],
         ["供应商", log.provider],
         ["工具", log.tool],
-        ["花费", cost(log.cost_usd)],
+        ["花费", cost(log)],
         ["价格来源", log.cost_source ? (PRICE_SOURCE_LABEL[log.cost_source] ?? log.cost_source) : "–"],
         ["耗时", log.duration_ms == null ? "没有发出请求" : `${log.duration_ms} ms`],
         ["请求 ID", log.request_id ?? "–"],
