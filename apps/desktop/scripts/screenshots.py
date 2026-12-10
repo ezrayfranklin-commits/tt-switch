@@ -32,6 +32,13 @@ filters and the details sheet of a blocked call. Same key leak check as above.
 
   python3 apps/desktop/scripts/screenshots.py --phase4 "$(mktemp -d)" docs/design/assets
 
+CC Switch style mode (2026-12-10 redesign) starts from an empty data dir: shoots the empty state, picks Treg there,
+types a fake key on the full-page add form, saves (free connection test), adds Monid, o11 and Mock with fake keys
+from the CLI, then shoots the card list, a hovered card with its actions, and the edit page where the saved key is
+only shown by its last digits. Finally it puts CC Switch's main-zh.png and our list side by side. Same leak check.
+
+  python3 apps/desktop/scripts/screenshots.py --ccstyle "$(mktemp -d)" docs/design/assets
+
 Needs Python Playwright and a local Chrome (channel="chrome", throwaway profile).
 """
 
@@ -55,7 +62,7 @@ ALLOWED = {"provider", "clients", "restore", "search", "capabilities", "route", 
 WALK_ALLOWED = ALLOWED | {"import", "install"}
 STDIN_ALLOWED = {("provider", "add"), ("provider", "set"), ("config", "import")}
 
-mode = sys.argv[1] if sys.argv[1] in ("--walkthrough", "--phase3", "--phase4") else None
+mode = sys.argv[1] if sys.argv[1] in ("--walkthrough", "--phase3", "--phase4", "--ccstyle") else None
 walk = mode is not None
 if walk:
     sys.argv.pop(1)
@@ -177,22 +184,24 @@ def walkthrough(browser):
     shot("01-empty")
 
     # 1. Pick a preset, type a fake key (masked), enable a per-call cap of $0.05.
+    #    Since the CC Switch style redesign this is a full page, not a dialog.
     page.get_by_role("button", name="Monid", exact=True).click()
-    dialog = page.get_by_role("dialog")
-    key = dialog.get_by_label("API Key")
+    page.get_by_role("heading", name="添加供应商").wait_for()
+    key = page.get_by_role("textbox", name="API Key")
     key.fill(FAKE_KEY)
     assert key.get_attribute("type") == "password"
-    dialog.get_by_role("switch", name="允许付费调用").click()
-    dialog.get_by_role("button", name="$0.05").click()
+    page.get_by_role("switch", name="允许付费调用").click()
+    page.get_by_role("button", name="$0.05").click()
     shot("02-add-dialog")
     # 2. Save: the app tests the connection right away (free; the fake key is rejected).
-    dialog.get_by_role("button", name="保存并测试").click()
-    dialog.wait_for(state="hidden")
+    page.get_by_role("button", name="添加", exact=True).click()
+    page.get_by_role("list", name="供应商列表").wait_for()
     page.get_by_text("Key 无效").or_(page.get_by_text("连不上")).first.wait_for(timeout=30000)
     shot("03-tested")
 
     # 3. Import the MCP servers already in Claude Code.
-    page.get_by_role("button", name="导入 MCP").first.click()
+    page.get_by_role("button", name="添加供应商").click()
+    page.get_by_role("button", name="导入已有 MCP").click()
     dialog = page.get_by_role("dialog")
     dialog.get_by_role("checkbox", name="web").wait_for()
     shot("04-import")
@@ -443,11 +452,114 @@ def phase4(browser):
         sys.exit("fake key leaked")
 
 
+def ccstyle(browser):
+    """CC Switch style list, empty state, add and edit pages. Saves ccstyle-*.png and the comparison; fails on a key leak."""
+    for d in ("home", "claude", "codex", "pi-agent"):
+        (demo / d).mkdir(parents=True, exist_ok=True)
+    ctx = browser.new_context(viewport={"width": 1280, "height": 820}, device_scale_factor=2, color_scheme="light")
+    ctx.add_init_script(IPC)
+    ctx.add_init_script("localStorage.setItem('theme', 'light')")
+    ctx.add_init_script("localStorage.setItem('every-free-api.guide.dismissed', '1')")
+    page = ctx.new_page()
+    page.on("pageerror", lambda e: print("pageerror:", e, file=sys.stderr))
+
+    def shot(name):
+        page.wait_for_timeout(1200)
+        path = out / f"ccstyle-{name}.png"
+        page.screenshot(path=str(path))
+        print(path)
+        return path
+
+    page.goto(f"{base}#providers")
+    page.get_by_text("还没有添加任何工具供应商").wait_for()
+    shot("02-empty")
+
+    # Empty state → Treg card → add page with Treg selected and the key field focused.
+    page.get_by_role("button", name="Treg", exact=True).click()
+    page.get_by_role("heading", name="添加供应商").wait_for()
+    assert page.get_by_role("radio", name="Treg").get_attribute("aria-checked") == "true"
+    key = page.get_by_role("textbox", name="API Key")
+    key.fill(FAKE_KEY)
+    assert key.get_attribute("type") == "password"
+    page.get_by_label("备注").fill("个人账号")
+    shot("03-add-treg")
+    page.get_by_role("button", name="添加", exact=True).click()
+    page.get_by_role("list", name="供应商列表").wait_for()
+    page.get_by_test_id("provider-card-treg").wait_for()
+
+    # More providers from the CLI (fake keys over stdin, as the app does). Mock is added only here, by hand.
+    cli("provider", "add", "monid", "--key-stdin", "--notes=团队共用", stdin=FAKE_KEY)
+    cli("provider", "add", "o11", "--key-stdin", stdin=FAKE_KEY)
+    cli("provider", "add", "mock")
+    cli("provider", "set", "mock", "--disable")
+    page.reload()
+    for pid in ("treg", "monid", "o11", "mock"):
+        page.get_by_test_id(f"provider-card-{pid}").wait_for()
+    page.wait_for_load_state("networkidle")
+    page.mouse.move(5, 5)
+    main = shot("01-list")
+
+    page.get_by_test_id("provider-card-monid").hover()
+    page.get_by_role("button", name="Monid 更多操作").wait_for()
+    page.get_by_role("button", name="Monid 更多操作").click()
+    page.get_by_role("menuitem", name="复制供应商").wait_for()
+    shot("05-hover-actions")
+    page.keyboard.press("Escape")
+
+    page.get_by_test_id("provider-card-monid").get_by_text("Monid", exact=True).click()
+    page.get_by_role("heading", name="编辑 Monid").wait_for()
+    placeholder = page.get_by_role("textbox", name="API Key").get_attribute("placeholder") or ""
+    assert page.get_by_role("textbox", name="API Key").input_value() == ""
+    assert placeholder.startswith("已保存（") and FAKE_KEY[-4:] in placeholder, placeholder
+    shot("04-edit-masked-key")
+
+    text = page.content()
+    # Same window size as CC Switch's main-zh.png (935x626 at 2x) for the side-by-side.
+    page.get_by_role("button", name="返回").first.click()
+    page.get_by_test_id("provider-card-mock").wait_for()
+    page.set_viewport_size({"width": 935, "height": 626})
+    page.mouse.move(5, 5)
+    page.wait_for_timeout(800)
+    main = out / "ccstyle-compare-ours.png"
+    page.screenshot(path=str(main))
+    ctx.close()
+
+    # Side by side: CC Switch on the left, ours on the right, same height, with captions.
+    from PIL import Image, ImageDraw, ImageFont
+    left = Image.open(ROOT / "references/cc-switch/assets/screenshots/main-zh.png").convert("RGB")
+    right = Image.open(main).convert("RGB")
+    h = 1252
+    left = left.resize((round(left.width * h / left.height), h))
+    right = right.resize((round(right.width * h / right.height), h))
+    pad, cap = 40, 90
+    canvas = Image.new("RGB", (left.width + right.width + pad * 3, h + cap + pad), "white")
+    canvas.paste(left, (pad, cap))
+    canvas.paste(right, (left.width + pad * 2, cap))
+    draw = ImageDraw.Draw(canvas)
+    font = None
+    for f in ("/System/Library/Fonts/PingFang.ttc", "/System/Library/Fonts/STHeiti Medium.ttc", "/System/Library/Fonts/Hiragino Sans GB.ttc"):
+        try:
+            font = ImageFont.truetype(f, 40)
+            break
+        except OSError:
+            pass
+    draw.text((pad, 24), "CC Switch（参考，main-zh.png）", fill="black", font=font)
+    draw.text((left.width + pad * 2, 24), "Every Free API（本次改版）", fill="black", font=font)
+    path = out / "ccstyle-compare.png"
+    canvas.save(path)
+    print(path)
+
+    leaks = [r for r in replies if FAKE_KEY in r] + (["page"] if FAKE_KEY in text else [])
+    print(f"IPC replies checked: {len(replies)}; leaks: {len(leaks)}")
+    if leaks:
+        sys.exit("fake key leaked")
+
+
 with sync_playwright() as pw:
     browser = pw.chromium.launch(channel="chrome", headless=True)
-    if mode in ("--phase3", "--phase4"):
+    if mode in ("--phase3", "--phase4", "--ccstyle"):
         try:
-            (phase3 if mode == "--phase3" else phase4)(browser)
+            {"--phase3": phase3, "--phase4": phase4, "--ccstyle": ccstyle}[mode](browser)
         except Exception:
             for c in browser.contexts:
                 for pg in c.pages:
