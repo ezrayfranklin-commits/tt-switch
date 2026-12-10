@@ -14,6 +14,28 @@ Ezra 定名 **Every Free API**。英文标语 “Every API, free first. One entr
 - 仓库文件夹仍是 `/Users/ezra/agent-switch`：Orca 按这个路径登记了项目，改了会让调度找不到仓库。
 - 本机旧数据（只查看，未改动）：`~/.agent-switch/` 里有 `agent-switch.db`（2026-12-09）；旧 App 留下的 `~/Library/Caches|Logs|WebKit/dev.agentswitch.desktop`。真实 HOME 里还没有 `~/.every-free-api`，Ezra 下次运行 CLI 时会自动复制。
 
+## 人用体验改造第一阶段（2026-12-10）
+
+按 [设计 0001](docs/design/0001-human-ux-revision.md) 第 8 节第一阶段，补齐桌面界面要用的写接口和安全传参。桌面页面没有改，留给第二阶段。§9 的决定都按推荐选项：Key 继续放 `secrets.json`（0600）或环境变量，不接 Keychain；Key 只写不读，界面只显示尾号。
+
+- 核心（`src/core`）：
+  - `ProviderConfig.toolPolicy`（`all`、`allowlist`、`denylist`）按工具开关。被关掉的工具在 `search` 里不出现（`includeDisabled` 时保留并标 `enabled: false`），`call` 返回 `disabled_by_user`，`routing` 候选状态“已关闭”，提示里给出恢复命令。
+  - `getSecretHint` 只返回 `••••` 加后 4 位（不足 8 位只给 `••••`），同时把原值登记给脱敏；`secretSource` 返回 `none|store|env`。
+  - `testConnection` 返回结构化 `status`：`ok`、`warning_no_key`（目录通但没有 Key）、`auth_failed`（401）、`network_error`，另带 `keyChecked` 和 `balanceUsd`。
+  - `storage.callSummary`（按供应商、按天统计次数和花费）和 `listProviderTools`。
+  - 缺 Key 的提示改成 `every-free-api provider set <id> --key-stdin`（原来提示的 `provider add` 会因 ID 已存在失败）。
+- Treg：余额 `GET /orgs` 取第一个组织，再 `GET /orgs/{id}/balance?limit=1`，只读整数 `*_micro` 字段（`balance_micro`、`available_micro`、`spendable_micro`，顶层或 `.balance` 下），不用展示用的美元字段；字段找不到时报错，不猜。连接测试在目录搜索之后用 `/orgs` 验证 Key，401 判为 `auth_failed`；`/orgs` 成功但余额读失败时仍算 Key 有效，`balanceUsd: null`。两个接口都免费，只读。
+- CLI（`src/cli/main.ts`、`src/cli/provider-ops.ts`），JSON 结构按设计 §6.2：
+  - `provider add --json`（新增 `--allow-paid`、`--max-cost-usd`、`--secrets-stdin`）、`provider set --json`（新增 `--name`、`--endpoint`、`--key-stdin`、`--key-env`、`--clear-key`、`--secrets-stdin`、`--tool-mode`、`--disable-tool`、`--enable-tool`、`--clear-tool-rules`）、`provider remove --json`、`provider tools <id> [--refresh] --json`。改 Key 时删掉旧的存储 Key；环境变量名先校验。
+  - `provider status --json` 增加 `keySource`、`keyEnvName`、`keyHint`、`toolPolicy`、`indexedToolCount`、`docsUrl`、`description`，原有字段不变。
+  - `describe --json`、`import <client> --json`（`--only`、`--mark-free`；重新导入保留 `toolPolicy`）、`init --json`（`--mock-only`）、`logs summary --json`（`--window`，原 `logs` 变成默认子命令 `logs list`，用法不变）、`search --billing`、`--include-disabled`。
+  - `config export`：输出 `config.json`（里面只有 Key 的引用），所有字符串再过一遍脱敏；`--out` 写 0600 文件且不覆盖已有文件。`config import <file>|--stdin [--dry-run]`：先校验（版本、ID、重复、字段类型、含 `***` 的脱敏值）全部列出，有变化才写，写前备份到 `backups/`（保留最近 10 份），`secrets.json` 不动，返回 `{changed, dryRun, backup, providersCount, missingKeys}`。导出没有走 `redact()`，因为它会把 `auth` 引用整个换成 `***`，导出的文件就导不回去了。
+- Rust 桥接（`apps/desktop/src-tauri/src/bridge.rs`）：
+  - 白名单增加 `provider add|set|remove|tools`、`init`、`import claude|codex|pi`、`describe`、`config export|import`。
+  - `every_free_api` 拒绝 `--key-stdin`、`--secrets-stdin`、`--stdin`（子进程 stdin 为空）、会把密钥放进 argv 的 `--env`、`--header`，以及写到数据目录外的 `--out`。
+  - 新命令 `every_free_api_stdin(args, stdin)`：只放行 `provider add`、`provider set`、`config import`，且必须正好带一个 stdin 参数；用管道写入后关闭，日志只记命令词和耗时，报错不回显参数。
+  - 新命令 `open_data_dir`：用 opener 插件在访达里打开数据目录（不存在就先建），返回路径。
+
 ## 已完成
 
 - CC Switch 发展史调研见 [docs/research/cc-switch-history.md](docs/research/cc-switch-history.md)，技术栈决策见 [ADR 0001](docs/adr/0001-tech-stack.md)。
@@ -53,7 +75,7 @@ Ezra 定名 **Every Free API**。英文标语 “Every API, free first. One entr
   - 故障转移：只读能力按顺序换供应商并写日志；有副作用的能力或执行状态未知的调用不自动换。
   - MCP：`search_tools` 返回 `capabilities` 比价，`describe_tool` 接受能力 ID，`call_tool` 支持 `capability`、`strategy`、`providers`、`request_id` 并返回选中的供应商和原因。原生调用不变。
   - 顺带修复：o11 公开工具参考的入参解析；`requires_adapter` 的 o11 工具标为不可用。
-- 命令行包括 `init`、`provider presets|add|list|set|test|balance|remove`、`import|install|uninstall|restore claude|codex|pi`、`index`、`search`、`describe`、`call`（工具或能力）、`capabilities`、`compare`、`route`、`strategy`、`budget show|set`、`logs`、`serve`。
+- 命令行包括 `init`、`provider presets|add|list|status|set|tools|test|balance|remove`、`import|install|uninstall|restore claude|codex|pi`、`index`、`search`、`describe`、`call`（工具或能力）、`capabilities`、`compare`、`route`、`strategy`、`budget show|set`、`logs list|summary`、`config export|import`、`serve`。
 - 已写好中英文 README 和 Apache-2.0 许可证。
 - 桌面界面（`apps/desktop`，[ADR 0004](docs/adr/0004-desktop-app.md)，组件清单 [CREDITS.md](apps/desktop/CREDITS.md)）：
   - 模板 create-tauri-ui 1.2.2（MIT），Tauri 2 + React + Vite。组件全部用 shadcn CLI 生成（radix-nova 样式，和 CC Switch 一样基于 Radix），效果用 Magic UI 的 number-ticker、border-beam、blur-fade（MIT），另有 lucide、sonner、cmdk、recharts、TanStack Query。没有手写基础组件。
@@ -66,6 +88,8 @@ Ezra 定名 **Every Free API**。英文标语 “Every API, free first. One entr
   - 截图：`docs/screenshots/`，Mock 演示数据（`apps/desktop/scripts/demo-home.sh`），无密钥。
 
 ## 测试结果
+
+2026-12-10 第一阶段后：`npm test` 共 202 项通过，20 项真实测试默认跳过（新增 `tests/unit/provider-ops.test.ts` 6 项，`cli-json` 从 5 项增到 11 项，`core`、`routing`、`treg`、各适配器单元测试补了按工具开关、结构化状态和 Treg 余额）。桌面端 Vitest 12 项、`tsc --noEmit`、ESLint 无报错；Rust `cargo test --lib` 6 项（新增 stdin 白名单、报错不回显参数，`runs_real_cli_with_mock` 加了 Key 经 stdin 写入、尾号、导出再导入），重建 sidecar 后 Node 和自带 CLI 两种方式都跑通。
 
 2026-12-10 改名后重跑：`npm test` 共 180 项通过（新增 `tests/integration/rename-migration.test.ts` 11 项），20 项真实测试默认跳过。`npm run test:real` 共 17 项通过，3 项跳过（Treg 付费调用，以及两项需要另设 `EVERY_FREE_API_REAL_CONVERSATION=1` 的真实对话）。桌面端组件测试 12 项（客户端页旧条目提示并入已有用例），Rust `cargo test --lib` 4 项，ESLint 和 `tsc -b` 无报错。下面带 2026-12-09 日期、写着 agent-switch 的两项真实对话记录和隔离属性测试是改名前做的，没有用新名字重跑；其余真实测试已在改名后重跑。
 
@@ -132,6 +156,11 @@ Ezra 定名 **Every Free API**。英文标语 “Every API, free first. One entr
 - o11（模拟 HTTP）：估算价和实时价、`rankIds`、索引缓存、有无密钥两条搜索路径、`maxCostMicros`、`get_invocation` 等待、`billedMicros`、失败回执、余额。
 - ToolRouter（模拟 HTTP）：技能展开、免费放行和付费阻止（即使开启付费）、搜索和 404、调用、异步任务轮询、402 错误、缺少密钥、余额。
 - 官方 MCP 封装（离线假 MCP 服务器）：白名单过滤、拒绝隐藏工具、o11 `call` 注入 `maxCostMicros`、余额；所有新预设都有地址、认证方式和密钥网址，工厂能创建每种类型。
+- 第一阶段（2026-12-10）：
+  - Treg 余额和 Key 验证（模拟 HTTP）：`/orgs` 带 `X-Treg-Token`，余额只读 micro 字段（数字或整数字符串、顶层或 `.balance` 下），没有 micro 字段时报错，401 判为 `auth_failed`，没有 token 时 `warning_no_key` 且提示 `provider set treg --key-stdin`，错误信息不含 token。
+  - 按工具开关：黑名单和白名单下搜索隐藏、调用被拒并记为 blocked、路由候选标“已关闭”；`applyToolRules` 的模式切换和清空；`callSummary` 统计。
+  - CLI 集成（编译后，临时 HOME）：`provider add treg --key-stdin` 后 `secrets.json` 为 0600、输出只有 `••••7f2a`；`set --key-stdin` 换 Key、`--key-env` 改用环境变量并删除存储的 Key、`--clear-key`；互斥参数、非法环境变量名、给 mock 填 Key 都报错；`provider test` 对本机死端口返回 `network_error`（没有外部请求）；`provider tools`、关掉 `mock/echo` 后搜索、`describe`、`call` 的表现；`import claude --dry-run|--only|--mark-free`；`logs summary`；`config export` 不含 Key，`config import` 先备份、未变化不写、非法配置拒绝且原配置不变；`status` 和导出输出里都找不到 Key 原文。
+  - Rust 桥接：新白名单、stdin 白名单、经 stdin 加 Key 和换 Key、`provider status` 输出不含 Key、导出再经 stdin 导入（dry-run）无变化。
 
 **尚未完成的测试**
 
@@ -149,12 +178,14 @@ Ezra 定名 **Every Free API**。英文标语 “Every API, free first. One entr
 - 结果缓存：`cacheable` 只是数据字段，还没有实现。
 - 桌面应用“隐私与安全性 > 仍要打开”这条打开路径没有验证：系统安全提示和系统设置的安全选项要本人点，自动化工具拒绝操作。只走这条路时 sidecar 是否随 App 一起放行，也未验证（`xattr -cr` 路径已验证）。
 - 别的 Mac 上的首次打开：只在本机模拟了下载（手动加隔离属性），没有从网上真实下载。
+- `open_data_dir` 只编译通过，没有在 App 里点过（测试不打开访达）。第二阶段做设置页按钮时一起验证。
 - 桌面界面：没有在真实窗口里手动点完所有按钮（安装 Claude Code、保存预算等只在组件测试和 CLI 测试里覆盖）；Codex、Pi 的安装、卸载、恢复已经过 CLI 和 Rust 桥接真实运行（临时目录），没有在窗口里点击。
 
 **因缺少权限或密钥而阻塞的测试**
 
 
 - Treg 付费调用（`tests/real` 中的 paid 用例）。需要 Ezra 授权并提供 `TREG_TOKEN`，还要设置 `EVERY_FREE_API_REAL_PAID=1`。按规定没有读取 `~/.treg/config.json`。
+- Treg 余额和真实 Key 验证（免费接口 `GET /orgs`、`GET /orgs/{id}/balance`）：没有可用的 token，只有模拟测试。已确认的部分：两个接口无 token 时返回 401 `not authenticated`，`/orgs` 返回带整数 `id` 的数组（`/openapi.json`）。余额响应的字段名没有见到，代码按 `*_micro` 字段防御式读取，拿到 token 后需要核对。身份型 token 可能要带 `X-Treg-Org`，还没有实现。
 - Monid：需要 Ezra 注册并在控制台创建 API key（或运行 `monid setup`），之后可免费测试 `sft/free/reddit/search` 的真实调用和余额。Monid 官方 MCP 需要 OAuth 登录，every-free-api 暂不支持。
 - o11：需要 Ezra 在 https://go.o11.ai/connect 连接账户、创建卡片并生成卡片密钥，才能测试 find_tools、inspect、余额和官方 MCP 工具列表（无密钥时返回 401 KEY_MISSING）。付费调用还需要给卡片充值并设上限。
 - ToolRouter：需要 Ezra 注册并在 https://toolrouter.com/dashboard/api-keys 创建 `tr_live_` 密钥，才能测试免费技能调用和余额。付费技能没有公开单价，every-free-api 会一直阻止。
@@ -176,10 +207,11 @@ Ezra 定名 **Every Free API**。英文标语 “Every API, free first. One entr
 
 1. Ezra 授权 Treg token 和单次付费上限后，补做一次付费调用的真实测试。
 2. Ezra 提供 Monid、o11、ToolRouter 密钥后，先做免费的真实调用（Monid `sft`、ToolRouter 免费技能）和余额查询，再用有密钥的 o11 MCP 核对 `O11_MCP_RULES` 的工具名。
-3. 为 Treg 实现余额查询（`GET /orgs/<id>/balance`）。
-4. 补写 Provider Adapter 开发文档、Issue 和 PR 模板、贡献指南。
-5. 有账号后，用最便宜的只读能力（如 Treg perplexity-fast `web.search`，$0.001）各做一次真实调用，确认输出映射、`outputRoot` 和幂等键去重。
-6. 支持更多客户端（Gemini CLI 等），桌面客户端页按 `clients --json` 自动列出。
-7. 桌面应用：屏幕解锁后补原生窗口截图，并由 Ezra 亲自走一遍“仍要打开”；Ezra 决定以后是否买证书签名公证、Node 用 26 还是 24、发布渠道（GitHub Releases 等）和副本更新策略。
-8. 发布到 npm 或公开仓库前须获得 Ezra 授权。
-9. 改名收尾（需 Ezra 决定）：何时去掉对 `AGENT_SWITCH_HOME`、`~/.agent-switch` 和旧 `agent-switch` 条目的兼容；是否注册域名并据此调整 bundle identifier；GitHub 仓库和 npm 包 `every-free-api`、`efapi`（2026-12-10 查询均未被占用）何时创建和发布。Ezra 自己的 `~/.agent-switch` 和客户端旧条目在他下次运行 CLI 和 `install` 时迁移，旧目录确认无误后可手动删除。
+3. 拿到 Treg token 后用 `provider test treg`、`provider balance treg` 核对余额字段名（只用免费接口）；需要时支持 `X-Treg-Org`。
+4. 人用体验改造第二阶段：桌面页面接上新接口（设计 0001 第 8 节）。
+5. 补写 Provider Adapter 开发文档、Issue 和 PR 模板、贡献指南。
+6. 有账号后，用最便宜的只读能力（如 Treg perplexity-fast `web.search`，$0.001）各做一次真实调用，确认输出映射、`outputRoot` 和幂等键去重。
+7. 支持更多客户端（Gemini CLI 等），桌面客户端页按 `clients --json` 自动列出。
+8. 桌面应用：屏幕解锁后补原生窗口截图，并由 Ezra 亲自走一遍“仍要打开”；Ezra 决定以后是否买证书签名公证、Node 用 26 还是 24、发布渠道（GitHub Releases 等）和副本更新策略。
+9. 发布到 npm 或公开仓库前须获得 Ezra 授权。
+10. 改名收尾（需 Ezra 决定）：何时去掉对 `AGENT_SWITCH_HOME`、`~/.agent-switch` 和旧 `agent-switch` 条目的兼容；是否注册域名并据此调整 bundle identifier；GitHub 仓库和 npm 包 `every-free-api`、`efapi`（2026-12-10 查询均未被占用）何时创建和发布。Ezra 自己的 `~/.agent-switch` 和客户端旧条目在他下次运行 CLI 和 `install` 时迁移，旧目录确认无误后可手动删除。
