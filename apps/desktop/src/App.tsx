@@ -68,6 +68,13 @@ export default function App() {
     window.location.hash = page
   }, [page])
 
+  // In-page links such as <a href="#clients"> switch pages too.
+  useEffect(() => {
+    const onHash = () => setPage(initialPage())
+    window.addEventListener("hashchange", onHash)
+    return () => window.removeEventListener("hashchange", onHash)
+  }, [])
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "k" && (e.metaKey || e.ctrlKey)) {
