@@ -40,11 +40,8 @@ export const TEST_STATUS_INFO: Record<
   network_error: { label: "连不上", variant: "destructive" },
 }
 
-/** Preset order in the add dialog: common platforms first, then the rest (design 0001 §4.2). */
-export const PRESET_GROUPS: Array<{ label: string; kinds: string[] }> = [
-  { label: "常用工具平台", kinds: ["treg", "monid", "o11", "toolrouter"] },
-  { label: "其他", kinds: ["mcp", "o11-mcp", "toolrouter-mcp", "mock"] },
-]
+/** Preset pills on the add page: common platforms first, then MCP options; "import" opens the MCP import dialog; Mock last. */
+export const PRESET_PILLS: string[] = ["treg", "monid", "o11", "toolrouter", "o11-mcp", "toolrouter-mcp", "mcp", "import", "mock"]
 
 /** Chinese one-liners for the presets (the CLI's own descriptions are English). */
 export const PRESET_INFO: Record<string, { label: string; description: string }> = {

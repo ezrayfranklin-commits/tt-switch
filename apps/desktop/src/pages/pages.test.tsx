@@ -10,7 +10,9 @@ import { Toaster } from "@/components/ui/sonner"
 import { api } from "@/lib/api"
 import { ClientsPage } from "@/pages/clients"
 import { LogsPage, chartRows, filterLogs } from "@/pages/logs"
-import { ProvidersPage } from "@/pages/providers"
+import { ProviderEditorPage, type ProviderEditorTarget } from "@/components/provider-editor"
+import { resetProviderChecks } from "@/lib/provider-checks"
+import { ProvidersPage, droppedOrder } from "@/pages/providers"
 import { SettingsPage, displayOrder } from "@/pages/settings"
 import { RouteView, ToolsPage } from "@/pages/tools"
 import { budget, clients, codexBackups, logs, strategy, paidDetail, providers, route, routeKeyed, routeNeedsKey } from "@/test/fixtures"
@@ -22,25 +24,47 @@ beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(api.providers).mockResolvedValue(providers)
   vi.mocked(api.clients).mockResolvedValue(clients)
+  vi.mocked(api.strategy).mockResolvedValue(strategy)
   localStorage.clear()
   window.location.hash = ""
 })
 
+const renderApp = () =>
+  renderWithQuery(
+    <ThemeProvider>
+      <App />
+    </ThemeProvider>,
+  )
+
 describe("App shell", () => {
-  it("shows the five pages in the sidebar and switches between them", async () => {
+  it("has no sidebar: icon buttons with Chinese names open each page, and the back arrow returns to the list", async () => {
     const user = userEvent.setup()
-    renderWithQuery(<App />)
-    for (const name of ["供应商", "工具与能力", "客户端", "日志与花费", "设置"])
-      expect(screen.getAllByRole("button", { name: new RegExp(name) }).length).toBeGreaterThan(0)
-    expect(await screen.findByRole("heading", { name: "供应商" })).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: /客户端/ }))
+    renderApp()
+    expect(screen.getByRole("heading", { name: "Every Free API" })).toBeInTheDocument()
+    expect(await screen.findByRole("list", { name: "供应商列表" })).toBeInTheDocument()
+    for (const name of ["工具与能力", "客户端", "日志与花费", "设置", "添加供应商"]) expect(screen.getByRole("button", { name })).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "客户端" }))
     expect(await screen.findByRole("heading", { name: "客户端" })).toBeInTheDocument()
     expect(window.location.hash).toBe("#clients")
+    expect(screen.queryByRole("button", { name: "添加供应商" })).not.toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "返回" }))
+    expect(await screen.findByRole("heading", { name: "Every Free API" })).toBeInTheDocument()
+    expect(window.location.hash).toBe("#providers")
+    await user.click(screen.getByRole("button", { name: "设置" }))
+    expect(await screen.findByRole("heading", { name: "设置" })).toBeInTheDocument()
+  })
+
+  it("in-page links still switch pages", async () => {
+    renderApp()
+    await screen.findByRole("list", { name: "供应商列表" })
+    window.location.hash = "#logs"
+    window.dispatchEvent(new HashChangeEvent("hashchange"))
+    expect(await screen.findByRole("heading", { name: "日志与花费" })).toBeInTheDocument()
   })
 
   it("command palette jumps to a page or searches tools", async () => {
     const user = userEvent.setup()
-    renderWithQuery(<App />)
+    renderApp()
     await user.keyboard("{Meta>}k{/Meta}")
     const input = await screen.findByPlaceholderText(/跳转页面/)
     await user.type(input, "weather")
@@ -48,66 +72,100 @@ describe("App shell", () => {
     expect(window.location.hash).toBe("#tools")
     await waitFor(() => expect(api.search).toHaveBeenCalledWith("weather", expect.objectContaining({ includeDisabled: true })))
   })
+
+  it("the orange + opens the add page; 取消 goes back to the list", async () => {
+    const user = userEvent.setup()
+    renderApp()
+    await user.click(await screen.findByRole("button", { name: "添加供应商" }))
+    expect(await screen.findByRole("heading", { name: "添加供应商" })).toBeInTheDocument()
+    expect(screen.getByText("预设供应商")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "取消" }))
+    expect(await screen.findByRole("list", { name: "供应商列表" })).toBeInTheDocument()
+  })
+
+  it("clicking a card opens its edit page; the saved key shows only its last digits", async () => {
+    const user = userEvent.setup()
+    renderApp()
+    await user.click(await within(await card("monid")).findByText("Monid"))
+    expect(await screen.findByRole("heading", { name: "编辑 Monid" })).toBeInTheDocument()
+    const key = screen.getByLabelText("API Key")
+    expect(key).toHaveValue("")
+    expect(key).toHaveAttribute("placeholder", "已保存（••••7f2a），留空保持不变")
+    expect(screen.queryByText("预设供应商")).not.toBeInTheDocument()
+  })
 })
+
+const onAdd = vi.fn()
+const onEdit = vi.fn()
 
 function renderProviders() {
   return renderWithQuery(
     <>
-      <ProvidersPage />
+      <ProvidersPage onAdd={onAdd} onEdit={onEdit} />
       <Toaster />
     </>,
   )
 }
 
-const row = async (name: string) => (await screen.findByText(name, { selector: "td div" })).closest("tr")!
+function renderEditor(target: ProviderEditorTarget, onClose = vi.fn()) {
+  renderWithQuery(
+    <>
+      <ProviderEditorPage target={target} onClose={onClose} />
+      <Toaster />
+    </>,
+  )
+  return onClose
+}
+
+const card = async (id: string) => screen.findByTestId(`provider-card-${id}`)
 
 describe("Providers", () => {
-  it("shows key, paid limit, balance and connection status in separate columns", async () => {
+  beforeEach(() => resetProviderChecks())
+
+  it("shows one card per provider with icon, website, status badges and balance", async () => {
     renderProviders()
-    const treg = await row("Treg")
-    expect(within(treg).getByRole("button", { name: "给 Treg 填 Key" })).toHaveTextContent("去填 Key")
-    expect(within(treg).getByText("或设置环境变量 TREG_TOKEN")).toBeInTheDocument()
-    expect(within(treg).getByText("允许付费 ≤ $0.05/次")).toBeInTheDocument()
-    expect(within(treg).getByText("填 Key 后可查")).toBeInTheDocument()
-    const monid = await row("Monid")
-    expect(within(monid).getByRole("button", { name: "修改 Monid 的 Key" })).toHaveTextContent("已配置 ••••7f2a")
-    expect(within(monid).getByText("仅免费")).toBeInTheDocument()
-    const fs = await row("fs")
-    expect(within(fs).getByText("计费未知·点此设置")).toBeInTheDocument()
-    expect(within(fs).getByText("不支持")).toBeInTheDocument()
-    expect(within(await row("Mock")).getByText("无需 Key")).toBeInTheDocument()
-    // Stats filter: only the provider without a key.
-    await userEvent.setup().click(screen.getByRole("button", { name: /缺少 Key/ }))
-    expect(screen.queryByText("Monid", { selector: "td div" })).not.toBeInTheDocument()
-    expect(screen.getByText("Treg", { selector: "td div" })).toBeInTheDocument()
+    const treg = await card("treg")
+    expect(within(treg).getByTestId("provider-icon-treg").querySelector("img")?.getAttribute("src")).toBeTruthy()
+    expect(within(treg).getByRole("link", { name: "https://treg.to" })).toHaveAttribute("href", "https://treg.to")
+    expect(within(treg).getByRole("button", { name: "给 Treg 填 Key" })).toHaveTextContent("缺 Key")
+    expect(within(treg).getByText("付费 ≤ $0.05/次")).toBeInTheDocument()
+    expect(within(treg).getByText("填 Key 后可查余额")).toBeInTheDocument()
+    const monid = await card("monid")
+    expect(within(monid).getByText("已启用")).toBeInTheDocument()
+    // Balances are read once on load (free); 已用 comes from this month's logs.
+    expect(await within(monid).findByText("12.50")).toBeInTheDocument()
+    expect(within(monid).getByText("刚刚")).toBeInTheDocument()
+    const fs = await card("fs")
+    expect(within(fs).getByText("已关闭")).toBeInTheDocument()
+    expect(within(fs).getByText("计费未知")).toBeInTheDocument()
+    expect(within(fs).getByTestId("provider-icon-mcp")).toHaveTextContent("F")
+    // No balance block for providers that cannot report one.
+    expect(within(await card("mock")).queryByText(/剩余/)).not.toBeInTheDocument()
+    expect(api.balance).toHaveBeenCalledTimes(1)
+    expect(api.balance).toHaveBeenCalledWith("monid")
+    expect(screen.queryByText(/终端|every-free-api /)).not.toBeInTheDocument()
   })
 
-  it("runs a connection test and keeps it apart from the balance", async () => {
+  it("hover actions: test, edit, enable switch, copy and delete", async () => {
     const user = userEvent.setup()
     vi.mocked(api.testProvider).mockResolvedValueOnce({ id: "monid", supported: true, ok: false, status: "auth_failed", keyChecked: true, message: "API key rejected (HTTP 401)" })
     renderProviders()
-    const monid = await row("Monid")
-    expect(within(monid).getByText("未测试")).toBeInTheDocument()
-    await user.click(within(monid).getByRole("button", { name: "查询" }))
-    expect(await within(monid).findByText("$12.50")).toBeInTheDocument()
-    expect(within(monid).getByText("未测试")).toBeInTheDocument()
-    await user.click(within(monid).getByRole("button", { name: "测试 monid" }))
+    const monid = await card("monid")
+    await user.click(within(monid).getByRole("button", { name: "测试 Monid" }))
     expect(await screen.findByText("Monid 的 API Key 无效或已过期")).toBeInTheDocument()
     expect(within(monid).getByText("Key 无效")).toBeInTheDocument()
-    expect(within(monid).getByText("$12.50")).toBeInTheDocument()
 
-    vi.mocked(api.testProvider).mockResolvedValueOnce({ id: "treg", supported: true, ok: true, status: "warning_no_key", keyChecked: false, message: "reachable" })
-    const treg = await row("Treg")
-    await user.click(within(treg).getByRole("button", { name: "测试 treg" }))
-    expect(await screen.findByText("Treg 可以连上，但还没填 API Key，暂时不能调用工具")).toBeInTheDocument()
-    expect(within(treg).getByText("可连接·缺 Key")).toBeInTheDocument()
-  })
+    await user.click(within(monid).getByRole("button", { name: "编辑 Monid" }))
+    expect(onEdit).toHaveBeenLastCalledWith(expect.objectContaining({ id: "monid" }), undefined)
+    await user.click(within(await card("treg")).getByRole("button", { name: "给 Treg 填 Key" }))
+    expect(onEdit).toHaveBeenLastCalledWith(expect.objectContaining({ id: "treg" }), "key")
 
-  it("enables a provider inline and deletes one after confirmation", async () => {
-    const user = userEvent.setup()
-    renderProviders()
-    await user.click(await screen.findByRole("switch", { name: "启用 fs" }))
+    await user.click(screen.getByRole("switch", { name: "启用 fs" }))
     await waitFor(() => expect(api.setEnabled).toHaveBeenCalledWith("fs", true))
+
+    await user.click(screen.getByRole("button", { name: "Monid 更多操作" }))
+    await user.click(await screen.findByRole("menuitem", { name: /复制供应商/ }))
+    expect(onAdd).toHaveBeenLastCalledWith("monid", expect.objectContaining({ id: "monid" }))
 
     await user.click(screen.getByRole("button", { name: "Treg 更多操作" }))
     await user.click(await screen.findByRole("menuitem", { name: /删除供应商/ }))
@@ -117,63 +175,35 @@ describe("Providers", () => {
     await waitFor(() => expect(api.removeProvider).toHaveBeenCalledWith("treg"))
   })
 
-  it("adds a preset with a masked key and a per-call limit, then tests it", async () => {
-    const user = userEvent.setup()
+  it("follows the saved route order and shows drag handles", async () => {
+    vi.mocked(api.strategy).mockResolvedValue({ ...strategy, providerOrder: ["monid", "treg"] })
     renderProviders()
-    await user.click(await screen.findByRole("button", { name: "添加供应商" }))
-    await user.click(await screen.findByRole("radio", { name: "o11" }))
-    expect(screen.getByRole("link", { name: /去 o11 获取 Key/ })).toHaveAttribute("href", "https://go.o11.ai/connect")
-    const key = screen.getByLabelText("API Key")
-    expect(key).toHaveAttribute("type", "password")
-    expect(key).toHaveAttribute("autocomplete", "off")
-    await user.type(key, "sk-fake-test-0001")
-    await user.click(screen.getByRole("button", { name: "显示 Key" }))
-    expect(key).toHaveAttribute("type", "text")
-    await user.click(screen.getByRole("button", { name: "隐藏 Key" }))
-    expect(key).toHaveAttribute("type", "password")
-
-    await user.click(screen.getByRole("switch", { name: /允许付费调用/ }))
-    const save = screen.getByRole("button", { name: "保存并测试" })
-    expect(save).toBeDisabled()
-    await user.click(screen.getByRole("button", { name: "$0.05" }))
-    await user.click(save)
-    await waitFor(() =>
-      expect(api.addProvider).toHaveBeenCalledWith(
-        expect.objectContaining({ preset: "o11", keyMode: "store", key: "sk-fake-test-0001", allowPaid: true, maxCostUsd: 0.05 }),
-      ),
-    )
-    await waitFor(() => expect(api.testProvider).toHaveBeenCalledWith("o11"))
+    await card("monid")
+    const ids = () => screen.getAllByTestId(/^provider-card-/).map((el) => el.dataset.testid!.replace("provider-card-", ""))
+    await waitFor(() => expect(ids()).toEqual(["monid", "treg", "mock", "fs"]))
+    expect(screen.getByRole("button", { name: "拖动排序 Monid" })).toBeInTheDocument()
   })
 
-  it("edits a saved key without ever showing it", async () => {
-    const user = userEvent.setup()
-    renderProviders()
-    await user.click(await screen.findByRole("button", { name: "修改 Monid 的 Key" }))
-    const key = await screen.findByLabelText("API Key")
-    expect(key).toHaveValue("")
-    expect(key).toHaveAttribute("placeholder", "已保存（••••7f2a），留空保持不变")
-    expect(key).toHaveFocus()
-    await user.click(screen.getByRole("button", { name: "保存" }))
-    await waitFor(() => expect(api.updateProvider).toHaveBeenCalledWith("monid", expect.objectContaining({ keyMode: "keep", allowPaid: false })))
-
-    await user.click(screen.getByRole("button", { name: "修改 Monid 的 Key" }))
-    await user.click(await screen.findByRole("button", { name: "清除已保存 Key" }))
-    await user.click(screen.getByRole("button", { name: "保存" }))
-    await waitFor(() => expect(api.updateProvider).toHaveBeenLastCalledWith("monid", expect.objectContaining({ keyMode: "clear" })))
+  it("a drop writes the whole order, or only the manual list's own providers", () => {
+    const order = ["mock", "treg", "monid", "fs"]
+    expect(droppedOrder(order, "monid", "mock", "free-first", [])).toEqual({ shown: ["monid", "mock", "treg", "fs"], write: ["monid", "mock", "treg", "fs"] })
+    expect(droppedOrder(order, "monid", "mock", "manual", ["treg", "monid"])).toEqual({ shown: ["monid", "mock", "treg", "fs"], write: ["monid", "treg"] })
+    expect(droppedOrder(order, "monid", "monid", "free-first", [])).toBeNull()
   })
 
-  it("empty state offers quick-start presets, MCP import and Mock, without terminal commands", async () => {
+  it("empty state: a card per platform goes straight to key entry, plus 添加其他", async () => {
     const user = userEvent.setup()
     vi.mocked(api.providers).mockResolvedValue([])
     renderProviders()
     expect(await screen.findByText("还没有添加任何工具供应商")).toBeInTheDocument()
     expect(screen.queryByText(/终端|every-free-api init/)).not.toBeInTheDocument()
     for (const name of ["Treg", "Monid", "o11", "ToolRouter"]) expect(screen.getByRole("button", { name })).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: /从 Claude Code \/ Codex \/ Pi 导入 MCP/ })).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: /添加 Mock 体验数据/ }))
-    await waitFor(() => expect(api.addProvider).toHaveBeenCalledWith({ preset: "mock", keyMode: "none", allowPaid: false }))
+    expect(screen.getByRole("button", { name: /从 Claude Code \/ Codex \/ Pi 导入已有 MCP/ })).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Monid" }))
-    expect(await screen.findByRole("radio", { name: "Monid" })).toHaveAttribute("aria-checked", "true")
+    expect(onAdd).toHaveBeenLastCalledWith("monid")
+    await user.click(screen.getByRole("button", { name: /添加其他/ }))
+    expect(onAdd).toHaveBeenLastCalledWith()
+    expect(api.addProvider).not.toHaveBeenCalled()
   })
 
   it("shows the 3-step guide until dismissed", async () => {
@@ -194,6 +224,95 @@ describe("Providers", () => {
     renderProviders()
     expect(await screen.findByText("还没有添加任何工具供应商")).toBeInTheDocument()
     expect(screen.queryByLabelText("快速开始")).not.toBeInTheDocument()
+  })
+})
+
+describe("Add / edit provider page", () => {
+  beforeEach(() => resetProviderChecks())
+
+  it("preset pills keep Mock last; a platform needs only the key, which stays masked", async () => {
+    const user = userEvent.setup()
+    const onClose = renderEditor({ mode: "add" })
+    const pills = await screen.findAllByRole("radio")
+    expect(pills.map((p) => p.textContent)).toEqual(["Treg", "Monid", "o11", "ToolRouter", "自定义 MCP", "Mock（离线测试）"])
+    expect(screen.getByRole("button", { name: /导入已有 MCP/ })).toBeInTheDocument()
+    await user.click(screen.getByRole("radio", { name: "o11" }))
+    expect(screen.getByText("只需填写 API Key，请求地址已预设")).toBeInTheDocument()
+    expect(screen.getByLabelText("供应商名称")).toHaveValue("o11")
+    expect(screen.getByRole("link", { name: /去 o11 获取 API Key/ })).toHaveAttribute("href", "https://go.o11.ai/connect")
+    expect(screen.getByLabelText("官网链接")).toHaveAttribute("placeholder", "https://o11.ai")
+    const key = screen.getByLabelText("API Key")
+    expect(key).toHaveAttribute("type", "password")
+    expect(key).toHaveAttribute("autocomplete", "off")
+    await user.type(key, "sk-fake-test-0001")
+    await user.click(screen.getByRole("button", { name: "显示 Key" }))
+    expect(key).toHaveAttribute("type", "text")
+    await user.click(screen.getByRole("button", { name: "隐藏 Key" }))
+    expect(key).toHaveAttribute("type", "password")
+    // Paid calls stay off unless switched on; a cap is then required.
+    expect(screen.getByRole("switch", { name: /允许付费调用/ })).not.toBeChecked()
+    await user.click(screen.getByRole("switch", { name: /允许付费调用/ }))
+    const add = screen.getByRole("button", { name: "添加" })
+    expect(add).toBeDisabled()
+    await user.click(screen.getByRole("button", { name: "$0.05" }))
+    await user.type(screen.getByLabelText("备注"), "公司账号")
+    await user.click(add)
+    await waitFor(() =>
+      expect(api.addProvider).toHaveBeenCalledWith(
+        expect.objectContaining({ preset: "o11", keyMode: "store", key: "sk-fake-test-0001", allowPaid: true, maxCostUsd: 0.05, notes: "公司账号", website: undefined }),
+      ),
+    )
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    await waitFor(() => expect(api.testProvider).toHaveBeenCalledWith("o11"))
+  })
+
+  it("a preset from the empty state is pre-selected with the key field focused; Treg links to its homepage", async () => {
+    renderEditor({ mode: "add", preset: "treg" })
+    expect(await screen.findByRole("radio", { name: "Treg" })).toHaveAttribute("aria-checked", "true")
+    expect(screen.getByLabelText("API Key")).toHaveFocus()
+    expect(screen.getByRole("link", { name: /去 Treg 获取 API Key/ })).toHaveAttribute("href", "https://treg.to")
+  })
+
+  it("rejects a website that is not http(s)", async () => {
+    const user = userEvent.setup()
+    renderEditor({ mode: "add", preset: "monid" })
+    await user.type(await screen.findByLabelText("官网链接"), "ftp://x")
+    expect(screen.getByText("请填写以 http:// 或 https:// 开头的网址。")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "添加" })).toBeDisabled()
+  })
+
+  it("edits a saved key without ever showing it, and can clear it", async () => {
+    const user = userEvent.setup()
+    const monid = providers.find((p) => p.id === "monid")!
+    renderEditor({ mode: "edit", provider: monid, focus: "key" })
+    const key = await screen.findByLabelText("API Key")
+    expect(key).toHaveValue("")
+    expect(key).toHaveAttribute("placeholder", "已保存（••••7f2a），留空保持不变")
+    expect(key).toHaveFocus()
+    await user.click(screen.getByRole("button", { name: "保存" }))
+    await waitFor(() =>
+      expect(api.updateProvider).toHaveBeenCalledWith("monid", expect.objectContaining({ keyMode: "keep", allowPaid: false, notes: undefined, website: undefined })),
+    )
+  })
+
+  it("clearing the saved key sends keyMode clear", async () => {
+    const user = userEvent.setup()
+    renderEditor({ mode: "edit", provider: providers.find((p) => p.id === "monid")! })
+    await user.click(await screen.findByRole("button", { name: "清除已保存 Key" }))
+    expect(screen.getByLabelText("API Key")).toHaveAttribute("placeholder", "保存后清除已保存的 Key")
+    await user.click(screen.getByRole("button", { name: "保存" }))
+    await waitFor(() => expect(api.updateProvider).toHaveBeenLastCalledWith("monid", expect.objectContaining({ keyMode: "clear" })))
+  })
+
+  it("copying a provider prefills it under a new name without its key", async () => {
+    const user = userEvent.setup()
+    renderEditor({ mode: "add", preset: "monid", copyOf: { ...providers.find((p) => p.id === "monid")!, notes: "主账号" } })
+    expect(await screen.findByLabelText("供应商名称")).toHaveValue("Monid 副本")
+    expect(screen.getByLabelText("备注")).toHaveValue("主账号")
+    expect(screen.getByLabelText("API Key")).toHaveValue("")
+    await user.type(screen.getByLabelText("API Key"), "k2")
+    await user.click(screen.getByRole("button", { name: "添加" }))
+    await waitFor(() => expect(api.addProvider).toHaveBeenCalledWith(expect.objectContaining({ preset: "monid", id: "monid-2", name: "Monid 副本", key: "k2" })))
   })
 })
 
