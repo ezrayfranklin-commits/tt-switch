@@ -3,13 +3,13 @@
  * Offline. Everything lives in a temp HOME with CODEX_HOME and PI_CODING_AGENT_DIR pointing into it;
  * the real ~/.codex and ~/.pi are never read or written.
  */
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "@decimalturn/toml-patch";
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { editCodexToml, installCodexServer, readCodexServers, uninstallCodexServer } from "../../src/clients/codex.js";
 import { installPiServer, readPiServers, uninstallPiServer } from "../../src/clients/pi.js";
 import { stableNodePath } from "../../src/clients/node-path.js";
@@ -30,9 +30,6 @@ function cli(args: string[]) {
   return { code: r.status, out: r.stdout, err: r.stderr };
 }
 
-beforeAll(() => {
-  execFileSync("npx", ["tsc", "-p", "tsconfig.json"], { cwd: ROOT, stdio: "inherit" });
-});
 
 beforeEach(() => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), "as-cx-"));

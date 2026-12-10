@@ -6,13 +6,13 @@
  * Offline. Everything lives in a temp HOME; the real ~/.agent-switch, ~/.claude.json, ~/.codex and ~/.pi
  * are never read or written.
  */
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "@decimalturn/toml-patch";
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { installServer, uninstallServer } from "../../src/clients/claude-code.js";
 import { installCodexServer, uninstallCodexServer } from "../../src/clients/codex.js";
 import { isOwnEntry } from "../../src/clients/common.js";
@@ -63,9 +63,6 @@ function snapshot(dir: string): Record<string, string> {
   return out;
 }
 
-beforeAll(() => {
-  execFileSync("npx", ["tsc", "-p", "tsconfig.json"], { cwd: ROOT, stdio: "inherit" });
-});
 
 beforeEach(() => {
   home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "efa-mig-")));

@@ -1,9 +1,9 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 /** The desktop app (apps/desktop) reads these --json outputs. Keep their shapes stable. */
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -25,9 +25,6 @@ function run(args: string[], input?: string) {
 /** Fake key; never a real one. */
 const KEY = "treg_fake_0123456789abcdef7f2a";
 
-beforeAll(() => {
-  execFileSync("npx", ["tsc", "-p", "tsconfig.json"], { cwd: ROOT, stdio: "inherit" });
-});
 
 beforeEach(() => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), "as-json-"));

@@ -13,7 +13,6 @@ const CLI = path.resolve("dist/cli/index.js");
 describe("parallel CLI processes", () => {
   let env: NodeJS.ProcessEnv;
   beforeAll(async () => {
-    if (!fs.existsSync(CLI)) await run("npx", ["tsc", "-p", "tsconfig.json"]);
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "efa-parallel-"));
     env = {
       ...process.env,
