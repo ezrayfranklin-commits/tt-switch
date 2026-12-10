@@ -38,6 +38,16 @@ describe("providerArgs", () => {
     ])
   })
 
+  it("sends notes and website with = so a leading dash stays a value; empty clears", () => {
+    expect(providerArgs({ preset: "monid", keyMode: "none", allowPaid: false, name: "M", notes: "-work", website: "https://a.b" }, "add").args).toEqual([
+      "provider", "add", "monid", "--name", "M", "--notes=-work", "--website=https://a.b",
+    ])
+    const cleared = providerArgs({ preset: "monid", keyMode: "keep", allowPaid: false, notes: "", website: "" }, "set", "monid").args
+    expect(cleared).toContain("--notes=")
+    expect(cleared).toContain("--website=")
+    expect(providerArgs({ preset: "monid", keyMode: "keep", allowPaid: false }, "set", "monid").args.join(" ")).not.toMatch(/notes|website/)
+  })
+
   it("adds an MCP server with its secrets on stdin", () => {
     const r = providerArgs(
       {

@@ -37,6 +37,9 @@ export interface ProviderStatus {
   canBalance: boolean
   methods: string[]
   importedFrom: string | null
+  /** Free-text note and website link set in the app (`--notes`, `--website`); null when unset. */
+  notes?: string | null
+  website?: string | null
   error?: string
 }
 
@@ -71,6 +74,9 @@ export interface ProviderInput {
   preset: string
   id?: string
   name?: string
+  /** "" clears the saved note / website (edit). Undefined leaves them as they are. */
+  notes?: string
+  website?: string
   endpoint?: string
   /** "keep" leaves the saved key as it is (edit only). */
   keyMode: "keep" | "store" | "env" | "clear" | "none"
@@ -379,6 +385,9 @@ export function providerArgs(input: ProviderInput, mode: "add" | "set", id?: str
   const args = mode === "add" ? ["provider", "add", input.preset] : ["provider", "set", id ?? input.id ?? ""]
   if (mode === "add" && input.id) args.push("--id", input.id)
   if (input.name) args.push("--name", input.name)
+  // `=` form: a value that starts with "-" stays a value.
+  if (input.notes !== undefined) args.push(`--notes=${input.notes}`)
+  if (input.website !== undefined) args.push(`--website=${input.website}`)
   if (input.endpoint) args.push("--endpoint", input.endpoint)
   let stdin: string | null = null
   if (input.keyMode === "store" && input.key) {
