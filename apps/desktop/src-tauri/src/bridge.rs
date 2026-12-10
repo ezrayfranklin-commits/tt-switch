@@ -337,6 +337,50 @@ pub fn open_data_dir(app: tauri::AppHandle) -> Result<String, String> {
     Ok(shown)
 }
 
+/// File name the app may give an exported config: `every-free-api-config-<digits and dashes>.json`.
+/// Nothing else, so the name can never point outside the Downloads folder.
+pub fn valid_export_name(name: &str) -> bool {
+    name.strip_prefix("every-free-api-config-")
+        .and_then(|r| r.strip_suffix(".json"))
+        .is_some_and(|stamp| !stamp.is_empty() && stamp.chars().all(|c| c.is_ascii_digit() || c == '-'))
+}
+
+/// Write the exported config as a new file (never overwrites; `-2`, `-3`... on a clash), mode 0600.
+pub fn write_export(dir: &Path, name: &str, text: &str) -> Result<PathBuf, String> {
+    use std::os::unix::fs::OpenOptionsExt;
+    if !valid_export_name(name) {
+        return Err(format!("bad export file name: {name}"));
+    }
+    fs::create_dir_all(dir).map_err(|e| format!("could not create {}: {e}", dir.display()))?;
+    let stem = name.trim_end_matches(".json");
+    for n in 1..100 {
+        let file = dir.join(if n == 1 { name.to_string() } else { format!("{stem}-{n}.json") });
+        match fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&file) {
+            Ok(mut f) => {
+                f.write_all(text.as_bytes()).map_err(|e| format!("could not write {}: {e}", file.display()))?;
+                return Ok(file);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(format!("could not write {}: {e}", file.display())),
+        }
+    }
+    Err(format!("too many exports named {name} in {}", dir.display()))
+}
+
+/// Export config.json without keys (`config export`) into ~/Downloads/<name>. Returns the file path.
+#[tauri::command]
+pub async fn save_config_export(name: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let text = run_cli(&["config".to_string(), "export".to_string()])?;
+        let home = std::env::var_os("HOME").ok_or("HOME is not set")?;
+        let file = write_export(&PathBuf::from(home).join("Downloads"), &name, &text)?;
+        log::info!("config exported");
+        Ok(file.display().to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Blocking body of `every_free_api`. Inherits the app's environment
 /// (EVERY_FREE_API_HOME, CLAUDE_CONFIG_DIR, CODEX_HOME, PI_CODING_AGENT_DIR).
 pub fn run_cli(args: &[String]) -> Result<String, String> {
@@ -410,6 +454,24 @@ mod tests {
 
     fn v(s: &[&str]) -> Vec<String> {
         s.iter().map(|x| x.to_string()).collect()
+    }
+
+    #[test]
+    fn export_file_names_and_writes() {
+        assert!(valid_export_name("every-free-api-config-2026-12-11-1530.json"));
+        for bad in ["../x.json", "every-free-api-config-.json", "every-free-api-config-1/../../x.json", "every-free-api-config-1.json.sh", "config.json"] {
+            assert!(!valid_export_name(bad), "{bad}");
+        }
+        let dir = std::env::temp_dir().join(format!("efa-export-{}", std::process::id()));
+        let a = write_export(&dir, "every-free-api-config-1.json", "{}").unwrap();
+        let b = write_export(&dir, "every-free-api-config-1.json", "{\"x\":1}").unwrap();
+        assert_eq!(a.file_name().unwrap(), "every-free-api-config-1.json");
+        assert_eq!(b.file_name().unwrap(), "every-free-api-config-1-2.json");
+        assert_eq!(fs::read_to_string(&a).unwrap(), "{}");
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(fs::metadata(&b).unwrap().permissions().mode() & 0o777, 0o600);
+        assert!(write_export(&dir, "../evil.json", "{}").is_err());
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

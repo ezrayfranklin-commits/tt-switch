@@ -39,3 +39,40 @@ describe("phase 3 CLI commands", () => {
     expect(argsOf()).toEqual(["search", "reddit", "posts", "--provider", "treg", "--include-disabled", "--limit", "30"])
   })
 })
+
+describe("phase 4 CLI commands", () => {
+  it("saves the provider order with the = form; an empty list clears it", async () => {
+    await api.setStrategy({ strategy: "manual", maxAttempts: 5, providerOrder: ["treg", "mock"] })
+    expect(argsOf()).toEqual(["strategy", "manual", "--max-attempts", "5", "--order=treg,mock"])
+    invoke.mockClear()
+    await api.setStrategy({ providerOrder: [] })
+    expect(argsOf()).toEqual(["strategy", "--order="])
+  })
+
+  it("asks for the summary of the budget window and clears every global limit", async () => {
+    await api.logsSummary("day")
+    expect(argsOf()).toEqual(["logs", "summary", "--window", "day"])
+    invoke.mockClear()
+    await api.clearBudget()
+    expect(argsOf()).toEqual(["budget", "set", "--clear"])
+  })
+
+  it("sends an imported config over stdin, previewing with --dry-run first", async () => {
+    const text = '{"version":1,"providers":[]}'
+    await api.configImport(text, true)
+    const [cmd, payload] = invoke.mock.calls[0]
+    expect(cmd).toBe("every_free_api_stdin")
+    expect(payload.args).toEqual(["config", "import", "--stdin", "--dry-run"])
+    expect(payload.stdin).toBe(text)
+    invoke.mockClear()
+    await api.configImport(text, false)
+    expect(invoke.mock.calls[0][1].args).toEqual(["config", "import", "--stdin"])
+  })
+
+  it("exports through the dedicated command, never with --out", async () => {
+    invoke.mockResolvedValueOnce("/Users/x/Downloads/every-free-api-config-2026-12-11-1530.json")
+    const path = await api.saveConfigExport("every-free-api-config-2026-12-11-1530.json")
+    expect(invoke).toHaveBeenCalledWith("save_config_export", { name: "every-free-api-config-2026-12-11-1530.json" })
+    expect(path).toContain("Downloads")
+  })
+})

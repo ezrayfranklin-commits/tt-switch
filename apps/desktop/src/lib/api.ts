@@ -302,6 +302,39 @@ export interface CallLog {
   duration_ms: number | null
   request_id: string | null
   attempt: number | null
+  /** Why a blocked call was refused (policy or candidate status code, e.g. needs_key, over_cap). Older rows have none. */
+  code?: string | null
+}
+
+/** `logs summary --window <w>`: totals since the start of the window (UTC, like the budget). */
+export interface LogsSummary {
+  window: BudgetWindow
+  totalCalls: number
+  okCalls: number
+  errorCalls: number
+  blockedCalls: number
+  freeCalls: number
+  paidCalls: number
+  totalCostUsd: number
+  byProvider: Array<{ provider: string; calls: number; costUsd: number }>
+  byDay: Array<{ day: string; ok: number; error: number; blocked: number; costUsd: number }>
+}
+
+export interface ConfigImportResult {
+  changed: boolean
+  dryRun: boolean
+  /** Backup of the previous config.json in <data dir>/backups (the newest 10 are kept); null on a dry run or no change. */
+  backup: string | null
+  providersCount: number
+  /** Providers whose key is stored on another machine; fill them in again here. */
+  missingKeys: string[]
+  diff: {
+    providersAdded: string[]
+    providersRemoved: string[]
+    providersChanged: string[]
+    routingChanged: boolean
+    budgetChanged: boolean
+  }
 }
 
 export interface BridgeInfo {
@@ -425,11 +458,13 @@ export const api = {
   route: (capability: string, strategy?: Strategy) =>
     cli<RouteResult>(["route", capability, ...(strategy ? ["--strategy", strategy] : [])]),
   strategy: () => cli<StrategySettings>(["strategy"]),
-  setStrategy: (s: { strategy?: Strategy; maxAttempts?: number }) =>
+  /** `providerOrder: []` clears the order (back to the order the providers were added in). */
+  setStrategy: (s: { strategy?: Strategy; maxAttempts?: number; providerOrder?: string[] }) =>
     cli<StrategySettings>([
       "strategy",
       ...(s.strategy ? [s.strategy] : []),
       ...(s.maxAttempts ? ["--max-attempts", String(s.maxAttempts)] : []),
+      ...(s.providerOrder ? [`--order=${s.providerOrder.join(",")}`] : []),
     ]),
   budget: () => cli<BudgetView>(["budget"]),
   setBudget: (b: { maxTotalUsd: number | null; maxPerCallUsd: number | null; window: BudgetWindow }) =>
@@ -441,7 +476,16 @@ export const api = {
       ...(b.maxTotalUsd == null ? ["--no-max-total"] : ["--max-total-usd", String(b.maxTotalUsd)]),
       ...(b.maxPerCallUsd == null ? ["--no-max-per-call"] : ["--max-per-call-usd", String(b.maxPerCallUsd)]),
     ]),
+  /** Remove every global limit (total and per call). Providers keep their own per-call caps. */
+  clearBudget: () => cli<Partial<BudgetView>>(["budget", "set", "--clear"]),
   logs: (limit = 200) => cli<CallLog[]>(["logs", "--limit", String(limit)]),
+  logsSummary: (window: BudgetWindow) => cli<LogsSummary>(["logs", "summary", "--window", window]),
+  /** Save config.json without keys (`config export`) as ~/Downloads/<name>. Returns the file path. */
+  saveConfigExport: (name: string) =>
+    isTauri() ? invoke<string>("save_config_export", { name }) : Promise.reject(new NotInDesktopError()),
+  /** Replace config.json with `text` (over stdin). The CLI backs up the current config to backups/ first. */
+  configImport: (text: string, dryRun: boolean) =>
+    cliStdin<ConfigImportResult>(["config", "import", "--stdin", ...(dryRun ? ["--dry-run"] : [])], text),
   bridgeInfo: async (): Promise<BridgeInfo | null> => (isTauri() ? invoke<BridgeInfo>("bridge_info") : null),
 }
 

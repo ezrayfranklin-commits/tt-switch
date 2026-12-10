@@ -48,6 +48,7 @@ pub fn run() {
             bridge::every_free_api,
             bridge::every_free_api_stdin,
             bridge::open_data_dir,
+            bridge::save_config_export,
             bridge::bridge_info
         ])
         .setup(|_| {
