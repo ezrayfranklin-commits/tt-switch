@@ -4,7 +4,6 @@ import { toast } from "sonner"
 
 import { ImportMcpDialog, newServers, useImportPreview } from "@/components/import-mcp-dialog"
 import { Page, QueryState, ReloadButton } from "@/components/page"
-import { usableProvider } from "@/components/onboarding-card"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import {
   AlertDialog,
@@ -39,6 +38,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { errorText, useCli } from "@/hooks/use-cli"
 import { api, type ClientStatus } from "@/lib/api"
 import { copyText, shortPath } from "@/lib/paths"
+import { usableProvider } from "@/lib/provider-checks"
 
 const DESCRIPTION: Record<string, string> = {
   claude: "写入 Claude Code 用户级配置（~/.claude.json）的 mcpServers。",
@@ -46,11 +46,26 @@ const DESCRIPTION: Record<string, string> = {
   pi: "写入 Pi 的 mcp.json，保留其他服务器和缩进。",
 }
 
-const baseName = (p: string) => p.split("/").pop() ?? p
+export const baseName = (p: string) => p.split("/").pop() ?? p
 
-/** Pick a backup (newest first) and put it back with `restore <client> --from <file>`. */
-function RestoreDialog({ client, onChanged }: { client: ClientStatus; onChanged: () => void }) {
-  const [open, setOpen] = useState(false)
+/**
+ * Pick a backup (newest first) and put it back with `restore <client> --from <file>`.
+ * With `open` / `onOpenChange` it has no trigger button of its own (opened from the client popover).
+ */
+export function RestoreDialog({
+  client,
+  onChanged,
+  open: openProp,
+  onOpenChange,
+}: {
+  client: ClientStatus
+  onChanged: () => void
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+}) {
+  const [openState, setOpenState] = useState(false)
+  const open = openProp ?? openState
+  const setOpen = onOpenChange ?? setOpenState
   const [picked, setPicked] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const q = useCli(["backups", client.id], () => api.backups(client.id), { enabled: open })
@@ -77,12 +92,14 @@ function RestoreDialog({ client, onChanged }: { client: ClientStatus; onChanged:
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button variant="ghost" disabled={client.backups === 0} aria-label={`恢复 ${client.label} 配置`}>
-          <HistoryIcon />
-          恢复备份
-        </Button>
-      </DialogTrigger>
+      {openProp === undefined ? (
+        <DialogTrigger asChild>
+          <Button variant="ghost" disabled={client.backups === 0} aria-label={`恢复 ${client.label} 配置`}>
+            <HistoryIcon />
+            恢复备份
+          </Button>
+        </DialogTrigger>
+      ) : null}
       <DialogContent className="sm:max-w-lg [&>*]:min-w-0">
         <DialogHeader>
           <DialogTitle>恢复 {client.label} 配置</DialogTitle>

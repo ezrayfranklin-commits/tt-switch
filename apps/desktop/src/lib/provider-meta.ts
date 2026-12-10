@@ -40,6 +40,9 @@ export const KEY_PAGE: Record<string, { url: string; exact: boolean }> = {
 /** The four platforms offered first (empty state, preset pills). */
 export const PLATFORM_KINDS = ["treg", "monid", "o11", "toolrouter"] as const
 
+/** Platforms where every tool is paid (Treg bills each call to its prepaid balance): nothing runs until paid calls are allowed. */
+export const ALL_PAID_KINDS: readonly string[] = ["treg"]
+
 /** Website shown on a provider card: its own link, else the preset homepage, else an HTTP MCP address. */
 export function websiteOf(p: { kind: string; website?: string | null; endpoint?: string | null }): string | null {
   if (p.website) return p.website

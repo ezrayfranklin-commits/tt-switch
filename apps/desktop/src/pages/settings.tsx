@@ -1,5 +1,5 @@
 import { useRef, useState, type ChangeEvent } from "react"
-import { ArrowDownIcon, ArrowUpIcon, ChevronDownIcon, DownloadIcon, UploadIcon } from "lucide-react"
+import { ChevronDownIcon, DownloadIcon, GripVerticalIcon, UploadIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { BudgetForm } from "@/components/budget-form"
@@ -20,7 +20,6 @@ import { Button } from "@/components/ui/button"
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Field, FieldContent, FieldDescription, FieldLabel, FieldTitle } from "@/components/ui/field"
-import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle } from "@/components/ui/item"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
@@ -38,50 +37,33 @@ export function displayOrder(saved: string[], providers: Pick<ProviderStatus, "i
   return [...saved.filter((id) => ids.includes(id)), ...ids.filter((id) => !saved.includes(id))]
 }
 
-const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i])
-
+/**
+ * Strategy only. The provider order is set by dragging cards on the home page; under 手动顺序 the form just says so
+ * and, when no order is saved yet, writes the current one on save (providers missing from it would not be used).
+ */
 export function StrategyForm() {
   const q = useCli(["strategy"], api.strategy)
   const prov = useCli(["providers"], api.providers)
   const [picked, setPicked] = useState<Strategy | null>(null)
-  const [attempts, setAttempts] = useState<number | null>(null)
-  const [moved, setMoved] = useState<string[] | null>(null)
   const [saving, setSaving] = useState(false)
 
   const value = picked ?? q.data?.strategy ?? "free-first"
-  const maxAttempts = attempts ?? q.data?.maxAttempts ?? 3
   const saved = q.data?.providerOrder ?? []
-  const initial = displayOrder(saved, prov.data ?? [])
-  const order = moved ?? initial
-  const orderChanged = moved != null && !sameList(moved, initial)
-  // Under manual, providers left out of the saved order are not used; saving writes the full list.
-  const unsaved = saved.length ? order.filter((id) => !saved.includes(id)) : value === "manual" ? order : []
-  const dirty = value !== q.data?.strategy || maxAttempts !== q.data?.maxAttempts || orderChanged || (value === "manual" && unsaved.length > 0)
+  const order = displayOrder(saved, prov.data ?? [])
   const manual = value === "manual"
+  const unsaved = manual ? order.filter((id) => !saved.includes(id)) : []
+  const dirty = value !== q.data?.strategy || unsaved.length > 0
   const name = (id: string) => prov.data?.find((p) => p.id === id)?.name ?? id
-
-  function move(i: number, d: -1 | 1) {
-    const next = [...order]
-    ;[next[i], next[i + d]] = [next[i + d], next[i]]
-    setMoved(next)
-  }
 
   async function save() {
     setSaving(true)
     try {
-      const writeOrder = orderChanged || (manual && unsaved.length > 0)
-      await api.setStrategy({
-        strategy: value !== q.data?.strategy ? value : undefined,
-        maxAttempts: maxAttempts !== q.data?.maxAttempts ? maxAttempts : undefined,
-        providerOrder: writeOrder ? order : undefined,
-      })
-      toast.success(`路由设置已保存：「${STRATEGY_INFO[value].label}」`, {
-        description: `最多尝试 ${maxAttempts} 个供应商${writeOrder ? `，顺序 ${order.map(name).join(" → ")}` : ""}`,
+      await api.setStrategy({ strategy: value !== q.data?.strategy ? value : undefined, providerOrder: unsaved.length ? order : undefined })
+      toast.success(`路由策略已保存：「${STRATEGY_INFO[value].label}」`, {
+        description: unsaved.length ? `顺序 ${order.map(name).join(" → ")}` : undefined,
       })
       await q.reload()
       setPicked(null)
-      setAttempts(null)
-      setMoved(null)
     } catch (e) {
       toast.error("保存失败", { description: errorText(e) })
     } finally {
@@ -95,7 +77,6 @@ export function StrategyForm() {
       await api.setStrategy({ providerOrder: [] })
       toast.success("已恢复为添加顺序")
       await q.reload()
-      setMoved(null)
     } catch (e) {
       toast.error("保存失败", { description: errorText(e) })
     } finally {
@@ -105,17 +86,17 @@ export function StrategyForm() {
 
   return (
     <QueryState loading={q.loading} error={q.error} hasData={q.data != null}>
-      <div className="space-y-6">
-        <RadioGroup value={value} onValueChange={(v) => setPicked(v as Strategy)} className="grid gap-3 sm:grid-cols-2">
+      <div className="space-y-4">
+        <RadioGroup value={value} onValueChange={(v) => setPicked(v as Strategy)} className="grid gap-2 sm:grid-cols-2">
           {(q.data?.strategies ?? (Object.keys(STRATEGY_INFO) as Strategy[])).map((s) => (
             <FieldLabel key={s} htmlFor={`strategy-${s}`}>
-              <Field orientation="horizontal">
+              <Field orientation="horizontal" className="py-0.5">
                 <FieldContent>
                   <FieldTitle>
                     {STRATEGY_INFO[s]?.label ?? s}
                     {q.data?.strategy === s ? <Badge variant="secondary">当前</Badge> : null}
                   </FieldTitle>
-                  <FieldDescription>{STRATEGY_INFO[s]?.description}</FieldDescription>
+                  <FieldDescription className="text-xs">{STRATEGY_INFO[s]?.description}</FieldDescription>
                 </FieldContent>
                 <RadioGroupItem value={s} id={`strategy-${s}`} />
               </Field>
@@ -123,80 +104,67 @@ export function StrategyForm() {
           ))}
         </RadioGroup>
 
-        <section className="space-y-3" aria-label="供应商顺序">
-          <div className="flex flex-wrap items-end justify-between gap-2">
-            <div className="space-y-1">
-              <div className="text-sm font-medium">
-                供应商顺序 {manual ? <Badge>手动顺序按这里依次尝试</Badge> : null}
-              </div>
-              <p className="text-xs text-muted-foreground">
-                {manual
-                  ? "从上到下依次尝试；不在列表里的供应商不会被使用。"
-                  : "其他策略里，价格相同的工具按这个顺序选。"}
-              </p>
-            </div>
-            {saved.length ? (
-              <Button variant="ghost" size="sm" onClick={resetOrder} disabled={saving}>
-                恢复为添加顺序
-              </Button>
-            ) : null}
-          </div>
-          {prov.data && order.length === 0 ? <p className="text-sm text-muted-foreground">还没有供应商，先在「供应商」页添加。</p> : null}
-          <ItemGroup className={manual ? "gap-2 rounded-xl ring-2 ring-primary/40 p-2" : "gap-2"}>
-            {order.map((id, i) => (
-              <Item key={id} variant={manual ? "outline" : "muted"} size="xs">
-                <span className="w-5 text-center text-sm text-muted-foreground tabular-nums">{i + 1}</span>
-                <ItemContent>
-                  <ItemTitle>
-                    {name(id)}
-                    {manual && unsaved.includes(id) ? <Badge variant="outline">保存后加入</Badge> : null}
-                  </ItemTitle>
-                  {name(id) !== id ? <ItemDescription className="font-mono text-xs">{id}</ItemDescription> : null}
-                </ItemContent>
-                <ItemActions>
-                  <Button variant="ghost" size="icon-sm" aria-label={`上移 ${name(id)}`} disabled={i === 0} onClick={() => move(i, -1)}>
-                    <ArrowUpIcon />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={`下移 ${name(id)}`}
-                    disabled={i === order.length - 1}
-                    onClick={() => move(i, 1)}
-                  >
-                    <ArrowDownIcon />
-                  </Button>
-                </ItemActions>
-              </Item>
-            ))}
-          </ItemGroup>
-        </section>
-
-        <div className="space-y-1.5">
-          <div className="flex items-center gap-3">
-            <FieldLabel htmlFor="max-attempts">一次调用最多尝试</FieldLabel>
-            <Select value={String(maxAttempts)} onValueChange={(v) => setAttempts(Number(v))}>
-              <SelectTrigger id="max-attempts" className="w-32">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {ATTEMPTS.map((n) => (
-                  <SelectItem key={n} value={String(n)}>
-                    {n} 个供应商
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <p className="text-xs text-muted-foreground">前一个失败时自动换下一个。会产生副作用的工具（比如发消息）只尝试 1 次，避免重复执行。</p>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground" aria-label="供应商顺序" role="note">
+          <span className="inline-flex items-center gap-1.5">
+            <GripVerticalIcon className="size-3.5" />
+            {manual ? "手动顺序：按首页卡片从上到下依次尝试，在首页拖动卡片调整。" : "供应商顺序在首页拖动卡片调整，价格相同时排在前面的优先。"}
+          </span>
+          {unsaved.length ? <Badge variant="outline">保存后按当前 {order.length} 家的顺序写入</Badge> : null}
+          {saved.length ? (
+            <Button variant="link" size="xs" className="h-auto px-0" onClick={resetOrder} disabled={saving}>
+              恢复为添加顺序
+            </Button>
+          ) : null}
         </div>
 
         <Button onClick={save} disabled={saving || !dirty}>
           {saving ? <Spinner /> : null}
-          保存路由设置
+          保存路由策略
         </Button>
       </div>
     </QueryState>
+  )
+}
+
+/** How many providers one call may try. Saves on change. */
+function AttemptsField() {
+  const q = useCli(["strategy"], api.strategy)
+  const [saving, setSaving] = useState(false)
+  const value = q.data?.maxAttempts ?? 3
+
+  async function change(n: number) {
+    setSaving(true)
+    try {
+      await api.setStrategy({ maxAttempts: n })
+      toast.success(`一次调用最多尝试 ${n} 个供应商`)
+      await q.reload()
+    } catch (e) {
+      toast.error("保存失败", { description: errorText(e) })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center gap-3">
+        <FieldLabel htmlFor="max-attempts">一次调用最多尝试</FieldLabel>
+        <Select value={String(value)} onValueChange={(v) => change(Number(v))} disabled={saving || !q.data}>
+          <SelectTrigger id="max-attempts" className="w-32" size="sm">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {ATTEMPTS.map((n) => (
+              <SelectItem key={n} value={String(n)}>
+                {n} 个供应商
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {saving ? <Spinner /> : null}
+      </div>
+      <p className="text-xs text-muted-foreground">前一个失败时自动换下一个。会产生副作用的工具（比如发消息）只尝试 1 次，避免重复执行。</p>
+    </div>
   )
 }
 
@@ -319,7 +287,7 @@ export function SettingsPage() {
   const bridge = useCli(["bridge"], api.bridgeInfo)
   const { theme, setTheme } = useTheme()
   const [clearing, setClearing] = useState(false)
-  const [diagOpen, setDiagOpen] = useState(false)
+  const [advancedOpen, setAdvancedOpen] = useState(false)
   const b = budget.data
   const hasLimits = b != null && (b.maxTotalUsd != null || b.maxPerCallUsd != null)
 
@@ -339,8 +307,8 @@ export function SettingsPage() {
     <Page title="设置" description="路由策略、预算、配置备份和外观。修改直接写入 Every Free API 的配置文件。">
       <Card>
         <CardHeader>
-          <CardTitle>路由</CardTitle>
-          <CardDescription>Agent 调用标准能力时，按这里的策略和顺序在多个供应商之间选择。</CardDescription>
+          <CardTitle>路由策略</CardTitle>
+          <CardDescription>同时开着多家供应商时，Agent 的每次调用按这里选一家。</CardDescription>
         </CardHeader>
         <CardContent>
           <StrategyForm />
@@ -377,79 +345,79 @@ export function SettingsPage() {
         </AlertDialogContent>
       </AlertDialog>
       <Card>
-        <CardHeader>
-          <CardTitle>导入与导出配置</CardTitle>
-          <CardDescription>
-            导出的文件保存在「下载」文件夹，包含供应商、路由和预算设置，不含任何 Key。导入前会先显示变化，并自动备份当前配置。
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <ConfigTransfer
-            onImported={() => {
-              void budget.reload()
-              void strategy.reload()
-              void providers.reload()
-            }}
-          />
+        <CardContent className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <div className="text-sm font-medium">配置文件</div>
+              <p className="text-xs text-muted-foreground">导出到「下载」文件夹，不含任何 Key；导入前先显示变化，并自动备份当前配置。</p>
+            </div>
+            <ConfigTransfer
+              onImported={() => {
+                void budget.reload()
+                void strategy.reload()
+                void providers.reload()
+              }}
+            />
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+            <div className="text-sm font-medium">外观</div>
+            <ToggleGroup type="single" variant="outline" size="sm" value={theme} onValueChange={(v) => v && setTheme(v as typeof theme)}>
+              <ToggleGroupItem value="light">浅色</ToggleGroupItem>
+              <ToggleGroupItem value="dark">深色</ToggleGroupItem>
+              <ToggleGroupItem value="system">跟随系统</ToggleGroupItem>
+            </ToggleGroup>
+          </div>
         </CardContent>
       </Card>
-      <Card>
-        <CardHeader>
-          <CardTitle>外观</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <ToggleGroup type="single" variant="outline" value={theme} onValueChange={(v) => v && setTheme(v as typeof theme)}>
-            <ToggleGroupItem value="light">浅色</ToggleGroupItem>
-            <ToggleGroupItem value="dark">深色</ToggleGroupItem>
-            <ToggleGroupItem value="system">跟随系统</ToggleGroupItem>
-          </ToggleGroup>
-        </CardContent>
-      </Card>
-      {bridge.data ? (
-        <Collapsible open={diagOpen} onOpenChange={setDiagOpen}>
-          <Card>
-            <CardHeader>
-              <CardTitle>开发者与诊断信息</CardTitle>
-              <CardDescription>排查问题时才需要看。</CardDescription>
-              <CardAction>
-                <CollapsibleTrigger asChild>
-                  <Button variant="ghost" size="sm">
-                    {diagOpen ? "收起" : "展开"}
-                    <ChevronDownIcon className={diagOpen ? "rotate-180 transition-transform" : "transition-transform"} />
-                  </Button>
-                </CollapsibleTrigger>
-              </CardAction>
-            </CardHeader>
-            <CollapsibleContent>
-              <CardContent className="space-y-3">
-                <p className="text-sm text-muted-foreground">
-                  {bridge.data.mode === "standalone"
-                    ? "桌面应用调用随应用附带的 CLI（内置 Node，无需另装），读取和修改配置（every-free-api … --json）。"
-                    : "开发模式：桌面应用通过仓库里的 CLI 读取和修改配置（node dist/cli/index.js … --json）。"}
-                </p>
-                <div className="space-y-1 font-mono text-xs text-muted-foreground">
-                  {bridge.data.node ? <div>node: {bridge.data.node}</div> : null}
-                  <div>
-                    cli: {bridge.data.cli} {bridge.data.cli_exists ? "" : "（不存在，请先在仓库根目录 npm run build）"}
-                  </div>
-                  {bridge.data.stable_binary ? <div>客户端启动的副本: {bridge.data.stable_binary}</div> : null}
-                  <div>EVERY_FREE_API_HOME: {bridge.data.data_dir ?? "~/.every-free-api（默认）"}</div>
-                  <div>CLAUDE_CONFIG_DIR: {bridge.data.claude_config_dir ?? "~（默认）"}</div>
-                  <div>CODEX_HOME: {bridge.data.codex_home ?? "~/.codex（默认）"}</div>
-                  <div>PI_CODING_AGENT_DIR: {bridge.data.pi_dir ?? "~/.pi/agent（默认）"}</div>
-                </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => api.openDataDir().catch((e) => toast.error("打不开数据目录", { description: errorText(e) }))}
-                >
-                  在访达中打开数据目录
+      <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
+        <Card>
+          <CardHeader>
+            <CardTitle>高级设置</CardTitle>
+            <CardDescription>重试次数和诊断信息，一般不用改。</CardDescription>
+            <CardAction>
+              <CollapsibleTrigger asChild>
+                <Button variant="ghost" size="sm">
+                  {advancedOpen ? "收起" : "展开"}
+                  <ChevronDownIcon className={advancedOpen ? "rotate-180 transition-transform" : "transition-transform"} />
                 </Button>
-              </CardContent>
-            </CollapsibleContent>
-          </Card>
-        </Collapsible>
-      ) : null}
+              </CollapsibleTrigger>
+            </CardAction>
+          </CardHeader>
+          <CollapsibleContent>
+            <CardContent className="space-y-5">
+              <AttemptsField />
+              {bridge.data ? (
+                <section className="space-y-2 border-t pt-4" aria-label="开发者与诊断信息">
+                  <div className="text-sm font-medium">开发者与诊断信息</div>
+                  <p className="text-xs text-muted-foreground">
+                    {bridge.data.mode === "standalone"
+                      ? "桌面应用调用随应用附带的 CLI（内置 Node，无需另装），读取和修改配置（every-free-api … --json）。"
+                      : "开发模式：桌面应用通过仓库里的 CLI 读取和修改配置（node dist/cli/index.js … --json）。"}
+                  </p>
+                  <div className="space-y-1 font-mono text-xs break-all text-muted-foreground">
+                    {bridge.data.node ? <div>node: {bridge.data.node}</div> : null}
+                    <div>
+                      cli: {bridge.data.cli} {bridge.data.cli_exists ? "" : "（不存在，请先在仓库根目录 npm run build）"}
+                    </div>
+                    {bridge.data.stable_binary ? <div>客户端启动的副本: {bridge.data.stable_binary}</div> : null}
+                    <div>EVERY_FREE_API_HOME: {bridge.data.data_dir ?? "~/.every-free-api（默认）"}</div>
+                    <div>CLAUDE_CONFIG_DIR: {bridge.data.claude_config_dir ?? "~（默认）"}</div>
+                    <div>CODEX_HOME: {bridge.data.codex_home ?? "~/.codex（默认）"}</div>
+                    <div>PI_CODING_AGENT_DIR: {bridge.data.pi_dir ?? "~/.pi/agent（默认）"}</div>
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => api.openDataDir().catch((e) => toast.error("打不开数据目录", { description: errorText(e) }))}
+                  >
+                    在访达中打开数据目录
+                  </Button>
+                </section>
+              ) : null}
+            </CardContent>
+          </CollapsibleContent>
+        </Card>
+      </Collapsible>
     </Page>
   )
 }

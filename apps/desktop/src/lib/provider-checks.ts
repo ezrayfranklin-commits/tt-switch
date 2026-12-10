@@ -2,6 +2,8 @@ import { useSyncExternalStore } from "react"
 import { toast } from "sonner"
 
 import { api, type ProviderStatus, type TestResult } from "@/lib/api"
+import { effectiveBilling } from "@/lib/labels"
+import { ALL_PAID_KINDS } from "@/lib/provider-meta"
 
 /**
  * Connection-test results and balances for this app session.
@@ -56,6 +58,27 @@ async function withBusy<T>(tag: string, run: () => Promise<T>): Promise<T> {
 
 export const missingKey = (p: ProviderStatus) => p.needsKey && !p.hasKey
 export const canQueryBalance = (p: ProviderStatus) => p.canBalance && !missingKey(p)
+
+/**
+ * What keeps a provider from being called, first problem only (the card shows one fix at a time):
+ * - key: it needs a key and has none;
+ * - billing: a custom provider whose billing is unknown, so every call is blocked;
+ * - paid: every tool is paid (Treg, or billing set to paid) and paid calls are not allowed;
+ * - price: a custom provider marked paid. MCP servers publish no prices, and unknown-price paid calls are always blocked.
+ */
+export type ProviderIssue = "key" | "billing" | "paid" | "price"
+
+export function providerIssue(p: ProviderStatus): ProviderIssue | null {
+  if (missingKey(p)) return "key"
+  const billing = effectiveBilling(p)
+  if (billing === "unknown") return "billing"
+  if (p.kind === "mcp" && billing === "paid") return "price"
+  if ((ALL_PAID_KINDS.includes(p.kind) || billing === "paid") && !(p.paidAllowed && p.maxCostPerCallUsd != null)) return "paid"
+  return null
+}
+
+/** A provider counts once it is enabled and nothing blocks its calls. The offline Mock does not count. */
+export const usableProvider = (p: ProviderStatus) => p.enabled && p.kind !== "mock" && !p.error && providerIssue(p) == null
 
 /** Run the free connection test and toast the result. `onFixKey` adds a 「立即填 Key」 action. */
 export async function testProvider(p: ProviderStatus, onFixKey?: () => void) {

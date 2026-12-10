@@ -1,10 +1,10 @@
-// Full-page add / edit form. Layout (preset pills, "只需填写 API Key" hint, big icon, name + note row, website,
-// API Key with eye toggle and a 「获取 API Key」 link, bottom-right 取消 / + 添加) ported from CC Switch
+// Full-page add / edit form. Layout (preset pills, "只需填写 API Key" hint, icon, API Key with eye toggle and a
+// 「获取 API Key」 link, name / note / website, bottom-right 取消 / + 添加) ported from CC Switch
 // src/components/providers/{AddProviderDialog,forms/BasicFormFields,forms/ApiKeyInput}.tsx
 // (https://github.com/farion1231/cc-switch, MIT, Copyright (c) 2025 Jason Young).
-import { useState, type FormEvent } from "react"
+import { useState, type FormEvent, type ReactNode } from "react"
 import { useQueryClient } from "@tanstack/react-query"
-import { ChevronDownIcon, DownloadIcon, ExternalLinkIcon, EyeIcon, EyeOffIcon, LightbulbIcon, PlusIcon, XIcon } from "lucide-react"
+import { CheckIcon, ChevronDownIcon, DownloadIcon, ExternalLinkIcon, EyeIcon, EyeOffIcon, LightbulbIcon, PlusIcon, XIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { ImportMcpDialog } from "@/components/import-mcp-dialog"
@@ -12,6 +12,7 @@ import { QueryState } from "@/components/page"
 import { ProviderIcon } from "@/components/provider-icon"
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet, FieldTitle } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group"
@@ -21,14 +22,17 @@ import { Switch } from "@/components/ui/switch"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { errorText, useCli } from "@/hooks/use-cli"
 import { api, type Billing, type ProviderInput, type ProviderPreset, type ProviderStatus, type SecretHint } from "@/lib/api"
-import { PRESET_INFO, PRESET_PILLS, QUICK_CAPS_USD } from "@/lib/labels"
+import { MORE_PRESETS, PILL_LABEL, PRESET_INFO, PRESET_PILLS, QUICK_CAPS_USD } from "@/lib/labels"
 import { testProvider } from "@/lib/provider-checks"
 import { KEY_PAGE, PROVIDER_HOME } from "@/lib/provider-meta"
 import { cn } from "@/lib/utils"
 
+/** What a card badge opened the editor for: the key field, the paid-call section, or a custom provider's billing choice. */
+export type EditorFocus = "key" | "paid" | "billing"
+
 export type ProviderEditorTarget =
   | { mode: "add"; preset?: string; copyOf?: ProviderStatus }
-  | { mode: "edit"; provider: ProviderStatus; focus?: "key" | "paid" }
+  | { mode: "edit"; provider: ProviderStatus; focus?: EditorFocus }
 
 export const editorTitle = (t: ProviderEditorTarget) => (t.mode === "edit" ? `编辑 ${t.provider.name}` : "添加供应商")
 
@@ -154,11 +158,17 @@ function ProviderForm({
 
   const [allowPaid, setAllowPaid] = useState(from?.paidAllowed ?? false)
   const [maxCost, setMaxCost] = useState(from?.maxCostPerCallUsd == null ? "" : String(from.maxCostPerCallUsd))
-  const [billing, setBilling] = useState<Billing | "default">((from?.billing as Billing | "default" | undefined) ?? (initialKind === "mcp" ? "unknown" : "default"))
+  // A new custom provider starts as 免费 / 自带额度, never "unknown" (that blocks every call). Edit shows what is saved.
+  const fromBilling = from?.billing as Billing | "default" | undefined
+  const [billing, setBilling] = useState<Billing | "default">(
+    editing ? (fromBilling ?? "default") : initialKind === "mcp" ? (fromBilling === "paid" ? "paid" : "free") : "default",
+  )
 
+  const focus = target.mode === "edit" ? target.focus : undefined
   const [id, setId] = useState("")
   const [endpoint, setEndpoint] = useState(copy && copy.kind !== "mcp" ? (copy.endpoint ?? "") : "")
-  const [advancedOpen, setAdvancedOpen] = useState(keySource === "env")
+  // 更多设置 opens by itself when the 未开付费 badge sent the user here, or the key comes from an env var.
+  const [moreOpen, setMoreOpen] = useState(keySource === "env" || (initialKind !== "mcp" && focus === "paid"))
 
   // Custom provider: an HTTP address by default; a local command, SSE and raw env / header pairs live under 高级设置.
   const copied = copy?.kind === "mcp" ? transportOf(copy.endpoint) : null
@@ -180,7 +190,9 @@ function ProviderForm({
   /** The custom provider talks HTTP / SSE (so it takes an API key header) rather than starting a local command. */
   const mcpHttp = isMcp && (editing ? !editing.endpoint?.startsWith("stdio") : transport !== "stdio")
   const cost = maxCost.trim() === "" ? NaN : Number(maxCost)
-  const costInvalid = allowPaid && !(Number.isFinite(cost) && cost >= 0)
+  /** A custom provider allows paid calls exactly when it is marked 付费工具; a platform has its own switch. */
+  const paidOn = isMcp ? billing === "paid" : allowPaid
+  const costInvalid = paidOn && !(Number.isFinite(cost) && cost >= 0)
   const mcpInvalid = isMcp && !editing && (transport === "stdio" ? !command.trim() : !url.trim())
   const urlInvalid = isMcp && !editing && transport !== "stdio" && url.trim() !== "" && !isHttpUrl(url.trim())
   const header = keyHeader.trim()
@@ -201,7 +213,13 @@ function ProviderForm({
     setKind(k)
     setKey("")
     setKeyEnv("")
-    setBilling(k === "mcp" ? "unknown" : "default")
+    setBilling(k === "mcp" ? "free" : "default")
+  }
+
+  /** Custom provider: 免费 / 自带额度 or 付费工具. Paid allows paid calls, with a $0.05 cap to start from. */
+  function chooseBilling(b: Billing) {
+    setBilling(b)
+    if (b === "paid" && maxCost.trim() === "") setMaxCost("0.05")
   }
 
   /**
@@ -248,8 +266,8 @@ function ProviderForm({
       keyMode,
       key: keyMode === "store" ? key.trim() : undefined,
       keyEnv: keyMode === "env" ? envName : undefined,
-      allowPaid,
-      maxCostUsd: allowPaid ? cost : undefined,
+      allowPaid: paidOn,
+      maxCostUsd: paidOn ? cost : undefined,
       billing: isMcp ? billing : undefined,
       transport:
         isMcp && !editing
@@ -320,24 +338,110 @@ function ProviderForm({
     if (v) setClearKey(false)
   }
 
+  /** Per-call cap input with the quick amounts. */
+  const capField = (
+    <Field data-invalid={costInvalid || undefined}>
+      <FieldLabel htmlFor="provider-max-cost">单次调用上限（美元）</FieldLabel>
+      <div className="flex flex-wrap items-center gap-2">
+        <InputGroup className="w-32">
+          <InputGroupAddon>$</InputGroupAddon>
+          <InputGroupInput
+            id="provider-max-cost"
+            inputMode="decimal"
+            value={maxCost}
+            onChange={(e) => setMaxCost(e.target.value)}
+            placeholder="0.05"
+            aria-invalid={costInvalid || undefined}
+          />
+        </InputGroup>
+        {QUICK_CAPS_USD.map((v) => (
+          <Button key={v} type="button" size="xs" variant="outline" onClick={() => setMaxCost(String(v))}>
+            ${v}
+          </Button>
+        ))}
+      </div>
+      <FieldDescription>{costInvalid ? "请填写不小于 0 的金额。" : "单次调用价格超过这个数就会被拦截；价格未知的工具一律拦截。"}</FieldDescription>
+    </Field>
+  )
+
+  const paidSection = (
+    <FieldSet className="rounded-xl border bg-muted/30 p-4" data-testid="paid-section">
+      <FieldLegend variant="label">付费上限</FieldLegend>
+      <FieldLabel htmlFor="provider-allow-paid">
+        <Field orientation="horizontal">
+          <FieldContent>
+            <FieldTitle>允许付费调用</FieldTitle>
+            <FieldDescription>
+              {kind === "treg" ? "Treg 的工具都按次付费，不开就一个也调不了。" : "默认关闭：只调用免费工具，不会扣费。"}
+            </FieldDescription>
+          </FieldContent>
+          <Switch
+            id="provider-allow-paid"
+            checked={allowPaid}
+            onCheckedChange={(on) => {
+              setAllowPaid(on)
+              if (on && maxCost.trim() === "") setMaxCost("0.05")
+            }}
+            autoFocus={focus === "paid"}
+          />
+        </Field>
+      </FieldLabel>
+      {allowPaid ? capField : null}
+    </FieldSet>
+  )
+
+  /** One line on the 更多设置 trigger so a closed section still shows what is set. */
+  const moreSummary = [
+    !isMcp && allowPaid && Number.isFinite(cost) ? `付费 ≤ $${cost}/次` : null,
+    !isMcp && !allowPaid ? "只用免费工具" : null,
+    keySource === "env" ? "Key 来自环境变量" : null,
+  ].filter(Boolean)
+
+  const keyStorage = takesKey ? (
+    <FieldSet>
+      <FieldLegend variant="label">Key 的保存方式</FieldLegend>
+      <RadioGroup value={keySource} onValueChange={(v) => setKeySource(v as "store" | "env")}>
+        <Field orientation="horizontal">
+          <RadioGroupItem value="store" id="key-source-store" />
+          <FieldLabel htmlFor="key-source-store" className="font-normal">
+            保存在本机（推荐）
+          </FieldLabel>
+        </Field>
+        <Field orientation="horizontal">
+          <RadioGroupItem value="env" id="key-source-env" />
+          <FieldLabel htmlFor="key-source-env" className="font-normal">
+            从环境变量读取
+          </FieldLabel>
+        </Field>
+      </RadioGroup>
+      {keySource === "env" ? (
+        <Field>
+          <FieldLabel htmlFor="provider-key-env">环境变量名</FieldLabel>
+          <Input id="provider-key-env" value={keyEnv} onChange={(e) => setKeyEnv(e.target.value)} placeholder={preset?.keyEnv} spellCheck={false} />
+          <FieldDescription>从「访达」或程序坞打开桌面应用时，读不到在终端里设置的环境变量。</FieldDescription>
+        </Field>
+      ) : null}
+    </FieldSet>
+  ) : null
+
+  const idField = !editing ? (
+    <Field>
+      <FieldLabel htmlFor="provider-id">ID</FieldLabel>
+      <Input id="provider-id" value={id} onChange={(e) => setId(e.target.value)} placeholder={suggestedId} spellCheck={false} />
+      <FieldDescription>Agent 看到的工具名前缀，只能用小写字母、数字和连字符。</FieldDescription>
+    </Field>
+  ) : null
+
+  const morePreset = MORE_PRESETS.includes(kind) ? kind : null
+
   return (
-    <form onSubmit={submit} className="mx-auto flex max-w-4xl flex-col gap-0">
-      <div className="space-y-6 rounded-2xl border bg-card p-6 shadow-xs">
+    <form onSubmit={submit} className="mx-auto flex max-w-3xl flex-col gap-0">
+      <div className="space-y-5 rounded-2xl border bg-card p-6 shadow-xs">
         {!editing ? (
-          <section className="space-y-3">
-            <div className="text-sm font-medium" id="preset-pills-label">
-              预设供应商
-            </div>
-            <div role="radiogroup" aria-labelledby="preset-pills-label" className="flex flex-wrap gap-2">
-              {PRESET_PILLS.map((k) =>
-                k === "import" ? (
-                  <ImportMcpDialog key={k} onImported={onClose}>
-                    <button type="button" className={pill(false)}>
-                      <DownloadIcon className="size-4" />
-                      导入已有 MCP
-                    </button>
-                  </ImportMcpDialog>
-                ) : presets.some((p) => p.kind === k) ? (
+          <section className="space-y-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <div role="radiogroup" aria-label="预设供应商" className="flex flex-wrap gap-2">
+                {PRESET_PILLS.filter((k) => presets.some((p) => p.kind === k)).map((k) => (
                   <button
                     key={k}
                     type="button"
@@ -347,15 +451,46 @@ function ProviderForm({
                     className={pill(kind === k)}
                     onClick={() => pickPreset(k)}
                   >
-                    {PRESET_INFO[k]?.label ?? k}
+                    {k === "mcp" ? <PlusIcon className="size-4" /> : null}
+                    {PILL_LABEL[k] ?? PRESET_INFO[k]?.label ?? k}
                   </button>
-                ) : null,
-              )}
+                ))}
+                {morePreset ? (
+                  <button type="button" role="radio" aria-checked className={pill(true)}>
+                    {PRESET_INFO[morePreset]?.label ?? morePreset}
+                  </button>
+                ) : null}
+              </div>
+              <div className="ml-auto flex items-center gap-1">
+                <ImportMcpDialog onImported={onClose}>
+                  <Button type="button" variant="ghost" size="sm" className="text-muted-foreground">
+                    <DownloadIcon />
+                    导入已有 MCP
+                  </Button>
+                </ImportMcpDialog>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button type="button" variant="ghost" size="sm" className="text-muted-foreground">
+                      更多预设 / 测试
+                      <ChevronDownIcon />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">官方 MCP 接入与离线测试</DropdownMenuLabel>
+                    {MORE_PRESETS.filter((k) => presets.some((p) => p.kind === k)).map((k) => (
+                      <DropdownMenuItem key={k} onSelect={() => pickPreset(k)}>
+                        {PRESET_INFO[k]?.label ?? k}
+                        {kind === k ? <CheckIcon className="ml-auto" /> : null}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
             </div>
             <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
               <LightbulbIcon className="size-4 text-amber-500" />
               {isMcp
-                ? "填地址，有 API Key 就一起填上；计费方式选「免费」后才会被调用"
+                ? "填地址，有 API Key 就一起填上，再选一下计费方式"
                 : preset && !takesKey
                   ? "无需 API Key，直接添加即可"
                   : "只需填写 API Key，请求地址已预设"}
@@ -366,127 +501,114 @@ function ProviderForm({
 
         {preset ? (
           <FieldGroup className="gap-5">
-            <div className="flex flex-col items-center gap-2 py-2">
-              <ProviderIcon kind={kind} name={name || fallbackName || label} size="lg" />
-              <p className="max-w-xl text-center text-xs text-muted-foreground">{info?.description ?? preset.description}</p>
+            <div className="flex items-center gap-3">
+              <ProviderIcon kind={kind} name={name || fallbackName || label} />
+              <div className="min-w-0">
+                <div className="font-semibold">{label}</div>
+                <p className="text-xs text-muted-foreground">{info?.description ?? preset.description}</p>
+              </div>
             </div>
 
             {isMcp ? (
-              <>
-                {nameField}
-                {editing ? (
-                  <Field>
-                    <FieldLabel>连接方式</FieldLabel>
-                    <div className="font-mono text-xs break-all text-muted-foreground">{editing.endpoint}</div>
-                    <FieldDescription>地址和连接方式不能直接改，需要删除后重新添加。</FieldDescription>
-                  </Field>
-                ) : transport === "stdio" ? (
-                  <Field>
-                    <FieldLabel>连接方式</FieldLabel>
-                    <FieldDescription>用本地命令启动，命令在下方「高级设置」里填写。</FieldDescription>
-                  </Field>
-                ) : (
-                  <Field data-invalid={urlInvalid || undefined}>
+              editing ? (
+                <Field>
+                  <FieldLabel>连接方式</FieldLabel>
+                  <div className="font-mono text-xs break-all text-muted-foreground">{editing.endpoint}</div>
+                  <FieldDescription>地址和连接方式不能直接改，需要删除后重新添加。</FieldDescription>
+                </Field>
+              ) : transport === "stdio" ? (
+                <Field>
+                  <FieldLabel>连接方式</FieldLabel>
+                  <FieldDescription>用本地命令启动，命令在下方「更多设置」里填写。</FieldDescription>
+                </Field>
+              ) : (
+                <Field data-invalid={urlInvalid || undefined}>
+                  <div className="flex items-baseline gap-2">
                     <FieldLabel htmlFor="mcp-url">地址</FieldLabel>
-                    <Input
-                      id="mcp-url"
-                      value={url}
-                      onChange={(e) => setUrl(e.target.value)}
-                      placeholder="https://example.com/mcp"
-                      spellCheck={false}
-                      autoFocus={!copy}
-                      aria-invalid={urlInvalid || undefined}
-                    />
-                    <FieldDescription>
-                      {urlInvalid
-                        ? "请填写以 http:// 或 https:// 开头的地址。"
-                        : transport === "sse"
-                          ? "服务商文档里的 SSE 地址。"
-                          : "服务商文档里的 MCP 地址，一般以 /mcp 结尾。"}
-                    </FieldDescription>
-                  </Field>
-                )}
-                {mcpHttp ? (
-                  <Field data-invalid={headerInvalid || headerNeedsKey || undefined}>
-                    <div className="flex items-baseline gap-2">
-                      <FieldLabel htmlFor="provider-key">API Key</FieldLabel>
-                      <span className="text-xs text-muted-foreground">选填</span>
-                    </div>
-                    <KeyInput
-                      value={key}
-                      onChange={keyChanged}
-                      show={showKey}
-                      setShow={setShowKey}
-                      placeholder={
-                        clearKey ? "保存后清除已保存的 Key" : savedKey ? `${savedText(savedKey.hint)}，留空保持不变` : "粘贴 API Key，没有就不填"
-                      }
-                      autoFocus={target.mode === "edit" && target.focus === "key"}
-                    />
-                    <FieldDescription>
-                      {savedKey && !clearKey ? (
-                        <>
-                          当前 Key {savedText(savedKey.hint)}。填写新 Key 会替换它。
-                          <Button type="button" variant="link" size="xs" className="h-auto px-1" onClick={() => setClearKey(true)}>
-                            清除已保存 Key
-                          </Button>
-                        </>
-                      ) : (
-                        <>
-                          以请求头 <span className="font-mono text-xs">{header.toLowerCase() === "authorization" ? `${header || DEFAULT_KEY_HEADER}: Bearer <Key>` : `${header}: <Key>`}</span>{" "}
-                          发送。只保存在本机（仅你的账户可读），不写进配置文件。
-                        </>
-                      )}
-                      <Button
-                        type="button"
-                        variant="link"
-                        size="xs"
-                        className="h-auto px-1"
-                        aria-expanded={keyHeaderOpen}
-                        onClick={() => setKeyHeaderOpen((o) => !o)}
-                      >
-                        高级
+                    <span className="text-xs text-muted-foreground">必填</span>
+                  </div>
+                  <Input
+                    id="mcp-url"
+                    value={url}
+                    onChange={(e) => setUrl(e.target.value)}
+                    placeholder="https://example.com/mcp"
+                    spellCheck={false}
+                    autoFocus={!copy}
+                    aria-invalid={urlInvalid || undefined}
+                  />
+                  <FieldDescription>
+                    {urlInvalid
+                      ? "请填写以 http:// 或 https:// 开头的地址。"
+                      : transport === "sse"
+                        ? "服务商文档里的 SSE 地址。"
+                        : "服务商文档里的 MCP 地址，一般以 /mcp 结尾。"}
+                  </FieldDescription>
+                </Field>
+              )
+            ) : null}
+
+            {mcpHttp ? (
+              <Field data-invalid={headerInvalid || headerNeedsKey || undefined}>
+                <div className="flex items-baseline gap-2">
+                  <FieldLabel htmlFor="provider-key">API Key</FieldLabel>
+                  <span className="text-xs text-muted-foreground">选填</span>
+                </div>
+                <KeyInput
+                  value={key}
+                  onChange={keyChanged}
+                  show={showKey}
+                  setShow={setShowKey}
+                  placeholder={clearKey ? "保存后清除已保存的 Key" : savedKey ? `${savedText(savedKey.hint)}，留空保持不变` : "粘贴 API Key，没有就不填"}
+                  autoFocus={focus === "key"}
+                />
+                <FieldDescription>
+                  {savedKey && !clearKey ? (
+                    <>
+                      当前 Key {savedText(savedKey.hint)}。填写新 Key 会替换它。
+                      <Button type="button" variant="link" size="xs" className="h-auto px-1" onClick={() => setClearKey(true)}>
+                        清除已保存 Key
                       </Button>
+                    </>
+                  ) : (
+                    <>
+                      以请求头{" "}
+                      <span className="font-mono text-xs">
+                        {header.toLowerCase() === "authorization" ? `${header || DEFAULT_KEY_HEADER}: Bearer <Key>` : `${header}: <Key>`}
+                      </span>{" "}
+                      发送，只保存在本机。
+                    </>
+                  )}
+                  <Button type="button" variant="link" size="xs" className="h-auto px-1" aria-expanded={keyHeaderOpen} onClick={() => setKeyHeaderOpen((o) => !o)}>
+                    改请求头名称
+                  </Button>
+                </FieldDescription>
+                {keyHeaderOpen ? (
+                  <Field className="mt-1">
+                    <FieldLabel htmlFor="mcp-key-header" className="text-xs font-normal">
+                      请求头名称
+                    </FieldLabel>
+                    <Input
+                      id="mcp-key-header"
+                      value={keyHeader}
+                      onChange={(e) => setKeyHeader(e.target.value)}
+                      placeholder={DEFAULT_KEY_HEADER}
+                      className="max-w-xs font-mono"
+                      spellCheck={false}
+                      aria-invalid={headerInvalid || headerNeedsKey || undefined}
+                    />
+                    <FieldDescription>
+                      {headerInvalid
+                        ? "请求头名称只能用字母、数字和 - 等符号，不能有空格。"
+                        : headerNeedsKey
+                          ? "改了请求头名称，请重新填写 Key。"
+                          : "默认 Authorization，发送「Bearer Key」。服务商要求 X-API-Key 等其他名称时改这里，Key 原样发送，不加 Bearer。"}
                     </FieldDescription>
-                    {keyHeaderOpen ? (
-                      <Field className="mt-1">
-                        <FieldLabel htmlFor="mcp-key-header" className="text-xs font-normal">
-                          请求头名称
-                        </FieldLabel>
-                        <Input
-                          id="mcp-key-header"
-                          value={keyHeader}
-                          onChange={(e) => setKeyHeader(e.target.value)}
-                          placeholder={DEFAULT_KEY_HEADER}
-                          className="max-w-xs font-mono"
-                          spellCheck={false}
-                          aria-invalid={headerInvalid || headerNeedsKey || undefined}
-                        />
-                        <FieldDescription>
-                          {headerInvalid
-                            ? "请求头名称只能用字母、数字和 - 等符号，不能有空格。"
-                            : headerNeedsKey
-                              ? "改了请求头名称，请重新填写 Key。"
-                              : "默认 Authorization，发送「Bearer Key」。服务商要求 X-API-Key 等其他名称时改这里，Key 原样发送，不加 Bearer。"}
-                        </FieldDescription>
-                      </Field>
-                    ) : null}
                   </Field>
                 ) : null}
-                <McpBilling billing={billing} setBilling={setBilling} />
-                <div className="grid gap-5 sm:grid-cols-2">
-                  {websiteField}
-                  {notesField}
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="grid gap-5 sm:grid-cols-2">
-                  {nameField}
-                  {notesField}
-                </div>
-                {websiteField}
-              </>
-            )}
+              </Field>
+            ) : null}
+
+            {isMcp ? <McpBilling billing={billing} onChoose={chooseBilling} focus={focus === "billing" || focus === "paid"} capField={capField} /> : null}
 
             {takesKey ? (
               <Field>
@@ -512,7 +634,7 @@ function ProviderForm({
                   setShow={setShowKey}
                   placeholder={clearKey ? "保存后清除已保存的 Key" : savedHint ? `已保存（${savedHint}），留空保持不变` : "粘贴 API Key"}
                   disabled={keySource === "env"}
-                  autoFocus={target.mode === "edit" ? target.focus === "key" : Boolean(target.preset)}
+                  autoFocus={target.mode === "edit" ? focus === "key" : Boolean(target.preset)}
                 />
                 <FieldDescription>
                   {savedHint && !clearKey ? (
@@ -531,66 +653,23 @@ function ProviderForm({
               </Field>
             ) : null}
 
-            <FieldSet className="rounded-xl border bg-muted/30 p-4">
-              <FieldLegend variant="label">付费上限</FieldLegend>
-              <FieldLabel htmlFor="provider-allow-paid">
-                <Field orientation="horizontal">
-                  <FieldContent>
-                    <FieldTitle>允许付费调用</FieldTitle>
-                    <FieldDescription>默认关闭：只调用免费工具，不会扣费。</FieldDescription>
-                  </FieldContent>
-                  <Switch
-                    id="provider-allow-paid"
-                    checked={allowPaid}
-                    onCheckedChange={setAllowPaid}
-                    autoFocus={target.mode === "edit" && target.focus === "paid"}
-                  />
-                </Field>
-              </FieldLabel>
-              {allowPaid ? (
-                <Field data-invalid={costInvalid || undefined}>
-                  <FieldLabel htmlFor="provider-max-cost">单次调用上限（美元）</FieldLabel>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <InputGroup className="w-32">
-                      <InputGroupAddon>$</InputGroupAddon>
-                      <InputGroupInput
-                        id="provider-max-cost"
-                        inputMode="decimal"
-                        value={maxCost}
-                        onChange={(e) => setMaxCost(e.target.value)}
-                        placeholder="0.05"
-                        aria-invalid={costInvalid || undefined}
-                      />
-                    </InputGroup>
-                    {QUICK_CAPS_USD.map((v) => (
-                      <Button key={v} type="button" size="xs" variant="outline" onClick={() => setMaxCost(String(v))}>
-                        ${v}
-                      </Button>
-                    ))}
-                  </div>
-                  <FieldDescription>
-                    {costInvalid ? "请填写不小于 0 的金额。" : "单次调用价格超过这个数就会被拦截；价格未知的工具一律拦截。"}
-                  </FieldDescription>
-                </Field>
-              ) : null}
-            </FieldSet>
-
-            <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
+            <Collapsible open={moreOpen} onOpenChange={setMoreOpen}>
               <CollapsibleTrigger asChild>
-                <Button type="button" variant="ghost" size="sm" className="-ml-2">
-                  <ChevronDownIcon className={advancedOpen ? "rotate-180 transition-transform" : "transition-transform"} />
-                  高级设置
+                <Button type="button" variant="ghost" size="sm" className="-ml-2 text-muted-foreground">
+                  <ChevronDownIcon className={moreOpen ? "rotate-180 transition-transform" : "transition-transform"} />
+                  更多设置（可选）
+                  {!moreOpen && moreSummary.length ? <span className="text-xs font-normal">· {moreSummary.join(" · ")}</span> : null}
                 </Button>
               </CollapsibleTrigger>
               <CollapsibleContent>
                 <FieldGroup className="gap-4 pt-3">
-                  {!editing ? (
-                    <Field>
-                      <FieldLabel htmlFor="provider-id">ID</FieldLabel>
-                      <Input id="provider-id" value={id} onChange={(e) => setId(e.target.value)} placeholder={suggestedId} spellCheck={false} />
-                      <FieldDescription>Agent 看到的工具名前缀，只能用小写字母、数字和连字符。</FieldDescription>
-                    </Field>
-                  ) : null}
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    {nameField}
+                    {notesField}
+                  </div>
+                  {websiteField}
+                  {isMcp ? null : paidSection}
+                  {idField}
                   {isMcp ? (
                     <McpAdvanced
                       editing={editing}
@@ -625,32 +704,7 @@ function ProviderForm({
                       <FieldDescription>已按平台预设，一般不用改。</FieldDescription>
                     </Field>
                   )}
-                  {takesKey ? (
-                    <FieldSet>
-                      <FieldLegend variant="label">Key 的保存方式</FieldLegend>
-                      <RadioGroup value={keySource} onValueChange={(v) => setKeySource(v as "store" | "env")}>
-                        <Field orientation="horizontal">
-                          <RadioGroupItem value="store" id="key-source-store" />
-                          <FieldLabel htmlFor="key-source-store" className="font-normal">
-                            保存在本机（推荐）
-                          </FieldLabel>
-                        </Field>
-                        <Field orientation="horizontal">
-                          <RadioGroupItem value="env" id="key-source-env" />
-                          <FieldLabel htmlFor="key-source-env" className="font-normal">
-                            从环境变量读取
-                          </FieldLabel>
-                        </Field>
-                      </RadioGroup>
-                      {keySource === "env" ? (
-                        <Field>
-                          <FieldLabel htmlFor="provider-key-env">环境变量名</FieldLabel>
-                          <Input id="provider-key-env" value={keyEnv} onChange={(e) => setKeyEnv(e.target.value)} placeholder={preset.keyEnv} spellCheck={false} />
-                          <FieldDescription>从「访达」或程序坞打开桌面应用时，读不到在终端里设置的环境变量。</FieldDescription>
-                        </Field>
-                      ) : null}
-                    </FieldSet>
-                  ) : null}
+                  {keyStorage}
                 </FieldGroup>
               </CollapsibleContent>
             </Collapsible>
@@ -660,7 +714,7 @@ function ProviderForm({
         )}
       </div>
 
-      <div className="sticky bottom-0 -mx-6 mt-6 flex justify-end gap-3 border-t bg-background/95 px-6 py-4 backdrop-blur">
+      <div className="sticky bottom-0 -mx-6 mt-4 flex justify-end gap-3 border-t bg-background/95 px-6 py-3 backdrop-blur">
         <Button type="button" variant="outline" size="lg" onClick={onClose}>
           取消
         </Button>
@@ -714,32 +768,56 @@ function KeyInput(p: {
   )
 }
 
-function McpBilling({ billing, setBilling }: { billing: Billing | "default"; setBilling: (b: Billing | "default") => void }) {
+/**
+ * A custom provider's billing as two choices. MCP servers publish no prices, so the app cannot tell by itself;
+ * an existing provider saved as "unknown" shows neither choice selected, with a note that its calls are blocked.
+ */
+function McpBilling({
+  billing,
+  onChoose,
+  focus,
+  capField,
+}: {
+  billing: Billing | "default"
+  onChoose: (b: Billing) => void
+  focus: boolean
+  capField: ReactNode
+}) {
+  const value = billing === "free" || billing === "paid" ? billing : ""
+  const choices = [
+    ["free", "免费 / 自带额度", "服务本身免费，或用你自己账号里的额度"],
+    ["paid", "付费工具（需设置上限）", "按次收费，超过单次上限的调用会被拦截"],
+  ] as const
   return (
     <FieldSet>
       <FieldLegend variant="label">计费方式</FieldLegend>
-      <RadioGroup value={billing === "default" ? "unknown" : billing} onValueChange={(v) => setBilling(v as Billing)} className="flex gap-4">
-        {(
-          [
-            ["free", "免费"],
-            ["paid", "付费"],
-            ["unknown", "未知"],
-          ] as const
-        ).map(([v, l]) => (
-          <Field key={v} orientation="horizontal" className="w-auto">
-            <RadioGroupItem value={v} id={`mcp-billing-${v}`} />
-            <FieldLabel htmlFor={`mcp-billing-${v}`} className="font-normal">
-              {l}
-            </FieldLabel>
-          </Field>
+      <RadioGroup value={value} onValueChange={(v) => onChoose(v as Billing)} className="grid gap-2 sm:grid-cols-2">
+        {choices.map(([v, title, desc], i) => (
+          <FieldLabel key={v} htmlFor={`mcp-billing-${v}`}>
+            <Field orientation="horizontal">
+              <RadioGroupItem value={v} id={`mcp-billing-${v}`} autoFocus={focus && i === 0} />
+              <FieldContent>
+                <FieldTitle>{title}</FieldTitle>
+                <FieldDescription className="text-xs">{desc}</FieldDescription>
+              </FieldContent>
+            </Field>
+          </FieldLabel>
         ))}
       </RadioGroup>
-      <FieldDescription>计费未知的服务，所有调用都会被拦截。确认它不花钱时选「免费」。</FieldDescription>
+      {value === "" ? (
+        <FieldDescription className="text-amber-700 dark:text-amber-400">当前计费未知，所有调用都会被拦截。选一个后保存即可。</FieldDescription>
+      ) : null}
+      {value === "paid" ? (
+        <>
+          {capField}
+          <FieldDescription className="text-xs">MCP 服务一般不公布单价，没有单价的付费调用仍会被拦截。用自己额度的服务请选「免费 / 自带额度」。</FieldDescription>
+        </>
+      ) : null}
     </FieldSet>
   )
 }
 
-/** 高级设置 of a custom provider: local command / SSE instead of an HTTP address, and raw env var or header pairs. */
+/** 更多设置 of a custom provider: local command / SSE instead of an HTTP address, and raw env var or header pairs. */
 function McpAdvanced(p: {
   editing: ProviderStatus | null
   transport: "stdio" | "http" | "sse"

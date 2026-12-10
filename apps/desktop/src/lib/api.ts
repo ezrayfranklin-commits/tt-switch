@@ -473,6 +473,9 @@ export const api = {
   /** Allow paid calls for a provider with this per-call ceiling (USD). */
   allowPaid: (provider: string, maxCostUsd: number) =>
     cli<{ provider: ProviderStatus }>(["provider", "set", provider, "--allow-paid", "--max-cost-usd", String(maxCostUsd)]).then((r) => r.provider),
+  /** Mark a provider's billing by hand (`free` lets a custom provider run; the CLI also accepts `default`). */
+  setBilling: (provider: string, billing: Billing | "default") =>
+    cli<{ provider: ProviderStatus }>(["provider", "set", provider, "--billing", billing]).then((r) => r.provider),
   capabilities: () => cli<CapabilityInfo[]>(["capabilities"]),
   route: (capability: string, strategy?: Strategy) =>
     cli<RouteResult>(["route", capability, ...(strategy ? ["--strategy", strategy] : [])]),

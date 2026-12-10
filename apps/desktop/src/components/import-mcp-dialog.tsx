@@ -49,22 +49,29 @@ export function newServers(report: ImportReport | null, providers: ProviderStatu
 /**
  * Pick MCP servers from Claude Code / Codex / Pi and import them as providers.
  * With `client` the dialog is fixed to that client; otherwise the user picks one.
+ * Without `children` there is no trigger: pass `open` / `onOpenChange` (opened from a popover or menu).
  */
 export function ImportMcpDialog({
   client,
   clients,
   children,
   onImported,
+  open: openProp,
+  onOpenChange,
 }: {
   client?: ClientId
   clients?: ClientStatus[]
-  children: ReactNode
+  children?: ReactNode
   onImported?: () => void
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
 }) {
-  const [open, setOpen] = useState(false)
+  const [openState, setOpenState] = useState(false)
+  const open = openProp ?? openState
+  const setOpen = onOpenChange ?? setOpenState
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>{children}</DialogTrigger>
+      {children ? <DialogTrigger asChild>{children}</DialogTrigger> : null}
       <DialogContent className="sm:max-w-lg">
         {open ? (
           <ImportBody

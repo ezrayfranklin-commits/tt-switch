@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent, type KeyboardEvent } from "react"
 import { useQueryClient } from "@tanstack/react-query"
-import { BanIcon, EyeOffIcon, InfoIcon, PlusIcon, RotateCcwIcon, RouteIcon, SearchIcon, SparklesIcon, WrenchIcon } from "lucide-react"
+import { BanIcon, EyeOffIcon, InfoIcon, PlusIcon, RotateCcwIcon, RouteIcon, ScaleIcon, SearchIcon, SparklesIcon, WrenchIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { Page, QueryState, ReloadButton } from "@/components/page"
@@ -433,9 +433,10 @@ function CapabilityCompare({ providers }: { providers: ProviderStatus[] }) {
   const cap = caps.data?.find((c) => c.id === capId)
   return (
     <div className="space-y-4">
+      <p className="text-sm text-muted-foreground">选一件常见的事（比如搜网页），看开着的几家里谁能做、各要多少钱，以及 Agent 调用时会选哪家。</p>
       <div className="flex flex-wrap items-end gap-4">
         <div className="min-w-0 space-y-2">
-          <Label>标准能力</Label>
+          <Label>要做的事</Label>
           <Select value={capId} onValueChange={setCapId}>
             <SelectTrigger className="w-[26rem] max-w-full" aria-label="标准能力">
               <SelectValue placeholder="选择能力" />
@@ -451,7 +452,7 @@ function CapabilityCompare({ providers }: { providers: ProviderStatus[] }) {
           </Select>
         </div>
         <div className="space-y-2">
-          <Label>路由策略</Label>
+          <Label>按哪种策略选</Label>
           <Select value={strategy} onValueChange={(v) => setStrategy(v as Strategy | "default")}>
             <SelectTrigger className="w-40" aria-label="路由策略">
               <SelectValue />
@@ -589,13 +590,20 @@ export function ToolsPage({ initialQuery }: { initialQuery?: string }) {
   const none = providers.data != null && list.length === 0
   const off = disabledCount(list)
   return (
-    <Page title="工具与能力" description="逐个开关工具，按标准能力比较各供应商的价格，并查看路由会选谁、为什么。">
+    <Page title="工具与能力" description="开着的供应商的工具都在这里，关掉的工具 Agent 就看不到。">
       <Tabs defaultValue="browse">
-        <TabsList>
-          <TabsTrigger value="browse">工具浏览与开关</TabsTrigger>
-          <TabsTrigger value="compare">能力比价</TabsTrigger>
-          <TabsTrigger value="disabled">已禁用 ({off})</TabsTrigger>
-        </TabsList>
+        <div className="flex items-center justify-between gap-2">
+          <TabsList variant="line">
+            <TabsTrigger value="browse">全部工具</TabsTrigger>
+            <TabsTrigger value="disabled">已关闭 ({off})</TabsTrigger>
+          </TabsList>
+          <TabsList variant="line" aria-label="比价">
+            <TabsTrigger value="compare" className="text-xs">
+              <ScaleIcon />
+              同一件事谁家便宜
+            </TabsTrigger>
+          </TabsList>
+        </div>
         <TabsContent value="browse" className="pt-2">
           <QueryState loading={providers.loading} error={providers.error} hasData={providers.data != null}>
             {none ? <NoProviders /> : <ToolBrowser providers={list} initialQuery={initialQuery} />}

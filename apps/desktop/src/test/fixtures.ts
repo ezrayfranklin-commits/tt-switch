@@ -107,6 +107,8 @@ export const presets: ProviderPreset[] = [
   { kind: "o11", defaultId: "o11", name: "o11", description: "Tools", authMethod: "bearer", keyEnv: "O11_API_KEY", signupUrl: "https://go.o11.ai/connect" },
   { kind: "toolrouter", defaultId: "toolrouter", name: "ToolRouter", description: "Tools", authMethod: "bearer", keyEnv: "TOOLROUTER_API_KEY", signupUrl: "https://toolrouter.com/dashboard/api-keys" },
   { kind: "mcp", defaultId: "mcp", name: "MCP server", description: "Any MCP server", authMethod: "none" },
+  { kind: "o11-mcp", defaultId: "o11-mcp", name: "o11 (official MCP)", description: "o11 MCP", authMethod: "bearer", keyEnv: "O11_API_KEY", signupUrl: "https://go.o11.ai/connect" },
+  { kind: "toolrouter-mcp", defaultId: "toolrouter-mcp", name: "ToolRouter (official MCP)", description: "ToolRouter MCP", authMethod: "bearer", keyEnv: "TOOLROUTER_API_KEY" },
 ]
 
 export const claudeImport: ImportReport = {

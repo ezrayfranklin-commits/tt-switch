@@ -47,6 +47,7 @@ export async function mockApiModule(importOriginal: () => Promise<typeof import(
       })),
       setKey: vi.fn(async (id: string) => ({ ...f.providers.find((p) => p.id === id)!, hasKey: true, keySource: "store" as const, keyHint: "••••9xyz" })),
       allowPaid: vi.fn(async (id: string, max: number) => ({ ...f.providers.find((p) => p.id === id)!, paidAllowed: true, maxCostPerCallUsd: max })),
+      setBilling: vi.fn(async (id: string, billing: string) => ({ ...f.providers.find((p) => p.id === id)!, billing })),
       capabilities: vi.fn(async () => []),
       route: vi.fn(async () => f.route),
       strategy: vi.fn(async () => f.strategy),

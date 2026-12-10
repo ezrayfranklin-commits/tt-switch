@@ -40,8 +40,14 @@ export const TEST_STATUS_INFO: Record<
   network_error: { label: "连不上", variant: "destructive" },
 }
 
-/** Preset pills on the add page: common platforms first, then MCP options; "import" opens the MCP import dialog; Mock last. */
-export const PRESET_PILLS: string[] = ["treg", "monid", "o11", "toolrouter", "o11-mcp", "toolrouter-mcp", "mcp", "import", "mock"]
+/** Preset pills on the add page: the four platforms, then 其他 (any MCP address). */
+export const PRESET_PILLS: string[] = ["treg", "monid", "o11", "toolrouter", "mcp"]
+
+/** Low-key presets under 「更多预设 / 测试」: the platforms' official MCP endpoints and the offline Mock. */
+export const MORE_PRESETS: string[] = ["o11-mcp", "toolrouter-mcp", "mock"]
+
+/** Short pill text where it differs from the preset label. */
+export const PILL_LABEL: Record<string, string> = { mcp: "其他" }
 
 /** Chinese one-liners for the presets (the CLI's own descriptions are English). */
 export const PRESET_INFO: Record<string, { label: string; description: string }> = {

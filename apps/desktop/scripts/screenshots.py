@@ -46,6 +46,14 @@ with mode 0600, and shoots the edit page where the key shows only as its masked 
 
   python3 apps/desktop/scripts/screenshots.py --custom "$(mktemp -d)" docs/design/assets
 
+Simple mode (2026-12-11 simplification) runs once per theme (light, dark) from an empty data dir with Claude Code
+and Codex config dirs present and Pi missing: the empty state with the client capsules, the Treg add page (key first,
+the rest under 更多设置), the 其他 add page (address, optional key, 免费 / 付费), a one-click Codex connect from its
+capsule, then cards with the 缺 Key / 需确认计费 / 未开付费 badges, the summary line and the closing hint, the Codex
+popover, the simplified settings page and the tools page. Saves simple-*.png and simple-*-dark.png. Same leak check.
+
+  python3 apps/desktop/scripts/screenshots.py --simple "$(mktemp -d)" docs/design/assets
+
 Needs Python Playwright and a local Chrome (channel="chrome", throwaway profile).
 """
 
@@ -69,7 +77,7 @@ ALLOWED = {"provider", "clients", "restore", "search", "capabilities", "route", 
 WALK_ALLOWED = ALLOWED | {"import", "install"}
 STDIN_ALLOWED = {("provider", "add"), ("provider", "set"), ("config", "import")}
 
-mode = sys.argv[1] if sys.argv[1] in ("--walkthrough", "--phase3", "--phase4", "--ccstyle", "--custom") else None
+mode = sys.argv[1] if sys.argv[1] in ("--walkthrough", "--phase3", "--phase4", "--ccstyle", "--custom", "--simple") else None
 walk = mode is not None
 if walk:
     sys.argv.pop(1)
@@ -190,7 +198,6 @@ def walkthrough(browser):
 
     page.goto(f"{base}#providers")
     page.get_by_text("还没有添加任何工具供应商").wait_for()
-    page.get_by_text("进度 0/3").or_(page.get_by_text("进度 1/3")).wait_for()
     shot("01-empty")
 
     # 1. Pick a preset, type a fake key (masked), enable a per-call cap of $0.05.
@@ -200,6 +207,8 @@ def walkthrough(browser):
     key = page.get_by_role("textbox", name="API Key")
     key.fill(FAKE_KEY)
     assert key.get_attribute("type") == "password"
+    # Since the 2026-12-11 simplification the paid switch sits under 更多设置.
+    page.get_by_role("button", name="更多设置（可选）").click()
     page.get_by_role("switch", name="允许付费调用").click()
     page.get_by_role("button", name="$0.05").click()
     shot("02-add-dialog")
@@ -298,7 +307,7 @@ def phase3(browser):
     sheet.wait_for(state="hidden")
 
     # Comparison: Reddit search, both candidates lack a key.
-    page.get_by_role("tab", name="能力比价").click()
+    page.get_by_role("tab", name="同一件事谁家便宜").click()
     page.get_by_test_id("status-treg").wait_for()
     assert page.get_by_test_id("status-treg").inner_text() == "缺 Key"
     shot("05-compare-needs-key")
@@ -326,7 +335,7 @@ def phase3(browser):
     page.get_by_test_id("status-treg").filter(has_text="可调用").wait_for(timeout=30000)
     shot("08-paid-on")
 
-    page.get_by_role("tab", name="已禁用 (1)").click()
+    page.get_by_role("tab", name="已关闭 (1)").click()
     page.get_by_text("mock/echo").wait_for()
     shot("09-disabled")
     page.get_by_role("button", name="全部恢复").click()
@@ -386,17 +395,19 @@ def phase4(browser):
         page.screenshot(path=str(path))
         print(path)
 
-    # Settings: manual order, Mock (paid allowed) moved to the top, 5 attempts.
+    # Settings: manual order with Mock (paid allowed) first, 5 attempts. Since the 2026-12-11 simplification the order is
+    # dragged on the home page (stood in for here by the CLI), and settings only picks the strategy; attempts sit under 高级设置.
+    cli("strategy", "--order=mock-paid")
     page.goto(f"{base}#settings")
-    order = page.get_by_role("region", name="供应商顺序")
-    order.get_by_text("Mock (paid allowed)").wait_for()
+    page.get_by_role("note", name="供应商顺序").wait_for()
     page.get_by_role("radio", name="手动顺序").click()
-    order.get_by_role("button", name="上移 Mock (paid allowed)").click()
+    page.get_by_role("button", name="展开").click()
     page.get_by_label("一次调用最多尝试").click()
     page.get_by_role("option", name="5 个供应商").click()
+    page.get_by_text("一次调用最多尝试 5 个供应商").first.wait_for()
     shot("01-settings-order")
-    page.get_by_role("button", name="保存路由设置").click()
-    page.get_by_text("路由设置已保存").wait_for()
+    page.get_by_role("button", name="保存路由策略").click()
+    page.get_by_text("路由策略已保存").first.wait_for()
     route = json.loads(cli("route", "demo.lookup"))
     chosen = route["chosen"].split("/")[0]
     print(f"route demo.lookup chose {chosen}; order {route['order']}")
@@ -431,7 +442,9 @@ def phase4(browser):
     page.get_by_role("alertdialog").wait_for()
     shot("04-settings-clear-confirm")
     page.keyboard.press("Escape")
-    page.get_by_role("button", name="展开").click()
+    # 高级设置 was opened above for the attempts field (page state survives the import).
+    if page.get_by_role("button", name="展开").count():
+        page.get_by_role("button", name="展开").click()
     page.get_by_role("button", name="在访达中打开数据目录").scroll_into_view_if_needed()
     shot("05-settings-diagnostics")
 
@@ -491,6 +504,7 @@ def ccstyle(browser):
     key = page.get_by_role("textbox", name="API Key")
     key.fill(FAKE_KEY)
     assert key.get_attribute("type") == "password"
+    page.get_by_role("button", name="更多设置（可选）").click()
     page.get_by_label("备注").fill("个人账号")
     shot("03-add-treg")
     page.get_by_role("button", name="添加", exact=True).click()
@@ -602,23 +616,24 @@ def custom(browser):
     shot("02-add-from-plus")
 
     # Address (a closed local port, so nothing goes on the network), a fake key (hidden), free billing.
+    # Name, website and notes sit under 更多设置 since the 2026-12-11 simplification.
+    page.get_by_role("button", name="更多设置（可选）").click()
     page.get_by_label("供应商名称").fill("示例工具平台")
     page.get_by_label("地址").fill("http://127.0.0.1:9/mcp")
     key = page.get_by_role("textbox", name="API Key")
     key.fill(FAKE_KEY)
     assert key.get_attribute("type") == "password"
-    page.get_by_role("radio", name="免费").click()
+    assert page.get_by_role("radio", name="免费 / 自带额度").is_checked()
     page.get_by_label("官网链接").fill("https://example.com")
     page.get_by_label("备注").fill("演示用，假 Key")
     shot("03-filled")
 
-    page.get_by_role("button", name="高级设置").click()
     page.get_by_role("radio", name="本地命令").wait_for()
-    page.get_by_role("button", name="高级", exact=True).click()
-    page.get_by_label("请求头名称").wait_for()
+    page.get_by_role("button", name="改请求头名称").click()
+    page.get_by_label("请求头名称", exact=True).wait_for()
     page.get_by_role("button", name="添加请求头").scroll_into_view_if_needed()
     shot("04-advanced")
-    page.get_by_role("button", name="高级", exact=True).click()
+    page.get_by_role("button", name="改请求头名称").click()
 
     page.get_by_role("button", name="添加", exact=True).click()
     page.get_by_role("list", name="供应商列表").wait_for()
@@ -660,11 +675,122 @@ def custom(browser):
         sys.exit("fake key leaked")
 
 
+def simple(browser):
+    """The simplified home, add pages, capsules, badges and settings, in light and dark. Saves simple-*.png; fails on a key leak."""
+    import shutil
+
+    texts = []
+    for theme in ("light", "dark"):
+        for d in ("as", "home", "claude", "codex", "pi-agent"):
+            shutil.rmtree(demo / d, ignore_errors=True)
+        # Claude Code and Codex are on this machine (config dirs exist, nothing connected yet); Pi is not.
+        for d in ("home", "claude", "codex"):
+            (demo / d).mkdir(parents=True, exist_ok=True)
+        ctx = browser.new_context(viewport={"width": 1280, "height": 820}, device_scale_factor=2, color_scheme=theme)
+        ctx.add_init_script(IPC)
+        ctx.add_init_script(f"localStorage.setItem('theme', '{theme}')")
+        page = ctx.new_page()
+        page.on("pageerror", lambda e: print("pageerror:", e, file=sys.stderr))
+        suffix = "-dark" if theme == "dark" else ""
+
+        def shot(name, full=False):
+            page.wait_for_timeout(1200)
+            path = out / f"simple-{name}{suffix}.png"
+            page.screenshot(path=str(path), full_page=full)
+            print(path)
+
+        def no_toasts():
+            page.add_style_tag(content="[data-sonner-toaster] { display: none !important; }")
+
+        page.goto(f"{base}#providers")
+        page.get_by_text("还没有添加任何工具供应商").wait_for()
+        group = page.get_by_role("group", name="接入 AI 客户端")
+        group.get_by_role("button", name="接入 Codex").wait_for()
+        group.get_by_role("button", name="Pi：未检测到").wait_for()
+        page.mouse.move(5, 5)
+        shot("01-empty-capsules")
+
+        # Treg from the empty state: only the key on the first screen.
+        page.get_by_role("button", name="Treg", exact=True).click()
+        page.get_by_role("heading", name="添加供应商").wait_for()
+        key = page.get_by_role("textbox", name="API Key")
+        key.fill(FAKE_KEY)
+        assert key.get_attribute("type") == "password"
+        assert page.get_by_label("备注").count() == 0
+        shot("02-add-treg")
+        page.get_by_role("button", name="添加", exact=True).click()
+        page.get_by_test_id("provider-card-treg").wait_for()
+        # The free connection test fails on the fake key; its toast would cover the next shots.
+        no_toasts()
+
+        # 其他 from the orange +: address first, optional key, 免费 / 付费.
+        page.get_by_role("button", name="添加供应商").click()
+        page.get_by_role("heading", name="添加供应商").wait_for()
+        assert page.get_by_role("radio", name="其他供应商").get_attribute("aria-checked") == "true"
+        assert page.get_by_role("radio", name="免费 / 自带额度").is_checked()
+        page.get_by_label("地址").fill("https://mcp.example.com/mcp")
+        page.mouse.move(5, 5)
+        shot("03-add-other")
+        page.get_by_role("button", name="取消").click()
+        page.get_by_role("list", name="供应商列表").wait_for()
+
+        # One click on the Codex capsule connects it (with the usual backup), no dialog.
+        group.get_by_role("button", name="接入 Codex").click()
+        group.get_by_role("button", name="Codex：已接入").wait_for()
+
+        # More providers from the CLI: Monid works, o11 has no key, an older custom one still has unknown billing.
+        cli("provider", "add", "monid", "--key-stdin", stdin=FAKE_KEY)
+        cli("provider", "add", "o11")
+        cli("provider", "add", "mcp", "--id", "legacy-tools", "--name", "旧的自定义工具", "--url", "http://127.0.0.1:9/mcp", "--billing", "unknown")
+        page.reload()
+        no_toasts()
+        for pid in ("treg", "monid", "o11", "legacy-tools"):
+            page.get_by_test_id(f"provider-card-{pid}").wait_for()
+        page.get_by_test_id("closing-hint").wait_for()
+        page.get_by_test_id("pool-summary").wait_for()
+        page.get_by_role("button", name="Treg 未开付费").wait_for()
+        page.get_by_role("button", name="旧的自定义工具 需确认计费").wait_for()
+        page.get_by_role("button", name="给 o11 填 Key").wait_for()
+        page.wait_for_load_state("networkidle")
+        page.mouse.move(5, 5)
+        shot("04-cards-badges")
+
+        page.get_by_role("group", name="接入 AI 客户端").get_by_role("button", name="Codex：已接入").click()
+        page.get_by_role("dialog", name="Codex 接入状态").wait_for()
+        shot("05-client-popover")
+        page.keyboard.press("Escape")
+
+        page.get_by_role("button", name="设置").first.click()
+        page.get_by_role("note", name="供应商顺序").wait_for()
+        page.mouse.move(5, 5)
+        page.get_by_role("button", name="展开").wait_for()
+        shot("06-settings")
+        # The folded 高级设置 card at the bottom (the page scrolls inside the shell, so scroll it into view).
+        page.get_by_role("button", name="展开").scroll_into_view_if_needed()
+        page.mouse.move(5, 5)
+        shot("06b-settings-bottom")
+
+        page.get_by_role("button", name="返回").first.click()
+        page.get_by_role("button", name="工具与能力").click()
+        page.get_by_role("tab", name="全部工具").wait_for()
+        page.wait_for_load_state("networkidle")
+        page.mouse.move(5, 5)
+        shot("07-tools")
+
+        texts.append(page.content())
+        ctx.close()
+
+    leaks = [r for r in replies + argvs if FAKE_KEY in r] + [t for t in texts if FAKE_KEY in t]
+    print(f"IPC replies checked: {len(replies)}; CLI argument lists checked: {len(argvs)}; leaks: {len(leaks)}")
+    if leaks:
+        sys.exit("fake key leaked")
+
+
 with sync_playwright() as pw:
     browser = pw.chromium.launch(channel="chrome", headless=True)
-    if mode in ("--phase3", "--phase4", "--ccstyle", "--custom"):
+    if mode in ("--phase3", "--phase4", "--ccstyle", "--custom", "--simple"):
         try:
-            {"--phase3": phase3, "--phase4": phase4, "--ccstyle": ccstyle, "--custom": custom}[mode](browser)
+            {"--phase3": phase3, "--phase4": phase4, "--ccstyle": ccstyle, "--custom": custom, "--simple": simple}[mode](browser)
         except Exception:
             for c in browser.contexts:
                 for pg in c.pages:
@@ -699,7 +825,7 @@ with sync_playwright() as pw:
                 page.get_by_role("button", name="恢复 Codex 配置").click()
                 page.get_by_text("最新").wait_for()
             elif extra is None and route == "tools":
-                page.get_by_role("tab", name="能力比价").click()
+                page.get_by_role("tab", name="同一件事谁家便宜").click()
             elif extra == "palette":
                 page.keyboard.press("Meta+k")
                 page.keyboard.type("image")

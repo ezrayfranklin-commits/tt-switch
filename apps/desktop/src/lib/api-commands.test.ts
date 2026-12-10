@@ -41,6 +41,14 @@ describe("phase 3 CLI commands", () => {
 })
 
 describe("phase 4 CLI commands", () => {
+  it("marks a provider's billing and allows paid calls with a cap", async () => {
+    await api.setBilling("web", "free")
+    expect(argsOf()).toEqual(["provider", "set", "web", "--billing", "free"])
+    invoke.mockClear()
+    await api.allowPaid("treg", 0.05)
+    expect(argsOf()).toEqual(["provider", "set", "treg", "--allow-paid", "--max-cost-usd", "0.05"])
+  })
+
   it("saves the provider order with the = form; an empty list clears it", async () => {
     await api.setStrategy({ strategy: "manual", maxAttempts: 5, providerOrder: ["treg", "mock"] })
     expect(argsOf()).toEqual(["strategy", "manual", "--max-attempts", "5", "--order=treg,mock"])
