@@ -171,7 +171,7 @@ describe("o11 adapter (mocked HTTP)", () => {
     const failed = fakeFetch(() => ({ body: { id: "inv-2", state: "failed", billedMicros: "0", error: "RATE_LIMITED" } }));
     const f = await new O11Adapter({ id: "o11", apiKey: KEY, fetch: failed.fn }).callTool("x", {}, {});
     expect(f).toMatchObject({ ok: false, error: "o11 failed", costUsd: { value: 0 } });
-    expect((await new O11Adapter({ id: "o11", fetch: fn }).callTool("x", {}, {})).error).toContain("provider add o11");
+    expect((await new O11Adapter({ id: "o11", fetch: fn }).callTool("x", {}, {})).error).toContain("provider set o11 --key-stdin");
   });
 
   it("reads the card balance; test works with and without a key", async () => {
@@ -179,7 +179,7 @@ describe("o11 adapter (mocked HTTP)", () => {
     const a = new O11Adapter({ id: "o11", apiKey: KEY, fetch: fn });
     expect(await a.getBalance()).toMatchObject({ value: 2.5, source: "official-live" });
     expect(calls[0]).toMatchObject({ method: "POST", body: {} });
-    expect(await a.testConnection()).toMatchObject({ ok: true, details: { tools: 3, keyConfigured: true } });
-    expect(await new O11Adapter({ id: "o11", fetch: fn }).testConnection()).toMatchObject({ ok: true, details: { keyConfigured: false } });
+    expect(await a.testConnection()).toMatchObject({ ok: true, status: "ok", keyChecked: true, details: { tools: 3, keyConfigured: true } });
+    expect(await new O11Adapter({ id: "o11", fetch: fn }).testConnection()).toMatchObject({ ok: true, status: "warning_no_key", details: { keyConfigured: false } });
   });
 });

@@ -99,7 +99,7 @@ describe("toolrouter adapter (mocked HTTP)", () => {
     const r = await new ToolRouterAdapter({ id: "toolrouter", apiKey: KEY, fetch: fn }).callTool("a/b", {}, {});
     expect(r).toMatchObject({ ok: false });
     expect(r.error).toContain("HTTP 402");
-    expect((await new ToolRouterAdapter({ id: "toolrouter", fetch: fn }).callTool("a/b", {}, {})).error).toContain("provider add toolrouter");
+    expect((await new ToolRouterAdapter({ id: "toolrouter", fetch: fn }).callTool("a/b", {}, {})).error).toContain("provider set toolrouter --key-stdin");
     const err = fakeFetch(() => ({ body: { id: "c", status: "error", error: { message: "bad input" } } }));
     expect((await new ToolRouterAdapter({ id: "toolrouter", apiKey: KEY, fetch: err.fn }).callTool("a/b", {}, {})).ok).toBe(false);
   });
@@ -108,7 +108,7 @@ describe("toolrouter adapter (mocked HTTP)", () => {
     const { fn } = fakeFetch((url) => (url.endsWith("/v1/billing/balance") ? { body: { available_usd: 3.75, plan: "payg", accounts: [] } } : { body: { tools: [TOOL] } }));
     const a = new ToolRouterAdapter({ id: "toolrouter", apiKey: KEY, fetch: fn });
     expect(await a.getBalance()).toMatchObject({ value: 3.75, source: "official-live" });
-    expect(await a.testConnection()).toMatchObject({ ok: true, details: { keyConfigured: true } });
-    expect(await new ToolRouterAdapter({ id: "toolrouter", fetch: fn }).testConnection()).toMatchObject({ ok: true, details: { keyConfigured: false } });
+    expect(await a.testConnection()).toMatchObject({ ok: true, status: "ok", keyChecked: true, details: { keyConfigured: true } });
+    expect(await new ToolRouterAdapter({ id: "toolrouter", fetch: fn }).testConnection()).toMatchObject({ ok: true, status: "warning_no_key", details: { keyConfigured: false } });
   });
 });

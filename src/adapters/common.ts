@@ -1,5 +1,5 @@
 import { redactString } from "../core/redact.js";
-import type { CallResult, Sourced } from "../core/types.js";
+import type { CallResult, Sourced, TestResult } from "../core/types.js";
 
 /** Shared helpers for the HTTP tool-platform adapters (Treg, Monid, o11, ToolRouter). */
 
@@ -92,8 +92,25 @@ export function isNotFound(e: unknown): boolean {
   return e instanceof HttpError && e.status === 404;
 }
 
-export function missingKey(provider: string, preset: string): string {
-  return `No API key configured for provider "${provider}". The user can add one with: every-free-api provider add ${preset} --key-stdin`;
+/** The provider already exists, so the fix is `provider set <id>` (not `provider add`, which would fail). */
+export function missingKey(provider: string): string {
+  return `No API key configured for provider "${provider}". The user can add one with: every-free-api provider set ${provider} --key-stdin`;
+}
+
+/** True for an HTTP 401: the provider rejected the key. */
+export function isAuthRejected(e: unknown): e is HttpError {
+  return e instanceof HttpError && e.status === 401;
+}
+
+/** Connection test result for a thrown error: auth_failed on HTTP 401, otherwise network_error. Redacted. */
+export function testFailure(e: unknown): TestResult {
+  if (isAuthRejected(e)) return { ok: false, status: "auth_failed", keyChecked: true, message: `API key rejected (HTTP ${e.status})` };
+  return { ok: false, status: "network_error", keyChecked: false, message: redactString((e as Error).message) };
+}
+
+/** Reachable, but no key: search works, calls will fail. */
+export function noKeyResult(message: string, details: Record<string, unknown>): TestResult {
+  return { ok: true, status: "warning_no_key", keyChecked: false, message, details: { ...details, keyConfigured: false } };
 }
 
 export function liveUsd(value: number, note: string): Sourced<number> {

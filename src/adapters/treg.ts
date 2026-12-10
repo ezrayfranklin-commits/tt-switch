@@ -1,13 +1,17 @@
 import { redactString, registerSecret } from "../core/redact.js";
-import type { CallOptions, CallResult, ProviderAdapter, ProviderCapabilities, TestResult, ToolInfo } from "../core/types.js";
-import { type ContractParam, type FetchFn, paramSchema, truncate } from "./common.js";
+import type { CallOptions, CallResult, ProviderAdapter, ProviderCapabilities, Sourced, TestResult, ToolInfo } from "../core/types.js";
+import { type ContractParam, type FetchFn, isAuthRejected, JsonHttp, liveUsd, missingKey, noKeyResult, paramSchema, testFailure, truncate } from "./common.js";
 
 /**
  * Treg adapter (https://treg.to). Uses the public HTTP API:
  *   GET  /catalog/search?q=...        free, no auth  -> searchTools
  *   GET  /catalog/endpoints/<id>      free, no auth  -> describeTool
  *   GET|POST /call/<id>               paid, X-Treg-Token -> callTool
- * Sources: ~/.treg/README.md, https://treg.to/llms.txt, https://treg.to/integrate.md (2026-12-09).
+ *   GET  /orgs                        free, X-Treg-Token -> key check (401 = key rejected)
+ *   GET  /orgs/<org_id>/balance       free, X-Treg-Token -> getBalance (integer micro-USD)
+ * Sources: ~/.treg/README.md, https://treg.to/llms.txt, https://treg.to/integrate.md (2026-12-09),
+ * https://treg.to/openapi.json ("Org Balance": amounts are integer micro-USD `*_micro`, never compute
+ * with the display USD twin; any member may read the figure) (2026-12-11).
  * The catalog has thousands of endpoints, so it is searched remotely instead of listed.
  */
 
@@ -51,6 +55,37 @@ export interface TregEndpoint {
   status?: string | null;
   superseded_by?: string | null;
   input?: { queryParams?: Record<string, TregParam>; body?: Record<string, TregParam>; pathParams?: Record<string, TregParam>; bodyType?: string; note?: string };
+}
+
+/** One team from GET /orgs. Only the id is required; the rest is used for the note. */
+interface TregOrg {
+  id?: number | string;
+  org_id?: number | string;
+  name?: string;
+  slug?: string;
+}
+
+/** Integer micro-USD balance fields, in order of preference. The USD display twin is never used. */
+const BALANCE_FIELDS = ["balance_micro", "available_micro", "spendable_micro"] as const;
+const HELD_FIELDS = ["held_micro", "reserved_micro", "holds_micro"] as const;
+
+function microField(obj: unknown, fields: readonly string[]): { field: string; micro: number } | null {
+  const scopes = [obj, (obj as { balance?: unknown } | null)?.balance];
+  for (const scope of scopes) {
+    if (!scope || typeof scope !== "object") continue;
+    for (const f of fields) {
+      const v = (scope as Record<string, unknown>)[f];
+      const n = typeof v === "number" ? v : typeof v === "string" && /^-?\d+$/.test(v) ? Number(v) : NaN;
+      if (Number.isSafeInteger(n)) return { field: f, micro: n };
+    }
+  }
+  return null;
+}
+
+function orgId(o: TregOrg): number | null {
+  const v = o.id ?? o.org_id;
+  const n = typeof v === "number" ? v : typeof v === "string" && /^\d+$/.test(v) ? Number(v) : NaN;
+  return Number.isSafeInteger(n) ? n : null;
 }
 
 export function endpointToTool(e: TregEndpoint): ToolInfo {
@@ -105,6 +140,7 @@ export class TregAdapter implements ProviderAdapter {
   private readonly token?: string;
   private readonly fetchFn: FetchFn;
   private readonly timeoutMs: number;
+  private readonly http: JsonHttp;
 
   constructor(opts: TregOptions) {
     this.id = opts.id;
@@ -113,11 +149,12 @@ export class TregAdapter implements ProviderAdapter {
     registerSecret(opts.token);
     this.fetchFn = opts.fetch ?? fetch;
     this.timeoutMs = opts.timeoutMs ?? 30_000;
+    this.http = new JsonHttp("treg", this.base, this.fetchFn, this.timeoutMs);
   }
 
   capabilities(): ProviderCapabilities {
     return {
-      methods: ["searchTools", "describeTool", "callTool", "testConnection"],
+      methods: ["searchTools", "describeTool", "callTool", "testConnection", "getBalance"],
       defaultBilling: { value: "paid", source: "official-live", note: "treg bills calls to the prepaid balance" },
     };
   }
@@ -154,7 +191,7 @@ export class TregAdapter implements ProviderAdapter {
 
   async callTool(name: string, args: Record<string, unknown>, opts: CallOptions): Promise<CallResult> {
     if (!this.token) {
-      const msg = `No Treg token configured for provider "${this.id}". The user can add one with: every-free-api provider add treg --key-stdin`;
+      const msg = missingKey(this.id);
       return { ok: false, error: msg, state: "not_sent", content: [{ type: "text", text: msg }] };
     }
     const tool = await this.describeTool(name);
@@ -215,19 +252,73 @@ export class TregAdapter implements ProviderAdapter {
     return { ok: true, costUsd, providerCallId: callId, content: [{ type: "text", text: safe }] };
   }
 
+  /** Free authenticated read: the teams this key belongs to. HTTP 401 means the key was rejected. */
+  private async orgs(): Promise<TregOrg[]> {
+    if (!this.token) throw new Error(missingKey(this.id));
+    const list = await this.http.json<unknown>("/orgs", { headers: { "X-Treg-Token": this.token } });
+    if (!Array.isArray(list)) throw new Error("treg /orgs did not return a list");
+    return list as TregOrg[];
+  }
+
+  private async balanceOf(orgs: TregOrg[]): Promise<Sourced<number>> {
+    const org = orgs.find((o) => orgId(o) != null);
+    if (!org) throw new Error("treg /orgs returned no team for this key");
+    const id = orgId(org)!;
+    const b = await this.http.json<unknown>(`/orgs/${id}/balance?limit=1`, { headers: { "X-Treg-Token": this.token! } });
+    const bal = microField(b, BALANCE_FIELDS);
+    if (!bal) throw new Error(`treg /orgs/${id}/balance returned no integer micro-USD balance field (${BALANCE_FIELDS.join(", ")})`);
+    const held = microField(b, HELD_FIELDS);
+    const team = org.name || org.slug || `org ${id}`;
+    const more = orgs.length > 1 ? `, first of ${orgs.length} teams` : "";
+    return liveUsd(bal.micro / 1e6, `treg team balance (${team}${more}; ${bal.field}${held ? `, held $${held.micro / 1e6}` : ""})`);
+  }
+
+  /** Team prepaid balance in USD, from the integer micro-USD field. Free read; needs a key. */
+  async getBalance(): Promise<Sourced<number>> {
+    return this.balanceOf(await this.orgs());
+  }
+
+  /**
+   * Free checks only: the public catalog, then (with a key) GET /orgs to verify the key and the team
+   * balance. Nothing here calls a paid endpoint.
+   */
   async testConnection(): Promise<TestResult> {
+    let sample: string | undefined;
     try {
       const tools = await this.searchTools("reddit search", 1);
-      const ok = tools.length > 0;
+      if (!tools.length) return { ok: false, status: "network_error", keyChecked: false, message: "catalog reachable but returned no results" };
+      sample = tools[0].name;
+    } catch (e) {
+      return testFailure(e);
+    }
+    if (!this.token) return noKeyResult(`catalog reachable (${this.base}); no token: search works, calls will fail`, { sample });
+    let orgs: TregOrg[];
+    try {
+      orgs = await this.orgs();
+    } catch (e) {
+      return testFailure(e);
+    }
+    try {
+      const bal = await this.balanceOf(orgs);
       return {
-        ok,
-        message: ok
-          ? `catalog reachable (${this.base}); token ${this.token ? "configured (not verified: no free authenticated check is used)" : "not configured: search works, calls will fail"}`
-          : "catalog reachable but returned no results",
-        details: { sample: tools[0]?.name, tokenConfigured: Boolean(this.token) },
+        ok: true,
+        status: "ok",
+        keyChecked: true,
+        balanceUsd: bal.value,
+        message: `catalog reachable; key valid (balance $${bal.value})`,
+        details: { sample, keyConfigured: true, teams: orgs.length, balanceNote: bal.note },
       };
     } catch (e) {
-      return { ok: false, message: redactString((e as Error).message) };
+      // The key passed /orgs; only the balance read failed (e.g. an unexpected response shape).
+      const why = isAuthRejected(e) ? "HTTP 401" : redactString((e as Error).message);
+      return {
+        ok: true,
+        status: "ok",
+        keyChecked: true,
+        balanceUsd: null,
+        message: `catalog reachable; key valid (balance unavailable: ${why})`,
+        details: { sample, keyConfigured: true, teams: orgs.length },
+      };
     }
   }
 }

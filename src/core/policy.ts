@@ -1,6 +1,29 @@
-import type { Billing, ProviderConfig, ToolInfo } from "./types.js";
+import type { Billing, ProviderConfig, ToolInfo, ToolPolicy } from "./types.js";
 
-export type PolicyCode = "free" | "paid_ok" | "billing_unknown" | "paid_not_authorized" | "price_unknown" | "over_cap" | "over_budget";
+export type PolicyCode =
+  | "free"
+  | "paid_ok"
+  | "disabled_by_user"
+  | "billing_unknown"
+  | "paid_not_authorized"
+  | "price_unknown"
+  | "over_cap"
+  | "over_budget";
+
+/** Whether the user's per-tool switch leaves `tool` on. */
+export function toolEnabled(policy: ToolPolicy | undefined, tool: string): boolean {
+  if (!policy || policy.mode === "all") return true;
+  const listed = policy.tools.includes(tool);
+  return policy.mode === "allowlist" ? listed : !listed;
+}
+
+/** Refusal text for a tool the user turned off, or null if it is on. */
+export function toolDisabledReason(provider: ProviderConfig, tool: string): string | null {
+  if (toolEnabled(provider.toolPolicy, tool)) return null;
+  const how =
+    provider.toolPolicy?.mode === "allowlist" ? `it is not in the allowlist of provider "${provider.id}"` : `it is in the denylist of provider "${provider.id}"`;
+  return `Blocked: ${provider.id}/${tool} is turned off by the user (${how}). The user can turn it back on with: every-free-api provider set ${provider.id} --enable-tool ${tool}`;
+}
 
 export interface PolicyDecision {
   allowed: boolean;
@@ -24,6 +47,7 @@ const fmt = (n: number) => `$${Number(n.toFixed(6))}`;
 
 /**
  * Spending policy. Default deny:
+ *  - tools the user switched off (toolPolicy) never run;
  *  - free tools run;
  *  - tools whose billing is unknown are blocked (could cost money);
  *  - paid tools need the provider's `allowPaid` plus a per-call ceiling, and a known price at or
@@ -33,6 +57,9 @@ const fmt = (n: number) => `$${Number(n.toFixed(6))}`;
 export function decide(provider: ProviderConfig, tool: ToolInfo, budget: BudgetState = {}): PolicyDecision {
   const billing: Billing = provider.billing ?? tool.billing.value ?? "unknown";
   const id = provider.id;
+
+  const off = toolDisabledReason(provider, tool.name);
+  if (off) return { allowed: false, code: "disabled_by_user", billing, reason: off };
 
   if (billing === "free") return { allowed: true, code: "free", reason: "free tool", billing };
 

@@ -89,8 +89,22 @@ export interface CallResult {
   noFailover?: boolean;
 }
 
+/**
+ * Structured connection-test outcome (design 0001 §6.2):
+ *  - ok:             reachable and, where the provider has a free check, the key was accepted;
+ *  - warning_no_key: reachable, but no key is configured, so calls will fail;
+ *  - auth_failed:    the provider rejected the key (HTTP 401/403);
+ *  - network_error:  the provider could not be reached or answered with an error.
+ */
+export type TestStatus = "ok" | "warning_no_key" | "auth_failed" | "network_error";
+
 export interface TestResult {
   ok: boolean;
+  status: TestStatus;
+  /** True when the key itself was verified with a free authenticated request. */
+  keyChecked: boolean;
+  /** Balance read during the test, when the provider has a free balance endpoint. */
+  balanceUsd?: number | null;
   message: string;
   details?: Record<string, unknown>;
 }
@@ -140,6 +154,21 @@ export type UpstreamTransport =
   | { type: "http"; url: string }
   | { type: "sse"; url: string };
 
+/**
+ * Per-tool switch set by the user (design 0001 §6.3). Disabled tools are hidden from search and their
+ * calls are refused with `disabled_by_user`.
+ *  - all:       every tool is on (`tools` is ignored);
+ *  - allowlist: only the listed tools are on;
+ *  - denylist:  the listed tools are off.
+ */
+export type ToolPolicyMode = "all" | "allowlist" | "denylist";
+export const TOOL_POLICY_MODES = ["all", "allowlist", "denylist"] as const;
+
+export interface ToolPolicy {
+  mode: ToolPolicyMode;
+  tools: string[];
+}
+
 export interface ProviderConfig {
   id: string;
   name: string;
@@ -158,6 +187,8 @@ export interface ProviderConfig {
   upstreamSecretsKey?: string;
   /** Where it came from, e.g. "claude-code:user". */
   importedFrom?: string;
+  /** Per-tool on/off rules. Missing = every tool on. */
+  toolPolicy?: ToolPolicy;
   createdAt: string;
 }
 

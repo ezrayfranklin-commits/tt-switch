@@ -1,6 +1,6 @@
-import { redactString, registerSecret } from "../core/redact.js";
+import { registerSecret } from "../core/redact.js";
 import type { CallOptions, CallResult, Price, ProviderAdapter, ProviderCapabilities, Sourced, TestResult, ToolInfo } from "../core/types.js";
-import { errorResult, type FetchFn, HttpError, isNotFound, JsonHttp, liveUsd, missingKey, textResult } from "./common.js";
+import { errorResult, type FetchFn, isNotFound, JsonHttp, liveUsd, missingKey, noKeyResult, testFailure, textResult } from "./common.js";
 
 /**
  * Monid adapter (https://monid.ai). HTTP API, OpenAPI at https://monid.ai/openapi.json (2026-12-09):
@@ -214,7 +214,7 @@ export class MonidAdapter implements ProviderAdapter {
   }
 
   async callTool(name: string, args: Record<string, unknown>, opts: CallOptions): Promise<CallResult> {
-    if (!this.apiKey) return { ...errorResult(missingKey(this.id, "monid")), state: "not_sent" };
+    if (!this.apiKey) return { ...errorResult(missingKey(this.id)), state: "not_sent" };
     const { provider, endpoint } = parseMonidName(name);
     const tool = await this.describeTool(name);
     if (!tool) return { ...errorResult(`unknown monid endpoint ${name}`), state: "not_sent" };
@@ -260,7 +260,7 @@ export class MonidAdapter implements ProviderAdapter {
   }
 
   async getBalance(): Promise<Sourced<number>> {
-    if (!this.apiKey) throw new Error(missingKey(this.id, "monid"));
+    if (!this.apiKey) throw new Error(missingKey(this.id));
     const b = await this.http.json<{ balance?: { value: number; currency?: string }; held?: { value: number } }>("/v1/wallet/balance", { token: this.apiKey });
     if (typeof b.balance?.value !== "number") throw new Error("monid /v1/wallet/balance returned no balance");
     return liveUsd(b.balance.value, `monid wallet balance (${b.balance.currency ?? "USD"})${b.held ? `, held $${b.held.value}` : ""}`);
@@ -269,14 +269,20 @@ export class MonidAdapter implements ProviderAdapter {
   async testConnection(): Promise<TestResult> {
     try {
       const tools = await this.searchTools("reddit search", 1);
-      if (!tools.length) return { ok: false, message: "public catalog reachable but returned no results" };
-      if (!this.apiKey) return { ok: true, message: "public catalog reachable; no API key: search works, calls will fail", details: { sample: tools[0].name, keyConfigured: false } };
+      if (!tools.length) return { ok: false, status: "network_error", keyChecked: false, message: "public catalog reachable but returned no results" };
+      if (!this.apiKey) return noKeyResult("public catalog reachable; no API key: search works, calls will fail", { sample: tools[0].name });
       // Free authenticated check: reading the wallet balance does not spend.
       const bal = await this.getBalance();
-      return { ok: true, message: `catalog reachable; key valid (balance $${bal.value})`, details: { sample: tools[0].name, keyConfigured: true } };
+      return {
+        ok: true,
+        status: "ok",
+        keyChecked: true,
+        balanceUsd: bal.value,
+        message: `catalog reachable; key valid (balance $${bal.value})`,
+        details: { sample: tools[0].name, keyConfigured: true },
+      };
     } catch (e) {
-      const msg = e instanceof HttpError && e.status === 401 ? "API key rejected (HTTP 401)" : (e as Error).message;
-      return { ok: false, message: redactString(msg) };
+      return testFailure(e);
     }
   }
 }

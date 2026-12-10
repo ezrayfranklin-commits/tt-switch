@@ -71,9 +71,11 @@ export class PricedMcpAdapter implements ProviderAdapter {
   async testConnection(): Promise<TestResult> {
     try {
       const tools = await this.listTools();
-      return { ok: true, message: `connected, ${tools.length} exposed tools`, details: { tools: tools.map((t) => t.name) } };
+      // The MCP server only lists tools for a valid key, so a successful list also checks the key.
+      return { ok: true, status: "ok", keyChecked: true, message: `connected, ${tools.length} exposed tools`, details: { tools: tools.map((t) => t.name) } };
     } catch (e) {
-      return { ok: false, message: redactString((e as Error).message) };
+      const msg = redactString((e as Error).message);
+      return { ok: false, status: /\b401\b|unauthori[sz]ed/i.test(msg) ? "auth_failed" : "network_error", keyChecked: false, message: msg };
     } finally {
       await this.close();
     }

@@ -1,6 +1,6 @@
-import { redactString, registerSecret } from "../core/redact.js";
+import { registerSecret } from "../core/redact.js";
 import type { CallOptions, CallResult, Price, ProviderAdapter, ProviderCapabilities, Sourced, TestResult, ToolInfo } from "../core/types.js";
-import { type ContractParam, errorResult, type FetchFn, HttpError, isNotFound, JsonHttp, liveUsd, missingKey, paramSchema, textResult } from "./common.js";
+import { type ContractParam, errorResult, type FetchFn, isNotFound, JsonHttp, liveUsd, HttpError, missingKey, noKeyResult, paramSchema, testFailure, textResult } from "./common.js";
 
 /**
  * o11 adapter (https://o11.ai). Wallet origin default https://go.o11.ai. Sources (2026-12-09):
@@ -287,7 +287,7 @@ export class O11Adapter implements ProviderAdapter {
   }
 
   async callTool(name: string, args: Record<string, unknown>, opts: CallOptions): Promise<CallResult> {
-    if (!this.apiKey) return { ...errorResult(missingKey(this.id, "o11")), state: "not_sent" };
+    if (!this.apiKey) return { ...errorResult(missingKey(this.id)), state: "not_sent" };
     // Ceiling in micro-USD. "0" when no paid authorization: o11 then refuses anything that would cost money.
     const maxCostMicros = String(Math.max(0, Math.floor((opts.maxCostUsd ?? 0) * 1e6)));
     const r = await this.http.raw("/v1/call", {
@@ -317,7 +317,7 @@ export class O11Adapter implements ProviderAdapter {
   }
 
   async getBalance(): Promise<Sourced<number>> {
-    if (!this.apiKey) throw new Error(missingKey(this.id, "o11"));
+    if (!this.apiKey) throw new Error(missingKey(this.id));
     const b = await this.http.json<{ availableMicros?: string; reservedMicros?: string; status?: string }>("/v1/balance", { token: this.apiKey, body: {} });
     const usd = usdFromMicros(b.availableMicros);
     if (usd == null) throw new Error("o11 /v1/balance returned no availableMicros");
@@ -328,13 +328,19 @@ export class O11Adapter implements ProviderAdapter {
   async testConnection(): Promise<TestResult> {
     try {
       const n = (await this.loadIndex()).size;
-      if (!n) return { ok: false, message: "tool reference reachable but empty" };
-      if (!this.apiKey) return { ok: true, message: `tool reference reachable (${n} tools); no API key: search works, calls will fail`, details: { tools: n, keyConfigured: false } };
+      if (!n) return { ok: false, status: "network_error", keyChecked: false, message: "tool reference reachable but empty" };
+      if (!this.apiKey) return noKeyResult(`tool reference reachable (${n} tools); no API key: search works, calls will fail`, { tools: n });
       const bal = await this.getBalance();
-      return { ok: true, message: `tool reference reachable (${n} tools); key valid (spendable $${bal.value})`, details: { tools: n, keyConfigured: true } };
+      return {
+        ok: true,
+        status: "ok",
+        keyChecked: true,
+        balanceUsd: bal.value,
+        message: `tool reference reachable (${n} tools); key valid (spendable $${bal.value})`,
+        details: { tools: n, keyConfigured: true },
+      };
     } catch (e) {
-      const msg = e instanceof HttpError && e.status === 401 ? "API key rejected (HTTP 401)" : (e as Error).message;
-      return { ok: false, message: redactString(msg) };
+      return testFailure(e);
     }
   }
 }

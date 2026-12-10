@@ -148,18 +148,18 @@ describe("monid adapter (mocked HTTP)", () => {
 
     const noKey = await new MonidAdapter({ id: "monid", fetch: fn }).callTool("sft/free/reddit/search", {}, {});
     expect(noKey.ok).toBe(false);
-    expect(noKey.error).toContain("provider add monid --key-stdin");
+    expect(noKey.error).toContain("provider set monid --key-stdin");
   });
 
   it("reads the wallet balance and redacts the key in errors", async () => {
     const { fn } = fakeFetch((url) => (url.endsWith("/v1/wallet/balance") ? { body: { balance: { value: 4.5, currency: "USD" }, held: { value: 0.2 } } } : { body: { items: [FREE] } }));
     const a = new MonidAdapter({ id: "monid", apiKey: KEY, fetch: fn });
     expect(await a.getBalance()).toMatchObject({ value: 4.5, source: "official-live" });
-    expect((await a.testConnection()).ok).toBe(true);
+    expect(await a.testConnection()).toMatchObject({ ok: true, status: "ok", keyChecked: true, balanceUsd: 4.5 });
 
     const bad = fakeFetch((url) => (url.includes("/public/") ? { body: { items: [FREE] } } : { status: 401, body: `bad key ${KEY}` }));
     const t = await new MonidAdapter({ id: "monid", apiKey: KEY, fetch: bad.fn }).testConnection();
-    expect(t).toMatchObject({ ok: false, message: "API key rejected (HTTP 401)" });
+    expect(t).toMatchObject({ ok: false, status: "auth_failed", keyChecked: true, message: "API key rejected (HTTP 401)" });
     await expect(new MonidAdapter({ id: "monid", apiKey: KEY, fetch: bad.fn }).getBalance()).rejects.not.toThrow(KEY);
   });
 });

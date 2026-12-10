@@ -86,6 +86,24 @@ export function resolveSecret(ref: SecretRef | undefined): string | undefined {
   return v || undefined;
 }
 
+/** Key length under which the hint shows no characters at all. */
+const HINT_MIN_LENGTH = 8;
+
+/**
+ * Masked hint for a saved key: "••••7f2a" (last 4 characters), or "••••" for keys shorter than 8.
+ * Null when no key is set. The full value is registered for redaction and never returned.
+ */
+export function getSecretHint(ref: SecretRef | undefined): string | null {
+  const v = resolveSecret(ref);
+  if (!v) return null;
+  return v.length < HINT_MIN_LENGTH ? "••••" : `••••${v.slice(-4)}`;
+}
+
+/** Where the key comes from, for forms: "none" | "store" | "env". */
+export function secretSource(ref: SecretRef | undefined): "none" | "store" | "env" {
+  return !ref || ref.type === "none" ? "none" : ref.type;
+}
+
 export function describeSecretRef(ref: SecretRef | undefined): string {
   if (!ref || ref.type === "none") return "none";
   if (ref.type === "env") return `env:${ref.name}${process.env[ref.name] ? "" : " (not set)"}`;

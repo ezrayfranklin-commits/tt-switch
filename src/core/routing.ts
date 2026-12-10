@@ -1,4 +1,4 @@
-import { type BudgetState, decide } from "./policy.js";
+import { type BudgetState, decide, toolDisabledReason } from "./policy.js";
 import type { Billing, ProviderConfig, RoutingStrategy, ToolInfo, ValueSource } from "./types.js";
 
 /**
@@ -9,6 +9,7 @@ import type { Billing, ProviderConfig, RoutingStrategy, ToolInfo, ValueSource } 
 export type CandidateStatus =
   | "callable"
   | "needs_key"
+  | "disabled_by_user"
   | "unavailable"
   | "single_platform"
   | "excluded_by_strategy"
@@ -22,6 +23,7 @@ export type CandidateStatus =
 export const STATUS_LABEL: Record<CandidateStatus, string> = {
   callable: "可调用 callable",
   needs_key: "需要 Key (key required)",
+  disabled_by_user: "已关闭 disabled by user",
   unavailable: "不可用 unavailable",
   single_platform: "单平台实现，不路由 single platform",
   excluded_by_strategy: "策略排除 excluded by strategy",
@@ -85,6 +87,8 @@ export function assessCandidate(a: AssessInput): Candidate {
     verification: a.verification,
     hasKey: a.hasKey,
   };
+  const off = toolDisabledReason(a.provider, a.tool);
+  if (off && !a.info) return { ...base, billing: "unknown", priceUsd: null, priceSource: "unknown", status: "disabled_by_user", reason: off };
   if (!a.info) {
     return { ...base, billing: "unknown", priceUsd: null, priceSource: "unknown", status: "unavailable", reason: a.infoError ?? "tool not found in the provider catalog" };
   }
@@ -101,6 +105,7 @@ export function assessCandidate(a: AssessInput): Candidate {
     status: "callable",
     reason: "",
   };
+  if (off) return { ...c, status: "disabled_by_user", reason: off };
   if (a.info.unavailable) return { ...c, status: "unavailable", reason: a.info.unavailable };
   if (a.platforms !== undefined && a.platforms < MIN_PLATFORMS)
     return { ...c, status: "single_platform", reason: `implementation ${a.implementation} is listed on ${a.platforms} platform; at least ${MIN_PLATFORMS} are required for routing` };

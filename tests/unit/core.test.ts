@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { MockAdapter, MOCK_TOOLS } from "../../src/adapters/mock.js";
-import { decide } from "../../src/core/policy.js";
+import { decide, toolEnabled } from "../../src/core/policy.js";
 import { clearRegisteredSecrets, redact, redactString, registerSecret } from "../../src/core/redact.js";
 import { parseToolId, Router } from "../../src/core/router.js";
 import { Storage } from "../../src/core/storage.js";
@@ -158,6 +158,44 @@ describe("router", () => {
     expect(r.ok).toBe(true);
     expect(adapter.calls[0].opts.maxCostUsd).toBe(0.05);
     expect(storage.recentCalls(1)[0].cost_usd).toBe(0.04);
+  });
+
+  it("hides tools the user switched off from search and refuses their calls (disabled_by_user)", async () => {
+    router = new Router(storage, [{ config: cfg({ toolPolicy: { mode: "denylist", tools: ["weather.lookup"] } }), adapter }]);
+    const { hits } = await router.search("weather");
+    expect(hits.map((h) => h.id)).not.toContain("mock/weather.lookup");
+    const all = await router.search("weather", { includeDisabled: true });
+    expect(all.hits.find((h) => h.id === "mock/weather.lookup")).toMatchObject({ enabled: false });
+    const r = await router.call("mock/weather.lookup", { city: "Paris" });
+    expect(r).toMatchObject({ ok: false, blocked: true });
+    expect(r.error).toContain("turned off by the user");
+    expect(r.error).toContain("provider set mock --enable-tool weather.lookup");
+    expect(adapter.calls).toHaveLength(0);
+    expect(storage.recentCalls(1)[0]).toMatchObject({ status: "blocked", tool: "weather.lookup" });
+    expect((await router.call("mock/echo", { text: "hi" })).ok).toBe(true);
+  });
+
+  it("allowlist keeps only the listed tools", async () => {
+    router = new Router(storage, [{ config: cfg({ toolPolicy: { mode: "allowlist", tools: ["echo"] } }), adapter }]);
+    expect((await router.call("mock/echo", { text: "hi" })).ok).toBe(true);
+    expect((await router.call("mock/weather.lookup", { city: "x" })).blocked).toBe(true);
+    expect(toolEnabled(undefined, "x")).toBe(true);
+    expect(toolEnabled({ mode: "all", tools: ["x"] }, "x")).toBe(true);
+    expect(decide(cfg({ toolPolicy: { mode: "denylist", tools: ["echo"] } }), tool("echo"))).toMatchObject({ allowed: false, code: "disabled_by_user" });
+  });
+
+  it("summarises the call log for logs summary", async () => {
+    router = new Router(storage, [{ config: cfg({ authorization: { allowPaid: true, maxCostPerCallUsd: 0.05 } }), adapter }]);
+    await router.call("mock/echo", { text: "a" });
+    await router.call("mock/image.generate", { prompt: "cat" });
+    await router.call("mock/mystery.paid", {});
+    const s = storage.callSummary();
+    expect(s).toMatchObject({ totalCalls: 3, okCalls: 2, blockedCalls: 1, paidCalls: 1, freeCalls: 2, totalCostUsd: 0.04 });
+    expect(s.byProvider).toEqual([{ provider: "mock", calls: 3, costUsd: 0.04 }]);
+    expect(s.byDay).toHaveLength(1);
+    expect(storage.callSummary("2999-01-01").totalCalls).toBe(0);
+    await router.refreshIndex();
+    expect(storage.listProviderTools("mock").length).toBe(MOCK_TOOLS.length);
   });
 
   it("ignores disabled providers and reports unknown ones", async () => {

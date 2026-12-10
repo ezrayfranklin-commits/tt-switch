@@ -294,6 +294,13 @@ describe("routing strategies (deterministic)", () => {
     expect(statusOf((await router.compare("test.search")).candidates).A).toBe("paid_not_authorized");
   });
 
+  it("marks tools the user switched off as disabled_by_user before key and price checks", () => {
+    const off = { ...pcfg("A", "ka"), toolPolicy: { mode: "denylist" as const, tools: ["t"] } };
+    const c = assessCandidate({ capability: "x", implementation: "i", provider: off, tool: "t", verification: "contract", info: tool("t", "paid", 0.001), hasKey: false, budget: {} });
+    expect(c.status).toBe("disabled_by_user");
+    expect(assessCandidate({ capability: "x", implementation: "i", provider: off, tool: "t", verification: "contract", info: null, hasKey: true, budget: {} }).status).toBe("disabled_by_user");
+  });
+
   it("assessCandidate marks catalog misses as unavailable", () => {
     const c = assessCandidate({ capability: "x", implementation: "i", provider: pcfg("A", "ka"), tool: "t", verification: "contract", info: null, infoError: "boom", hasKey: true, budget: {} });
     expect(c.status).toBe("unavailable");

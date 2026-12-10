@@ -97,6 +97,6 @@ export class MockAdapter implements ProviderAdapter {
   }
 
   async testConnection(): Promise<TestResult> {
-    return { ok: true, message: `mock provider ready (${MOCK_TOOLS.length} tools)` };
+    return { ok: true, status: "ok", keyChecked: false, message: `mock provider ready (${MOCK_TOOLS.length} tools)` };
   }
 }

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { Ajv } from "ajv";
 import { type Capability, CapabilityRegistry, checkSchema, mapInput, mapOutput, platformsOf, unroutableReason } from "./capabilities.js";
-import { type BudgetState, decide } from "./policy.js";
+import { type BudgetState, decide, toolDisabledReason } from "./policy.js";
 import { redact, redactString } from "./redact.js";
 import { assessCandidate, type Candidate, explainChoice, planRoute, type RoutePlan } from "./routing.js";
 import type { Storage } from "./storage.js";
@@ -23,6 +23,9 @@ export interface SearchHit {
   priceUsd: number | null;
   priceSource: string;
   priceModel?: string;
+  /** False when the user switched this tool off (only returned with includeDisabled). */
+  enabled: boolean;
+  disabledReason?: string;
 }
 
 export interface RouterOptions {
@@ -215,6 +218,7 @@ export class Router {
 
   private hit(provider: string, t: ToolInfo, cfg: ProviderConfig): SearchHit {
     const billing = cfg.billing ?? t.billing.value ?? "unknown";
+    const off = toolDisabledReason(cfg, t.name);
     return {
       id: toolId(provider, t.name),
       provider,
@@ -226,10 +230,19 @@ export class Router {
       priceUsd: t.price.value?.usd ?? null,
       priceSource: t.price.source,
       priceModel: t.price.value?.model,
+      enabled: !off,
+      ...(off ? { disabledReason: off } : {}),
     };
   }
 
-  async search(query: string, opts: { limit?: number; provider?: string } = {}): Promise<{ hits: SearchHit[]; errors: Record<string, string> }> {
+  /**
+   * Search tools. Tools the user switched off are left out (agents never see them) unless
+   * `includeDisabled` is set, as the desktop app does to show them with `enabled: false`.
+   */
+  async search(
+    query: string,
+    opts: { limit?: number; provider?: string; includeDisabled?: boolean } = {},
+  ): Promise<{ hits: SearchHit[]; errors: Record<string, string> }> {
     const limit = Math.min(Math.max(opts.limit ?? 10, 1), 50);
     const targets = opts.provider ? [this.get(opts.provider)] : [...this.providers.values()];
     await this.ensureIndexed();
@@ -253,15 +266,18 @@ export class Router {
       }),
     );
 
+    // Ask the local index for extra rows so switched-off tools don't shrink the result list.
+    const hasRules = targets.some((p) => p.config.toolPolicy && p.config.toolPolicy.mode !== "all");
     const local = this.storage
-      .search(query, { limit, providers: targets.map((p) => p.config.id) })
+      .search(query, { limit: hasRules && !opts.includeDisabled ? Math.min(limit * 4, 200) : limit, providers: targets.map((p) => p.config.id) })
       .map((r) => this.hit(r.provider, r.tool, this.get(r.provider).config));
+    const keep = (h: SearchHit) => opts.includeDisabled || h.enabled;
+    const lists = [local.filter(keep), remoteHits.filter(keep)];
 
     // Interleave local and remote so one big catalog can't crowd out everything else.
     const seen = new Set<string>();
     const hits: SearchHit[] = [];
-    const lists = [local, remoteHits];
-    const longest = Math.max(local.length, remoteHits.length);
+    const longest = Math.max(lists[0].length, lists[1].length);
     for (let i = 0; hits.length < limit && i < longest; i++) {
       for (const list of lists) {
         const h = list[i];
@@ -356,6 +372,13 @@ export class Router {
     const { provider, name } = parseToolId(id);
     const p = this.get(provider);
     const requestId = opts.requestId ?? randomUUID();
+    // Switched-off tools are refused before anything is fetched or sent.
+    const off = toolDisabledReason(p.config, name);
+    if (off) {
+      this.storage.logCall({ provider, tool: name, status: "blocked", reason: off, args, requestId });
+      this.log(`blocked ${id}: disabled by user`);
+      return { ok: false, blocked: true, requestId, error: off, content: [{ type: "text", text: off }] };
+    }
     if (!p.adapter.capabilities().methods.includes("callTool")) {
       return { ok: false, requestId, content: [{ type: "text", text: `Provider "${provider}" does not support calling tools.` }] };
     }

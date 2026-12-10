@@ -139,10 +139,78 @@ describe("treg adapter (mocked HTTP)", () => {
     expect(redactString(`x ${TOKEN}`)).toBe("x ***");
   });
 
-  it("connection test uses the free catalog only", async () => {
+  it("connection test without a token uses the free catalog only", async () => {
     const f = fakeFetch(router);
     const r = await new TregAdapter({ id: "treg", fetch: f.fn }).testConnection();
-    expect(r.ok).toBe(true);
+    expect(r).toMatchObject({ ok: true, status: "warning_no_key", keyChecked: false, details: { keyConfigured: false } });
     expect(f.calls.every((c) => c.url.includes("/catalog/"))).toBe(true);
+  });
+
+  it("no-token call hint points at provider set", async () => {
+    const r = await new TregAdapter({ id: "treg-work", fetch: fakeFetch(router).fn }).callTool("scrapecreators.reddit.search.posts", { query: "x" }, {});
+    expect(r.error).toContain("every-free-api provider set treg-work --key-stdin");
+  });
+});
+
+// GET /orgs and GET /orgs/{id}/balance shapes are not public; these follow the OpenAPI notes
+// (integer org id, integer micro-USD `*_micro` amounts with a USD display twin). Real calls are blocked
+// until a Treg key is authorized for testing.
+function orgRouter(balance: unknown, orgs: unknown = [{ id: 42, name: "ezra" }]) {
+  return (url: string, init: RequestInit) => {
+    const token = (init.headers as Record<string, string> | undefined)?.["X-Treg-Token"];
+    if (url.endsWith("/orgs")) return token === TOKEN ? { body: orgs } : { status: 401, body: { detail: "not authenticated" } };
+    if (url.includes("/orgs/42/balance")) return token === TOKEN ? { body: balance } : { status: 401, body: { detail: "not authenticated" } };
+    return router(url);
+  };
+}
+
+describe("treg balance and key check (mocked HTTP)", () => {
+  afterEach(() => clearRegisteredSecrets());
+
+  it("reads the team balance from the integer micro-USD field, never the USD twin", async () => {
+    const f = fakeFetch(orgRouter({ balance_micro: 12_345_678, balance_usd: "99.99", held_micro: 500_000 }));
+    const a = new TregAdapter({ id: "treg", token: TOKEN, fetch: f.fn });
+    expect(a.capabilities().methods).toContain("getBalance");
+    const b = await a.getBalance();
+    expect(b).toMatchObject({ value: 12.345678, source: "official-live" });
+    expect(b.note).toContain("ezra");
+    expect(b.note).toContain("held $0.5");
+    expect(f.calls.map((c) => c.url)).toEqual(["https://treg.to/orgs", "https://treg.to/orgs/42/balance?limit=1"]);
+    expect(f.calls.every((c) => !c.url.includes("/call/") && (c.init.method ?? "GET") === "GET")).toBe(true);
+  });
+
+  it("accepts a nested or string micro field and refuses to guess when none is present", async () => {
+    expect((await new TregAdapter({ id: "treg", token: TOKEN, fetch: fakeFetch(orgRouter({ balance: { available_micro: "2000000" } })).fn }).getBalance()).value).toBe(2);
+    await expect(new TregAdapter({ id: "treg", token: TOKEN, fetch: fakeFetch(orgRouter({ balance_usd: 5 })).fn }).getBalance()).rejects.toThrow(/micro-USD/);
+    await expect(new TregAdapter({ id: "treg", token: TOKEN, fetch: fakeFetch(orgRouter({}, [])).fn }).getBalance()).rejects.toThrow(/no team/);
+  });
+
+  it("getBalance without a token sends nothing", async () => {
+    const f = fakeFetch(orgRouter({ balance_micro: 1 }));
+    await expect(new TregAdapter({ id: "treg", fetch: f.fn }).getBalance()).rejects.toThrow(/provider set treg --key-stdin/);
+    expect(f.calls).toHaveLength(0);
+  });
+
+  it("connection test verifies the key with GET /orgs and reports the balance", async () => {
+    const f = fakeFetch(orgRouter({ balance_micro: 3_000_000 }));
+    const r = await new TregAdapter({ id: "treg", token: TOKEN, fetch: f.fn }).testConnection();
+    expect(r).toMatchObject({ ok: true, status: "ok", keyChecked: true, balanceUsd: 3, details: { keyConfigured: true, teams: 1 } });
+    expect(f.calls.some((c) => c.url.includes("/call/"))).toBe(false);
+  });
+
+  it("a rejected key is auth_failed and the token never appears", async () => {
+    const bad = "treg_wrong_token_999999";
+    const f = fakeFetch((url, init) => (url.endsWith("/orgs") ? { status: 401, body: `bad ${bad}` } : orgRouter({})(url, init)));
+    const r = await new TregAdapter({ id: "treg", token: bad, fetch: f.fn }).testConnection();
+    expect(r).toMatchObject({ ok: false, status: "auth_failed", keyChecked: true, message: "API key rejected (HTTP 401)" });
+    expect(JSON.stringify(r)).not.toContain(bad);
+  });
+
+  it("an unreachable catalog is network_error; a balance shape surprise still counts as a valid key", async () => {
+    const down = fakeFetch(() => ({ status: 503, body: "down" }));
+    expect(await new TregAdapter({ id: "treg", token: TOKEN, fetch: down.fn }).testConnection()).toMatchObject({ ok: false, status: "network_error", keyChecked: false });
+    const odd = await new TregAdapter({ id: "treg", token: TOKEN, fetch: fakeFetch(orgRouter({ weird: true })).fn }).testConnection();
+    expect(odd).toMatchObject({ ok: true, status: "ok", keyChecked: true, balanceUsd: null });
+    expect(odd.message).toContain("balance unavailable");
   });
 });

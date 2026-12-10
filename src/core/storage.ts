@@ -16,6 +16,20 @@ export interface RequestRow {
   result: string | null;
 }
 
+export interface CallSummary {
+  totalCalls: number;
+  okCalls: number;
+  errorCalls: number;
+  blockedCalls: number;
+  freeCalls: number;
+  paidCalls: number;
+  totalCostUsd: number;
+  byProvider: Array<{ provider: string; calls: number; costUsd: number }>;
+  byDay: Array<{ day: string; ok: number; error: number; blocked: number; costUsd: number }>;
+}
+
+const round6 = (n: number) => Number(Number(n).toFixed(6));
+
 /**
  * SQLite storage: tool index with FTS5 keyword search, and the call log.
  * The only module that touches node:sqlite, so it can be swapped later.
@@ -126,6 +140,12 @@ export class Storage {
     return row ? (JSON.parse(row.data) as ToolInfo) : null;
   }
 
+  /** Every indexed (or cached from remote search) tool of one provider, by name. */
+  listProviderTools(provider: string): ToolInfo[] {
+    const rows = this.db.prepare("SELECT data FROM tools WHERE provider = ? ORDER BY name").all(provider) as Array<{ data: string }>;
+    return rows.map((r) => JSON.parse(r.data) as ToolInfo);
+  }
+
   countTools(provider?: string): number {
     const row = (provider
       ? this.db.prepare("SELECT COUNT(*) AS n FROM tools WHERE provider = ?").get(provider)
@@ -227,6 +247,50 @@ export class Storage {
     this.db
       .prepare("UPDATE requests SET status = ?, attempts = ?, result = ?, updated_at = ? WHERE id = ?")
       .run(status, attempts, JSON.stringify(redact(result)), new Date().toISOString(), id);
+  }
+
+  /**
+   * Call log totals since `sinceIso` (all time if undefined). A call counts as paid when a cost above 0
+   * was recorded (reported or estimated); every other call counts as free.
+   */
+  callSummary(sinceIso?: string): CallSummary {
+    const where = sinceIso ? "WHERE ts >= ?" : "";
+    const params = sinceIso ? [sinceIso] : [];
+    const tot = this.db
+      .prepare(
+        `SELECT COUNT(*) AS calls,
+          COALESCE(SUM(status = 'ok'), 0) AS ok, COALESCE(SUM(status = 'error'), 0) AS error, COALESCE(SUM(status = 'blocked'), 0) AS blocked,
+          COALESCE(SUM(cost_usd > 0), 0) AS paid, COALESCE(SUM(cost_usd), 0) AS cost
+         FROM calls ${where}`,
+      )
+      .get(...params) as Record<string, number>;
+    const byProvider = (
+      this.db
+        .prepare(`SELECT provider, COUNT(*) AS calls, COALESCE(SUM(cost_usd), 0) AS cost FROM calls ${where} GROUP BY provider ORDER BY cost DESC, calls DESC, provider`)
+        .all(...params) as Array<{ provider: string; calls: number; cost: number }>
+    ).map((r) => ({ provider: r.provider, calls: Number(r.calls), costUsd: round6(r.cost) }));
+    const byDay = (
+      this.db
+        .prepare(
+          `SELECT substr(ts, 1, 10) AS day, COALESCE(SUM(status = 'ok'), 0) AS ok, COALESCE(SUM(status = 'error'), 0) AS error,
+            COALESCE(SUM(status = 'blocked'), 0) AS blocked, COALESCE(SUM(cost_usd), 0) AS cost
+           FROM calls ${where} GROUP BY day ORDER BY day`,
+        )
+        .all(...params) as Array<{ day: string; ok: number; error: number; blocked: number; cost: number }>
+    ).map((r) => ({ day: r.day, ok: Number(r.ok), error: Number(r.error), blocked: Number(r.blocked), costUsd: round6(r.cost) }));
+    const calls = Number(tot.calls);
+    const paid = Number(tot.paid);
+    return {
+      totalCalls: calls,
+      okCalls: Number(tot.ok),
+      errorCalls: Number(tot.error),
+      blockedCalls: Number(tot.blocked),
+      freeCalls: calls - paid,
+      paidCalls: paid,
+      totalCostUsd: round6(tot.cost),
+      byProvider,
+      byDay,
+    };
   }
 
   recentCalls(limit = 20): Array<Record<string, unknown>> {
