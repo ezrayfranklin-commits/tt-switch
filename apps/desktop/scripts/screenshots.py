@@ -17,6 +17,13 @@ Afterwards it checks that the fake key never shows up in any IPC response or in 
 
   python3 apps/desktop/scripts/screenshots.py --walkthrough "$(mktemp -d)" docs/design/assets
 
+Phase 3 mode adds Mock, Treg and Monid (no keys) to an empty data dir, then clicks through the tools page:
+switch a tool off, open the drawer, run a free tool, see the paid tool's disabled trial button, and on the
+comparison tab fill in a missing key and allow paid calls from the row, watching the status change in place.
+The trial run goes through `call --free-only` only. Same key leak check as above.
+
+  python3 apps/desktop/scripts/screenshots.py --phase3 "$(mktemp -d)" docs/design/assets
+
 Needs Python Playwright and a local Chrome (channel="chrome", throwaway profile).
 """
 
@@ -40,10 +47,11 @@ ALLOWED = {"provider", "clients", "restore", "search", "capabilities", "route", 
 WALK_ALLOWED = ALLOWED | {"import", "install"}
 STDIN_ALLOWED = {("provider", "add"), ("provider", "set")}
 
-walk = sys.argv[1] == "--walkthrough"
+mode = sys.argv[1] if sys.argv[1] in ("--walkthrough", "--phase3") else None
+walk = mode is not None
 if walk:
     sys.argv.pop(1)
-    allowed = WALK_ALLOWED
+    allowed = WALK_ALLOWED | {"describe", "call"}
 else:
     allowed = ALLOWED
 demo, out = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
@@ -73,6 +81,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if cmd == "every_free_api_stdin" and walk and tuple(argv[:2]) in STDIN_ALLOWED:
             stdin = args.get("stdin", "")
         elif cmd != "every_free_api" or not argv or argv[0] not in allowed or any("stdin" in a for a in argv):
+            return self.reply(400, json.dumps(f"not allowed: {argv}"))
+        elif argv[0] == "call" and "--free-only" not in argv:
             return self.reply(400, json.dumps(f"not allowed: {argv}"))
         p = subprocess.run(["node", str(CLI), *argv, "--json"], env=env, input=stdin, capture_output=True, text=True, timeout=60)
         replies.append(p.stdout + p.stderr)
@@ -193,8 +203,121 @@ def walkthrough(browser):
         sys.exit("fake key leaked")
 
 
+def cli(*argv, stdin=None):
+    return subprocess.run(["node", str(CLI), *argv, "--json"], env=env, input=stdin, capture_output=True, text=True, timeout=60, check=True).stdout
+
+
+def phase3(browser):
+    """Phase 3 tools page, clicked through in the UI. Saves phase3-*.png and fails on a key leak."""
+    for d in ("home", "claude", "codex", "pi-agent"):
+        (demo / d).mkdir(parents=True, exist_ok=True)
+    cli("init", "--no-import")  # adds the offline Mock provider
+    cli("provider", "add", "treg")
+    cli("provider", "add", "monid")
+    ctx = browser.new_context(viewport={"width": 1280, "height": 860}, device_scale_factor=2, color_scheme="light")
+    ctx.add_init_script(IPC)
+    ctx.add_init_script("localStorage.setItem('theme', 'light')")
+    ctx.add_init_script("localStorage.setItem('every-free-api.guide.dismissed', '1')")
+    page = ctx.new_page()
+    page.on("pageerror", lambda e: print("pageerror:", e, file=sys.stderr))
+
+    def shot(name):
+        page.wait_for_timeout(900)
+        path = out / f"phase3-{name}.png"
+        page.screenshot(path=str(path))
+        print(path)
+
+    page.goto(f"{base}#tools")
+    page.get_by_text("mock/weather.lookup").wait_for()
+    shot("01-browse")
+
+    # Switch echo off from its row; the toast offers an undo, show-disabled brings the row back.
+    page.get_by_role("switch", name="开关 mock/echo").click()
+    page.get_by_text("已关闭 mock/echo").wait_for()
+    page.get_by_role("button", name="显示已关闭").click()
+    page.get_by_text("mock/image.generate").wait_for()
+    shot("02-switch-off")
+    page.get_by_role("button", name="显示已关闭").click()
+
+    # Drawer: parameters and a free trial run.
+    page.get_by_role("row", name="查看 mock/weather.lookup").click()
+    sheet = page.get_by_role("dialog")
+    sheet.get_by_role("columnheader", name="字段名").wait_for()
+    sheet.get_by_label("city").fill("Hangzhou")
+    sheet.get_by_role("button", name="试运行").click()
+    sheet.get_by_test_id("trial-result").wait_for()
+    shot("03-sheet-trial")
+    page.keyboard.press("Escape")
+    sheet.wait_for(state="hidden")
+
+    # Paid tool: the trial button is disabled with a reason.
+    page.get_by_role("button", name="显示已关闭").click()
+    page.get_by_role("row", name="查看 mock/image.generate").click()
+    sheet = page.get_by_role("dialog")
+    sheet.get_by_test_id("trial-blocked").wait_for()
+    shot("04-sheet-paid")
+    page.keyboard.press("Escape")
+    sheet.wait_for(state="hidden")
+
+    # Comparison: Reddit search, both candidates lack a key.
+    page.get_by_role("tab", name="能力比价").click()
+    page.get_by_test_id("status-treg").wait_for()
+    assert page.get_by_test_id("status-treg").inner_text() == "缺 Key"
+    shot("05-compare-needs-key")
+
+    def row(provider):
+        return page.get_by_role("row").filter(has=page.get_by_test_id(f"status-{provider}"))
+
+    row("treg").get_by_role("button", name="去填 Key").click()
+    dialog = page.get_by_role("dialog")
+    key = dialog.get_by_label("API Key")
+    key.fill(FAKE_KEY)
+    assert key.get_attribute("type") == "password"
+    shot("06-fill-key")
+    dialog.get_by_role("button", name="保存并重新比价").click()
+    dialog.wait_for(state="hidden")
+    page.get_by_test_id("status-treg").filter(has_text="未开付费").wait_for(timeout=30000)
+    assert page.url.endswith("#tools")
+    shot("07-key-saved")
+
+    row("treg").get_by_role("button", name="开启付费授权").click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("button", name="$0.01").click()
+    dialog.get_by_role("button", name="开启并重新比价").click()
+    dialog.wait_for(state="hidden")
+    page.get_by_test_id("status-treg").filter(has_text="可调用").wait_for(timeout=30000)
+    shot("08-paid-on")
+
+    page.get_by_role("tab", name="已禁用 (1)").click()
+    page.get_by_text("mock/echo").wait_for()
+    shot("09-disabled")
+    page.get_by_role("button", name="全部恢复").click()
+    page.get_by_text("没有关闭的工具").wait_for()
+
+    text = page.content()
+    ctx.close()
+    leaks = [r for r in replies if FAKE_KEY in r] + (["page"] if FAKE_KEY in text else [])
+    logs = json.loads(cli("logs", "--limit", "50"))
+    paid = [l for l in logs if (l.get("costUsd") or l.get("cost_usd") or 0) > 0]
+    print(f"IPC replies checked: {len(replies)}; leaks: {len(leaks)}; calls logged: {len(logs)}; with cost: {len(paid)}")
+    if leaks or paid:
+        sys.exit("fake key leaked or a trial run cost money")
+
+
 with sync_playwright() as pw:
     browser = pw.chromium.launch(channel="chrome", headless=True)
+    if mode == "--phase3":
+        try:
+            phase3(browser)
+        except Exception:
+            for c in browser.contexts:
+                for pg in c.pages:
+                    pg.screenshot(path="/tmp/efa-phase3-fail.png")
+            print("\n".join(r[:300] for r in replies[-4:]), file=sys.stderr)
+            raise
+        browser.close()
+        server.shutdown()
+        sys.exit(0)
     if walk:
         walkthrough(browser)
         browser.close()
@@ -214,12 +337,13 @@ with sync_playwright() as pw:
             page.reload()
             page.wait_for_load_state("networkidle")
             if extra == "search":
-                page.get_by_role("tab", name="工具搜索").click()
                 page.get_by_label("搜索工具").fill("weather")
                 page.get_by_role("button", name="搜索", exact=True).click()
             elif extra == "restore":
                 page.get_by_role("button", name="恢复 Codex 配置").click()
                 page.get_by_text("最新").wait_for()
+            elif extra is None and route == "tools":
+                page.get_by_role("tab", name="能力比价").click()
             elif extra == "palette":
                 page.keyboard.press("Meta+k")
                 page.keyboard.type("image")
