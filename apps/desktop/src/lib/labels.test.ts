@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import { trialBlockedReason, schemaParams } from "@/components/tool-details-sheet"
-import { CANDIDATE_STATUS, candidateReason, routeSummary } from "./labels"
+import { CANDIDATE_STATUS, candidateFix, candidateReason, routeSummary } from "./labels"
 import { route, routeNeedsKey } from "@/test/fixtures"
 
 const STATUSES = [
@@ -35,6 +35,9 @@ describe("comparison text", () => {
     expect(CANDIDATE_STATUS.over_cap.fix).toBe("cap")
     expect(CANDIDATE_STATUS.over_budget.fix).toBe("cap")
     expect(CANDIDATE_STATUS.callable.fix).toBeUndefined()
+    // Allowing paid calls would not make a tool without a price callable, so no button there.
+    expect(candidateFix({ status: "paid_not_authorized", priceUsd: 0.002 })).toBe("paid")
+    expect(candidateFix({ status: "paid_not_authorized", priceUsd: null })).toBeUndefined()
   })
 
   it("summarises a route in Chinese", () => {

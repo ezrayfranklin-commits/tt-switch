@@ -94,6 +94,12 @@ export const CANDIDATE_STATUS: Record<string, { label: string; fix?: RouteFix }>
   over_budget: { label: "超总预算", fix: "cap" },
 }
 
+/** The row-end fix for a candidate, if one would help. Allowing paid calls does not help a tool without a price. */
+export function candidateFix(c: Pick<CandidateLike, "status" | "priceUsd">): RouteFix | undefined {
+  const fix = CANDIDATE_STATUS[c.status]?.fix
+  return fix === "paid" && c.priceUsd == null ? undefined : fix
+}
+
 export const FIX_LABEL: Record<RouteFix, string> = { key: "去填 Key", paid: "开启付费授权", cap: "调整上限" }
 
 type CandidateLike = { provider: string; status: string; billing: string; priceUsd: number | null; rank?: number }
@@ -128,7 +134,9 @@ export function candidateReason(c: CandidateLike, r: Pick<RouteLike, "strategy" 
     case "price_unknown":
       return "付费工具，但没有公开单价，不会自动调用。"
     case "paid_not_authorized":
-      return `付费工具（单价 ${money(c.priceUsd)}），${c.provider} 还没开启付费调用。`
+      return c.priceUsd == null
+        ? `付费工具，${c.provider} 还没开启付费调用；它也没有公开单价，开启后仍不会自动调用。`
+        : `付费工具（单价 ${money(c.priceUsd)}），${c.provider} 还没开启付费调用。`
     case "over_cap":
       return `单价 ${money(c.priceUsd)} 高于单次调用上限。`
     case "over_budget":

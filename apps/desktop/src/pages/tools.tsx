@@ -30,6 +30,7 @@ import {
   PRICE_SOURCE_LABEL,
   STATUS_VARIANT,
   STRATEGY_INFO,
+  candidateFix,
   candidateReason,
   routeSummary,
   type RouteFix,
@@ -352,6 +353,7 @@ export function RouteView({
             ) : null}
             {route.candidates.map((c) => {
               const info = CANDIDATE_STATUS[c.status]
+              const fix = candidateFix(c)
               const lit = highlight === c.provider
               return (
                 <TableRow
@@ -382,9 +384,9 @@ export function RouteView({
                   <TableCell className="max-w-xs text-xs whitespace-normal text-muted-foreground">{candidateReason(c, route)}</TableCell>
                   {actions ? (
                     <TableCell className="text-right">
-                      {info?.fix && onFix ? (
-                        <Button size="xs" variant={info.fix === "key" ? "default" : "outline"} onClick={() => onFix(info.fix!, c)}>
-                          {FIX_LABEL[info.fix]}
+                      {fix && onFix ? (
+                        <Button size="xs" variant={fix === "key" ? "default" : "outline"} onClick={() => onFix(fix, c)}>
+                          {FIX_LABEL[fix]}
                         </Button>
                       ) : c.status === "disabled_by_user" && onEnableTool ? (
                         <Button size="xs" variant="outline" onClick={() => onEnableTool(c)}>
