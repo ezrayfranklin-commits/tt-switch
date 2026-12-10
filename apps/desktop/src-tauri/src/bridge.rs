@@ -72,10 +72,30 @@ fn uses_flag(args: &[String], flags: &[&str]) -> bool {
     args.iter().any(|a| flags.contains(&flag_name(a)))
 }
 
+/// The trial run in the tool details: `call <provider>/<tool> --free-only [--args <json>]`, nothing else.
+/// The CLI then refuses any tool whose billing is not "free" (even with paid calls authorized), so it cannot cost money.
+fn is_free_only_call(args: &[String]) -> bool {
+    if args.len() < 3 || args[0] != "call" || !args[1].contains('/') || args[1].starts_with('-') {
+        return false;
+    }
+    let mut free_only = 0;
+    let mut i = 2;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--free-only" => free_only += 1,
+            "--args" if i + 1 < args.len() => i += 1,
+            a if a.starts_with("--args=") => {}
+            _ => return false,
+        }
+        i += 1;
+    }
+    free_only == 1
+}
+
 /// Allowed from `every_free_api` (no stdin): a known command, no `--json` (the bridge adds it),
 /// no stdin flag (the child would read an empty stdin), no secret in argv.
 pub fn is_allowed(args: &[String]) -> bool {
-    has_prefix(args, ALLOWED)
+    (has_prefix(args, ALLOWED) || is_free_only_call(args))
         && !args.iter().any(|a| a == "--json")
         && !uses_flag(args, STDIN_FLAGS)
         && !uses_flag(args, SECRET_ARG_FLAGS)
@@ -421,6 +441,14 @@ mod tests {
         assert!(!is_allowed(&v(&["config", "export", "--out", "/tmp/x.json"])));
         assert!(!is_allowed(&v(&["config", "show"])));
         assert!(!is_allowed(&v(&["call", "mock/echo"])));
+        // Trial run: only a free-only call of one tool id, with nothing but --args.
+        assert!(is_allowed(&v(&["call", "mock/echo", "--free-only", "--args", "{\"text\":\"hi\"}"])));
+        assert!(is_allowed(&v(&["call", "mock/echo", "--args={}", "--free-only"])));
+        assert!(!is_allowed(&v(&["call", "web.search", "--free-only"])), "capabilities route to paid providers");
+        assert!(!is_allowed(&v(&["call", "mock/echo", "--free-only", "--strategy", "lowest-cost"])));
+        assert!(!is_allowed(&v(&["call", "mock/echo", "--free-only", "--free-only"])));
+        assert!(!is_allowed(&v(&["call", "mock/echo", "--args", "--free-only"])), "--free-only swallowed as the --args value");
+        assert!(!is_allowed(&v(&["call", "--free-only", "mock/echo"])));
         assert!(!is_allowed(&v(&["serve"])));
         assert!(!is_allowed(&v(&["logs", "--json"])));
         assert!(!is_allowed(&v(&[])));
@@ -562,6 +590,11 @@ mod tests {
             assert_eq!(json(&["clients"])[i]["installed"], true, "{id} not back after restore");
         }
         assert!(run(&["call", "mock/echo"]).unwrap_err().contains("not allowed"));
+        let tried = json(&["call", "mock/echo", "--free-only", "--args", "{\"text\":\"trial\"}"]);
+        assert_eq!(tried["ok"], true, "{name}: {tried}");
+        assert_eq!(tried["content"][0]["text"], "trial");
+        let paid = json(&["call", "mock/image.generate", "--free-only", "--args", "{\"prompt\":\"x\"}"]);
+        assert_eq!((paid["ok"].clone(), paid["blocked"].clone()), (false.into(), true.into()), "{name}: {paid}");
 
         // Keys go through stdin only, come back as a masked tail, and land in secrets.json (0600).
         let key = "treg_fake_bridge_key_0000c0de";

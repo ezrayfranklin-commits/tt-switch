@@ -178,6 +178,7 @@ export function createGatewayServer(router: Router): Server {
           if (res.costUsd) meta.cost_usd = res.costUsd;
           if (res.providerCallId) meta.provider_call_id = res.providerCallId;
           if (res.blocked) meta.blocked = true;
+          if (res.blocked && res.code) meta.code = res.code;
           if (Object.keys(meta).length || !res.ok || requestId) meta.request_id = res.requestId;
           const content = [...res.content] as Array<{ type: "text"; text: string }>;
           if (Object.keys(meta).length) content.push({ type: "text", text: `[every-free-api] ${JSON.stringify(meta)}` });

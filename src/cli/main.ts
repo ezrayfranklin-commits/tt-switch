@@ -727,13 +727,36 @@ export async function main(argv: string[]): Promise<void> {
     .addOption(strategyOption())
     .option("--provider <id>", "for --strategy manual: provider ids in order (repeatable)", collect)
     .option("--request-id <id>", "idempotency id; reuse it to retry without paying twice")
-    .action(async (id: string, o: { args: string; strategy?: RoutingStrategy; provider?: string[]; requestId?: string }) => {
+    .option("--free-only", "run only if the tool is free (a '<provider>/<tool>' id); paid and unknown-price tools are refused")
+    .option("--json", "JSON output {ok, blocked, code, requestId, content, error}; exits 0 when the call itself fails")
+    .action(async (id: string, o: { args: string; strategy?: RoutingStrategy; provider?: string[]; requestId?: string; freeOnly?: boolean; json?: boolean }) => {
+      let args: Record<string, unknown>;
+      try {
+        args = JSON.parse(o.args) as Record<string, unknown>;
+      } catch {
+        throw new Error("--args must be a JSON object");
+      }
+      if (!args || typeof args !== "object" || Array.isArray(args)) throw new Error("--args must be a JSON object");
+      if (o.freeOnly && !id.includes("/")) throw new Error("--free-only needs a tool id like <provider>/<tool>, not a capability");
       const { router, storage } = openRuntime({ verbose: false });
-      const args = JSON.parse(o.args) as Record<string, unknown>;
       const res =
         !id.includes("/") && router.registry.has(id)
           ? await router.callCapability(id, args, { strategy: o.strategy, providers: o.provider, requestId: o.requestId })
-          : await router.call(id, args, { requestId: o.requestId });
+          : await router.call(id, args, { requestId: o.requestId, freeOnly: o.freeOnly });
+      if (o.json) {
+        printJson({
+          ok: res.ok,
+          blocked: res.blocked ?? false,
+          code: res.code ?? null,
+          requestId: res.requestId,
+          content: res.content,
+          error: res.error ?? null,
+          costUsd: res.costUsd ?? null,
+        });
+        await router.close();
+        storage.close();
+        return;
+      }
       for (const c of res.content) out(typeof c.text === "string" ? c.text : JSON.stringify(c));
       if (res.route) {
         process.stderr.write(`[route] ${res.route.reason}\n`);

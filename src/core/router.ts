@@ -83,7 +83,14 @@ export interface RouteInfo {
   candidates: Array<Pick<Candidate, "toolId" | "implementation" | "status" | "priceUsd" | "priceSource" | "rank">>;
 }
 
-export type RoutedCallResult = CallResult & { blocked?: boolean; replayed?: boolean; requestId: string; route?: RouteInfo };
+export type RoutedCallResult = CallResult & {
+  blocked?: boolean;
+  /** Why a blocked call was refused: a PolicyCode such as "disabled_by_user", or "not_free" for free-only calls. */
+  code?: string;
+  replayed?: boolean;
+  requestId: string;
+  route?: RouteInfo;
+};
 
 const REQUEST_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/;
 
@@ -368,7 +375,11 @@ export class Router {
 
   // ---- native calls
 
-  async call(id: string, args: Record<string, unknown>, opts: { requestId?: string } = {}): Promise<RoutedCallResult> {
+  /**
+   * Call one tool. `freeOnly` (the desktop app's trial run) refuses anything whose effective billing is not
+   * "free", even if paid calls are authorized, so it can never cost money.
+   */
+  async call(id: string, args: Record<string, unknown>, opts: { requestId?: string; freeOnly?: boolean } = {}): Promise<RoutedCallResult> {
     const started = Date.now();
     const { provider, name } = parseToolId(id);
     const p = this.get(provider);
@@ -378,7 +389,7 @@ export class Router {
     if (off) {
       this.storage.logCall({ provider, tool: name, status: "blocked", reason: off, args, requestId });
       this.log(`blocked ${id}: disabled by user`);
-      return { ok: false, blocked: true, requestId, error: off, content: [{ type: "text", text: off }] };
+      return { ok: false, blocked: true, code: "disabled_by_user", requestId, error: off, content: [{ type: "text", text: off }] };
     }
     if (!p.adapter.capabilities().methods.includes("callTool")) {
       return { ok: false, requestId, content: [{ type: "text", text: `Provider "${provider}" does not support calling tools.` }] };
@@ -388,7 +399,13 @@ export class Router {
     if (!decision.allowed) {
       this.storage.logCall({ provider, tool: name, status: "blocked", reason: decision.reason, args, requestId });
       this.log(`blocked ${id}: ${decision.reason}`);
-      return { ok: false, blocked: true, requestId, error: decision.reason, content: [{ type: "text", text: decision.reason }] };
+      return { ok: false, blocked: true, code: decision.code, requestId, error: decision.reason, content: [{ type: "text", text: decision.reason }] };
+    }
+    if (opts.freeOnly && decision.billing !== "free") {
+      const reason = `Blocked: ${id} is not a free tool (billing: ${decision.billing}). Free-only calls never run paid or unknown-price tools.`;
+      this.storage.logCall({ provider, tool: name, status: "blocked", reason, args, requestId });
+      this.log(`blocked ${id}: not free`);
+      return { ok: false, blocked: true, code: "not_free", requestId, error: reason, content: [{ type: "text", text: reason }] };
     }
 
     const validationError = this.validate(tool, args);
