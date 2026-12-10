@@ -44,7 +44,12 @@ pub fn run() {
         )
         .plugin(tauri_plugin_opener::init())
         .plugin(external_navigation_plugin())
-        .invoke_handler(tauri::generate_handler![bridge::every_free_api, bridge::bridge_info])
+        .invoke_handler(tauri::generate_handler![
+            bridge::every_free_api,
+            bridge::every_free_api_stdin,
+            bridge::open_data_dir,
+            bridge::bridge_info
+        ])
         .setup(|_| {
             log::info!("Every Free API CLI: {:?}", bridge::resolve_cli());
             // Clients installed from an older app version run ~/.every-free-api/bin/every-free-api; keep it current.

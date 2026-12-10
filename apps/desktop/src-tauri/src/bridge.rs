@@ -6,7 +6,7 @@
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use serde::Serialize;
 
@@ -16,6 +16,17 @@ const ALLOWED: &[&[&str]] = &[
     &["provider", "test"],
     &["provider", "balance"],
     &["provider", "presets"],
+    &["provider", "add"],
+    &["provider", "set"],
+    &["provider", "remove"],
+    &["provider", "tools"],
+    &["init"],
+    &["import", "claude"],
+    &["import", "codex"],
+    &["import", "pi"],
+    &["describe"],
+    &["config", "export"],
+    &["config", "import"],
     &["clients"],
     &["install", "claude"],
     &["install", "codex"],
@@ -34,10 +45,55 @@ const ALLOWED: &[&[&str]] = &[
     &["logs"],
 ];
 
+/// Commands that may get stdin through `every_free_api_stdin` (keys, MCP env/headers, a config file).
+const STDIN_ALLOWED: &[&[&str]] = &[&["provider", "add"], &["provider", "set"], &["config", "import"]];
+
+/// Flags that make the CLI read stdin. Only `every_free_api_stdin` may pass them.
+const STDIN_FLAGS: &[&str] = &["--key-stdin", "--secrets-stdin", "--stdin"];
+
+/// Flags that would put a secret into argv (visible in `ps`). The app sends secrets on stdin instead.
+const SECRET_ARG_FLAGS: &[&str] = &["--env", "--header"];
+
+/// Options that write somewhere other than the data dir. The app never needs them.
+const DENIED_FLAGS: &[&str] = &["--out"];
+
+fn has_prefix(args: &[String], prefixes: &[&[&str]]) -> bool {
+    prefixes
+        .iter()
+        .any(|prefix| args.len() >= prefix.len() && prefix.iter().zip(args.iter()).all(|(a, b)| a == b))
+}
+
+/// Option name of an argument (`--env=A=B` gives `--env`).
+fn flag_name(a: &str) -> &str {
+    a.split_once('=').map_or(a, |(f, _)| f)
+}
+
+fn uses_flag(args: &[String], flags: &[&str]) -> bool {
+    args.iter().any(|a| flags.contains(&flag_name(a)))
+}
+
+/// Allowed from `every_free_api` (no stdin): a known command, no `--json` (the bridge adds it),
+/// no stdin flag (the child would read an empty stdin), no secret in argv.
 pub fn is_allowed(args: &[String]) -> bool {
-    ALLOWED.iter().any(|prefix| {
-        args.len() >= prefix.len() && prefix.iter().zip(args.iter()).all(|(a, b)| a == b)
-    }) && !args.iter().any(|a| a == "--json")
+    has_prefix(args, ALLOWED)
+        && !args.iter().any(|a| a == "--json")
+        && !uses_flag(args, STDIN_FLAGS)
+        && !uses_flag(args, SECRET_ARG_FLAGS)
+        && !uses_flag(args, DENIED_FLAGS)
+}
+
+/// Allowed from `every_free_api_stdin`: one of the stdin commands with exactly one stdin flag.
+pub fn is_allowed_stdin(args: &[String]) -> bool {
+    has_prefix(args, STDIN_ALLOWED)
+        && !args.iter().any(|a| a == "--json")
+        && args.iter().filter(|a| STDIN_FLAGS.contains(&a.as_str())).count() == 1
+        && !uses_flag(args, SECRET_ARG_FLAGS)
+        && !uses_flag(args, DENIED_FLAGS)
+}
+
+/// Command words for logs (e.g. "provider set"), never arguments such as ids, queries or file paths.
+fn log_name(args: &[String]) -> String {
+    args.iter().take(2).filter(|a| !a.starts_with('-') && !a.contains('/')).map(String::as_str).collect::<Vec<_>>().join(" ")
 }
 
 /// How the bridge starts the CLI.
@@ -220,17 +276,45 @@ pub async fn every_free_api(args: Vec<String>) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let started = std::time::Instant::now();
         let r = run_cli(&args);
-        // Command words only (e.g. "provider status"), never arguments such as queries or file paths.
-        let name: Vec<&str> = args.iter().take(2).filter(|a| !a.starts_with('-') && !a.contains('/')).map(String::as_str).collect();
-        let ms = started.elapsed().as_millis();
-        match &r {
-            Ok(_) => log::info!("cli {} ok in {ms} ms", name.join(" ")),
-            Err(_) => log::warn!("cli {} failed in {ms} ms", name.join(" ")),
-        }
+        log_result(&args, &r, started);
         r
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// Run `provider add`, `provider set` or `config import` with a secret (or a config file) on stdin.
+/// The secret never goes into argv or a log line: stdin is written to the child and closed.
+#[tauri::command]
+pub async fn every_free_api_stdin(args: Vec<String>, stdin: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let started = std::time::Instant::now();
+        let r = run_cli_stdin_with(&resolve_cli(), &args, &stdin);
+        log_result(&args, &r, started);
+        r
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn log_result(args: &[String], r: &Result<String, String>, started: std::time::Instant) {
+    let ms = started.elapsed().as_millis();
+    match r {
+        Ok(_) => log::info!("cli {} ok in {ms} ms", log_name(args)),
+        Err(_) => log::warn!("cli {} failed in {ms} ms", log_name(args)),
+    }
+}
+
+/// Open the data dir (`EVERY_FREE_API_HOME`, else `~/.every-free-api`) in Finder. Returns its path.
+#[tauri::command]
+pub fn open_data_dir(app: tauri::AppHandle) -> Result<String, String> {
+    use tauri_plugin_opener::OpenerExt;
+    let dir = data_dir().ok_or("HOME is not set")?;
+    fs::create_dir_all(&dir).map_err(|e| format!("could not create {}: {e}", dir.display()))?;
+    let shown = dir.display().to_string();
+    app.opener().open_path(&shown, None::<&str>).map_err(|e| format!("could not open {shown}: {e}"))?;
+    log::info!("opened data dir");
+    Ok(shown)
 }
 
 /// Blocking body of `every_free_api`. Inherits the app's environment
@@ -241,21 +325,56 @@ pub fn run_cli(args: &[String]) -> Result<String, String> {
 
 pub fn run_cli_with(cli: &Cli, args: &[String]) -> Result<String, String> {
     if !is_allowed(args) {
-        return Err(format!("command not allowed from the desktop app: {}", args.join(" ")));
+        return Err(format!("command not allowed from the desktop app: {}", log_name(args)));
     }
-    if !cli.path().exists() {
-        return Err(format!(
-            "Every Free API CLI not found at {}. Run `npm run build` in the repo root or set EVERY_FREE_API_CLI.",
-            cli.path().display()
-        ));
-    }
+    check_cli(cli)?;
     let out = cli
         .command()
         .args(args)
         .arg("--json")
         .env("NO_COLOR", "1")
+        .stdin(Stdio::null())
         .output()
         .map_err(|e| format!("could not start the Every Free API CLI: {e}"))?;
+    finish(out)
+}
+
+pub fn run_cli_stdin_with(cli: &Cli, args: &[String], stdin: &str) -> Result<String, String> {
+    if !is_allowed_stdin(args) {
+        return Err(format!("command not allowed with stdin from the desktop app: {}", log_name(args)));
+    }
+    check_cli(cli)?;
+    let mut child = cli
+        .command()
+        .args(args)
+        .arg("--json")
+        .env("NO_COLOR", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("could not start the Every Free API CLI: {e}"))?;
+    // Write from another thread so a child that fills stdout first cannot deadlock us; dropping the pipe closes stdin.
+    let mut pipe = child.stdin.take().ok_or("could not open the CLI's stdin")?;
+    let input = stdin.as_bytes().to_vec();
+    let writer = std::thread::spawn(move || pipe.write_all(&input));
+    let out = child.wait_with_output().map_err(|e| format!("Every Free API CLI failed: {e}"))?;
+    // A child that exits before reading everything gives a broken pipe; its own exit status explains why.
+    let _ = writer.join();
+    finish(out)
+}
+
+fn check_cli(cli: &Cli) -> Result<(), String> {
+    if cli.path().exists() {
+        return Ok(());
+    }
+    Err(format!(
+        "Every Free API CLI not found at {}. Run `npm run build` in the repo root or set EVERY_FREE_API_CLI.",
+        cli.path().display()
+    ))
+}
+
+fn finish(out: std::process::Output) -> Result<String, String> {
     let stdout = String::from_utf8_lossy(&out.stdout).to_string();
     if out.status.success() || serde_json::from_str::<serde_json::Value>(&stdout).is_ok() {
         Ok(stdout)
@@ -283,12 +402,53 @@ mod tests {
         assert!(is_allowed(&v(&["restore", "pi", "--list"])));
         assert!(is_allowed(&v(&["restore", "codex", "--from", "/tmp/x.bak"])));
         assert!(!is_allowed(&v(&["restore", "cursor"])));
-        assert!(!is_allowed(&v(&["import", "codex"])));
-        assert!(!is_allowed(&v(&["provider", "add", "treg"])));
+        assert!(is_allowed(&v(&["import", "codex", "--only", "files", "--mark-free"])));
+        assert!(!is_allowed(&v(&["import", "cursor"])));
+        assert!(is_allowed(&v(&["provider", "add", "treg", "--key-env", "TREG_TOKEN"])));
+        assert!(is_allowed(&v(&["provider", "set", "mock", "--disable-tool", "echo"])));
+        assert!(is_allowed(&v(&["provider", "remove", "mock"])));
+        assert!(is_allowed(&v(&["provider", "tools", "mock", "--refresh"])));
+        assert!(is_allowed(&v(&["init", "--mock-only"])));
+        assert!(is_allowed(&v(&["describe", "mock/echo"])));
+        assert!(is_allowed(&v(&["logs", "summary", "--window", "day"])));
+        assert!(is_allowed(&v(&["config", "export"])));
+        assert!(is_allowed(&v(&["config", "import", "/tmp/cfg.json", "--dry-run"])));
+        // Stdin flags only through every_free_api_stdin; secrets never in argv; no writes outside the data dir.
+        assert!(!is_allowed(&v(&["provider", "set", "treg", "--key-stdin"])));
+        assert!(!is_allowed(&v(&["config", "import", "--stdin"])));
+        assert!(!is_allowed(&v(&["provider", "add", "mcp", "--url", "https://x", "--header", "Authorization=Bearer abc"])));
+        assert!(!is_allowed(&v(&["provider", "add", "mcp", "--command", "x", "--env=TOKEN=abc"])));
+        assert!(!is_allowed(&v(&["config", "export", "--out", "/tmp/x.json"])));
+        assert!(!is_allowed(&v(&["config", "show"])));
         assert!(!is_allowed(&v(&["call", "mock/echo"])));
         assert!(!is_allowed(&v(&["serve"])));
         assert!(!is_allowed(&v(&["logs", "--json"])));
         assert!(!is_allowed(&v(&[])));
+    }
+
+    #[test]
+    fn stdin_allowlist() {
+        assert!(is_allowed_stdin(&v(&["provider", "add", "treg", "--key-stdin"])));
+        assert!(is_allowed_stdin(&v(&["provider", "set", "treg", "--key-stdin"])));
+        assert!(is_allowed_stdin(&v(&["provider", "set", "files", "--secrets-stdin"])));
+        assert!(is_allowed_stdin(&v(&["config", "import", "--stdin", "--dry-run"])));
+        assert!(!is_allowed_stdin(&v(&["provider", "set", "treg"])), "no stdin flag");
+        assert!(!is_allowed_stdin(&v(&["provider", "add", "mcp", "--key-stdin", "--secrets-stdin"])), "two readers of one stdin");
+        assert!(!is_allowed_stdin(&v(&["provider", "status", "--key-stdin"])));
+        assert!(!is_allowed_stdin(&v(&["call", "mock/echo", "--stdin"])));
+        assert!(!is_allowed_stdin(&v(&["provider", "add", "mcp", "--secrets-stdin", "--header", "A=b"])));
+        assert!(!is_allowed_stdin(&v(&["provider", "set", "treg", "--key-stdin", "--json"])));
+    }
+
+    #[test]
+    fn errors_never_echo_arguments() {
+        let cli = Cli::Standalone("/nonexistent/every-free-api".into());
+        let e = run_cli_with(&cli, &v(&["provider", "add", "mcp", "--header", "Authorization=Bearer sk-live-secret"])).unwrap_err();
+        assert!(e.contains("not allowed") && !e.contains("sk-live-secret"), "{e}");
+        let e = run_cli_stdin_with(&cli, &v(&["provider", "status"]), "sk-live-secret").unwrap_err();
+        assert!(e.contains("not allowed") && !e.contains("sk-live-secret"), "{e}");
+        assert_eq!(log_name(&v(&["describe", "mock/echo"])), "describe");
+        assert_eq!(log_name(&v(&["provider", "set", "--key-stdin"])), "provider set");
     }
 
     #[test]
@@ -402,6 +562,32 @@ mod tests {
             assert_eq!(json(&["clients"])[i]["installed"], true, "{id} not back after restore");
         }
         assert!(run(&["call", "mock/echo"]).unwrap_err().contains("not allowed"));
+
+        // Keys go through stdin only, come back as a masked tail, and land in secrets.json (0600).
+        let key = "treg_fake_bridge_key_0000c0de";
+        let stdin = |args: &[&str], input: &str| -> serde_json::Value {
+            serde_json::from_str(&run_cli_stdin_with(cli, &v(args), input).unwrap()).unwrap()
+        };
+        let added = stdin(&["provider", "add", "treg", "--key-stdin", "--endpoint", "http://127.0.0.1:9"], key);
+        assert_eq!(added["provider"]["keyHint"], "••••c0de", "{name}");
+        assert!(!added.to_string().contains(key));
+        let secrets = home.join("as").join("secrets.json");
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(fs::metadata(&secrets).unwrap().permissions().mode() & 0o777, 0o600);
+        let set = stdin(&["provider", "set", "treg", "--key-stdin"], "treg_fake_bridge_key_1111beef\n");
+        assert_eq!(set["provider"]["keyHint"], "••••beef");
+        let status = run(&["provider", "status"]).unwrap();
+        assert!(!status.contains("treg_fake_bridge_key"), "{name}: key in status output");
+        assert_eq!(json(&["provider", "set", "treg", "--clear-key"])["provider"]["keySource"], "none");
+        assert_eq!(json(&["provider", "set", "mock", "--disable-tool", "echo"])["provider"]["toolPolicy"]["mode"], "denylist");
+        assert_eq!(json(&["provider", "tools", "mock"])["provider"], "mock");
+        assert_eq!(json(&["describe", "mock/echo"])["enabled"], false);
+        assert_eq!(json(&["logs", "summary"])["window"], "month");
+        let exported = run(&["config", "export"]).unwrap();
+        let imported = stdin(&["config", "import", "--stdin", "--dry-run"], &exported);
+        assert_eq!(imported["changed"], false, "{name}: export then import should be a no-op");
+        assert_eq!(json(&["provider", "remove", "treg"])["removed"], true);
+        assert!(run_cli_stdin_with(cli, &v(&["provider", "set", "mock", "--key-stdin"]), key).unwrap_err().contains("does not take an API key"));
         let _ = std::fs::remove_dir_all(&home);
     }
 }
