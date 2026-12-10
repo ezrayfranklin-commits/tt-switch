@@ -1,4 +1,14 @@
-import type { BudgetView, ClientStatus, ImportReport, ProviderPreset, ProviderStatus, RouteResult, StrategySettings } from "@/lib/api"
+import type {
+  BudgetView,
+  ClientStatus,
+  ImportReport,
+  ProviderPreset,
+  ProviderStatus,
+  ProviderTools,
+  RouteResult,
+  StrategySettings,
+  ToolDetail,
+} from "@/lib/api"
 
 export const providers: ProviderStatus[] = [
   {
@@ -151,4 +161,68 @@ export const route: RouteResult = {
     { implementation: "a", provider: "mock", providerKind: "mock", tool: "weather.lookup", toolId: "mock/weather.lookup", billing: "free", priceUsd: 0, priceSource: "manual", hasKey: true, status: "callable", reason: "free", rank: 1 },
     { implementation: "b", provider: "mock-paid", providerKind: "mock", tool: "image.generate", toolId: "mock-paid/image.generate", billing: "paid", priceUsd: 0.04, priceSource: "manual", hasKey: true, status: "paid_not_authorized", reason: "paid calls are not authorized for mock-paid" },
   ],
+}
+
+/** Route where the only candidate lacks a key: the 「去填 Key」 case. */
+export const routeNeedsKey: RouteResult = {
+  capability: "reddit.search",
+  title: "Reddit search",
+  routable: true,
+  strategy: "free-first",
+  order: [],
+  budget,
+  chosen: null,
+  explanation: "No callable candidate.",
+  statusLabels: {},
+  candidates: [
+    { implementation: "t", provider: "treg", providerKind: "treg", tool: "reddit_search", toolId: "treg/reddit_search", billing: "paid", priceUsd: 0.002, priceSource: "official-live", hasKey: false, status: "needs_key", reason: "no key: set TREG_TOKEN" },
+    { implementation: "m", provider: "monid", providerKind: "monid", tool: "reddit.search", toolId: "monid/reddit.search", billing: "paid", priceUsd: 0.003, priceSource: "local-estimate", hasKey: true, status: "paid_not_authorized", reason: "paid calls not authorized" },
+  ],
+}
+
+/** The same route after the Treg key was saved. */
+export const routeKeyed: RouteResult = {
+  ...routeNeedsKey,
+  order: ["treg/reddit_search"],
+  chosen: "treg/reddit_search",
+  candidates: [{ ...routeNeedsKey.candidates[0], hasKey: true, status: "callable", reason: "ok", rank: 1 }, routeNeedsKey.candidates[1]],
+}
+
+export const mockTools: ProviderTools = {
+  provider: "mock",
+  source: "local-index",
+  total: 3,
+  toolPolicy: { mode: "denylist", tools: ["image.generate"] },
+  error: null,
+  tools: [
+    { id: "mock/echo", name: "echo", title: "Echo text", description: "Returns the given text unchanged.", billing: "free", priceUsd: 0, priceSource: "manual", enabled: true },
+    { id: "mock/weather.lookup", name: "weather.lookup", title: "Weather lookup", description: "Fake weather.", billing: "free", priceUsd: 0, priceSource: "manual", enabled: true },
+    { id: "mock/image.generate", name: "image.generate", title: "Generate image", description: "Paid fake.", billing: "paid", priceUsd: 0.04, priceSource: "manual", enabled: false },
+  ],
+}
+
+export const echoDetail: ToolDetail = {
+  id: "mock/echo",
+  provider: "mock",
+  name: "echo",
+  title: "Echo text",
+  description: "Returns the given text unchanged.",
+  billing: "free",
+  billingSource: "manual",
+  priceUsd: 0,
+  priceSource: "manual",
+  priceModel: "per_call",
+  inputSchema: { type: "object", properties: { text: { type: "string", description: "Text to echo" } }, required: ["text"] },
+  enabled: true,
+  unavailable: null,
+}
+
+export const paidDetail: ToolDetail = {
+  ...echoDetail,
+  id: "mock/image.generate",
+  name: "image.generate",
+  title: "Generate image",
+  billing: "paid",
+  priceUsd: 0.04,
+  inputSchema: { type: "object", properties: { prompt: { type: "string" } }, required: ["prompt"] },
 }

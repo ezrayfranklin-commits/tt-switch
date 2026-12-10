@@ -12,8 +12,8 @@ import { ClientsPage } from "@/pages/clients"
 import { callsPerDay } from "@/pages/logs"
 import { ProvidersPage } from "@/pages/providers"
 import { SettingsPage } from "@/pages/settings"
-import { RouteView } from "@/pages/tools"
-import { budget, clients, codexBackups, providers, route } from "@/test/fixtures"
+import { RouteView, ToolsPage } from "@/pages/tools"
+import { budget, clients, codexBackups, paidDetail, providers, route, routeKeyed, routeNeedsKey } from "@/test/fixtures"
 import { renderWithQuery } from "@/test/render"
 
 vi.mock("@/lib/api", async (importOriginal) => (await import("@/test/mock-api")).mockApiModule(importOriginal as never))
@@ -46,7 +46,7 @@ describe("App shell", () => {
     await user.type(input, "weather")
     await user.click(await screen.findByRole("option", { name: /weather/ }))
     expect(window.location.hash).toBe("#tools")
-    await waitFor(() => expect(api.search).toHaveBeenCalledWith("weather"))
+    await waitFor(() => expect(api.search).toHaveBeenCalledWith("weather", expect.objectContaining({ includeDisabled: true })))
   })
 })
 
@@ -198,12 +198,125 @@ describe("Providers", () => {
 })
 
 describe("Tools & capabilities", () => {
-  it("shows the chosen provider, the reason and every candidate", () => {
+  function renderTools() {
+    return renderWithQuery(
+      <>
+        <ToolsPage />
+        <Toaster />
+      </>,
+    )
+  }
+
+  it("shows the chosen provider and every candidate in Chinese, without the CLI's English reason", () => {
     render(<RouteView route={route} />)
     expect(screen.getByTestId("chosen")).toHaveTextContent("mock/weather.lookup")
-    expect(screen.getByText(route.explanation)).toBeInTheDocument()
-    expect(screen.getByText("未授权付费 paid not authorized")).toBeInTheDocument()
+    expect(screen.getByTestId("route-summary")).toHaveTextContent("选中 mock（免费）")
+    expect(screen.getByTestId("status-mock-paid")).toHaveTextContent("未开付费")
+    expect(screen.getByText(/mock-paid 还没开启付费调用/)).toBeInTheDocument()
     expect(screen.getByText("$0.04")).toBeInTheDocument()
+    expect(document.body.textContent).not.toMatch(/every-free-api|paid calls are not authorized|Picked/)
+  })
+
+  it("lists indexed tools; the switch turns one off, free-only and show-disabled filter the list", async () => {
+    const user = userEvent.setup()
+    renderTools()
+    expect(await screen.findByText("Echo text")).toBeInTheDocument()
+    expect(screen.getByText(/仅支持英文关键词/)).toBeInTheDocument()
+    // image.generate is off, so hidden until 「显示已关闭」.
+    expect(screen.queryByText("Generate image")).not.toBeInTheDocument()
+    expect(screen.getByText(/另有 1 个已关闭的工具/)).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "显示已关闭" }))
+    expect(screen.getByText("Generate image")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "只看免费" }))
+    expect(screen.queryByText("Generate image")).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole("switch", { name: "开关 mock/echo" }))
+    await waitFor(() => expect(api.setToolEnabled).toHaveBeenCalledWith("mock", "echo", false))
+    expect(await screen.findByText("已关闭 mock/echo")).toBeInTheDocument()
+    // The row switch does not open the drawer.
+    expect(api.describe).not.toHaveBeenCalled()
+  })
+
+  it("example keywords search the remote catalogs, including switched-off tools", async () => {
+    const user = userEvent.setup()
+    renderTools()
+    await user.click(await screen.findByRole("button", { name: "reddit" }))
+    await waitFor(() => expect(api.search).toHaveBeenCalledWith("reddit", { provider: undefined, includeDisabled: true, limit: 30 }))
+  })
+
+  it("a row opens the drawer with the parameter table and runs a free tool", async () => {
+    const user = userEvent.setup()
+    renderTools()
+    await user.click(await screen.findByRole("row", { name: /查看 mock\/echo/ }))
+    expect(await screen.findByRole("columnheader", { name: "字段名" })).toBeInTheDocument()
+    expect(screen.getByText("Text to echo")).toBeInTheDocument()
+    await user.type(screen.getByLabelText(/^text/), "hello")
+    await user.click(screen.getByRole("button", { name: "试运行" }))
+    expect(api.tryTool).toHaveBeenCalledWith("mock/echo", { text: "hello" })
+    expect(await screen.findByTestId("trial-result")).toHaveTextContent("hello")
+  })
+
+  it("paid tools get a disabled trial button with the reason", async () => {
+    const user = userEvent.setup()
+    renderTools()
+    await user.click(await screen.findByRole("button", { name: "显示已关闭" }))
+    await user.click(await screen.findByRole("row", { name: /查看 mock\/image.generate/ }))
+    expect(api.describe).toHaveBeenCalledWith(paidDetail.id)
+    expect(await screen.findByRole("button", { name: "试运行" })).toBeDisabled()
+    expect(screen.getByTestId("trial-blocked")).toHaveTextContent("付费工具不能试运行")
+    expect(api.tryTool).not.toHaveBeenCalled()
+  })
+
+  it("「去填 Key」 saves the key over the fix dialog and re-runs the comparison in place", async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.capabilities).mockResolvedValue([{ id: "reddit.search", title: "Reddit search", description: "", implementations: [] } as never])
+    vi.mocked(api.route).mockResolvedValueOnce(routeNeedsKey).mockResolvedValue(routeKeyed)
+    renderTools()
+    await user.click(await screen.findByRole("tab", { name: "能力比价" }))
+    expect(await screen.findByTestId("status-treg")).toHaveTextContent("缺 Key")
+    expect(screen.getByRole("button", { name: "开启付费授权" })).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "去填 Key" }))
+    const dialog = await screen.findByRole("dialog")
+    const input = within(dialog).getByLabelText("API Key")
+    expect(input).toHaveAttribute("type", "password")
+    await user.type(input, "sk-test-123456")
+    await user.click(within(dialog).getByRole("button", { name: "保存并重新比价" }))
+    expect(api.setKey).toHaveBeenCalledWith("treg", "sk-test-123456")
+    await waitFor(() => expect(screen.getByTestId("status-treg")).toHaveTextContent("可调用"))
+    expect(screen.getByTestId("chosen")).toHaveTextContent("treg/reddit_search")
+    expect(screen.getByRole("row", { name: /treg/ })).toHaveAttribute("data-highlight", "true")
+    expect(document.body.textContent).not.toContain("sk-test-123456")
+  })
+
+  it("「开启付费授权」 saves a per-call cap for that provider", async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.capabilities).mockResolvedValue([{ id: "reddit.search", title: "Reddit search", description: "", implementations: [] } as never])
+    vi.mocked(api.route).mockResolvedValue(routeNeedsKey)
+    renderTools()
+    await user.click(await screen.findByRole("tab", { name: "能力比价" }))
+    await user.click(await screen.findByRole("button", { name: "开启付费授权" }))
+    const dialog = await screen.findByRole("dialog")
+    await user.click(within(dialog).getByRole("button", { name: "$0.05" }))
+    await user.click(within(dialog).getByRole("button", { name: "开启并重新比价" }))
+    expect(api.allowPaid).toHaveBeenCalledWith("monid", 0.05)
+    await waitFor(() => expect(api.route).toHaveBeenCalledTimes(2))
+  })
+
+  it("the disabled tab restores one tool or all of a provider", async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.providers).mockResolvedValue([{ ...providers[0], toolPolicy: { mode: "denylist", tools: ["echo", "image.generate"] } }, ...providers.slice(1)])
+    renderTools()
+    await user.click(await screen.findByRole("tab", { name: "已禁用 (2)" }))
+    await user.click((await screen.findAllByRole("button", { name: "恢复" }))[0])
+    expect(api.setToolEnabled).toHaveBeenCalledWith("mock", "echo", true)
+    await user.click(screen.getByRole("button", { name: "全部恢复" }))
+    expect(api.clearToolRules).toHaveBeenCalledWith("mock")
+  })
+
+  it("no providers: points to the providers page instead of a terminal command", async () => {
+    vi.mocked(api.providers).mockResolvedValue([])
+    renderTools()
+    expect(await screen.findByRole("link", { name: "前往添加供应商" })).toHaveAttribute("href", "#providers")
   })
 })
 
