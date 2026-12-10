@@ -84,8 +84,11 @@ describe("Clients", () => {
     expect(screen.getByText("没找到配置目录，请先安装 Pi。")).toBeInTheDocument()
     expect(screen.getByText("/tmp/codex/config.toml")).toBeInTheDocument()
 
+    // Claude Code still has the entry from before the rename (Agent Switch): install replaces it.
+    expect(screen.getByText(/发现改名前的旧条目 agent-switch（Agent Switch）。一键安装会替换它/)).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "安装到 Claude Code" }))
     expect(api.install).not.toHaveBeenCalled()
+    expect(await screen.findByText(/添加 every-free-api MCP 服务，替换旧条目 agent-switch/)).toBeInTheDocument()
     await user.click(await screen.findByRole("button", { name: "安装" }))
     await waitFor(() => expect(api.install).toHaveBeenCalledWith("claude"))
 
@@ -134,9 +137,9 @@ describe("Settings", () => {
     vi.mocked(api.bridgeInfo).mockResolvedValueOnce({
       mode: "standalone",
       node: null,
-      cli: "/Applications/Agent Switch.app/Contents/MacOS/agent-switch",
+      cli: "/Applications/Every Free API.app/Contents/MacOS/every-free-api",
       cli_exists: true,
-      stable_binary: "/Users/x/.agent-switch/bin/agent-switch",
+      stable_binary: "/Users/x/.every-free-api/bin/every-free-api",
       data_dir: null,
       claude_config_dir: null,
       codex_home: null,
@@ -148,7 +151,7 @@ describe("Settings", () => {
       </ThemeProvider>,
     )
     expect(await screen.findByText(/随应用附带的 CLI/)).toBeInTheDocument()
-    expect(screen.getByText(/客户端启动的副本: \/Users\/x\/.agent-switch\/bin\/agent-switch/)).toBeInTheDocument()
+    expect(screen.getByText(/客户端启动的副本: \/Users\/x\/.every-free-api\/bin\/every-free-api/)).toBeInTheDocument()
     expect(screen.queryByText(/^node:/)).not.toBeInTheDocument()
   })
 })

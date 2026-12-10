@@ -42,7 +42,7 @@ export const providers: ProviderStatus[] = [
 export const codexBackups = ["/tmp/as/backups/codex-config.toml.2026-12-09T10-00-02Z.bak", "/tmp/as/backups/codex-config.toml.2026-12-09T09-00-01Z.bak"]
 
 export const clients: ClientStatus[] = [
-  { id: "claude", label: "Claude Code", supported: true, checkCommand: "claude mcp list", file: "/tmp/claude/.claude.json", configDirExists: true, installed: false, entry: null, backups: 0, error: null },
+  { id: "claude", label: "Claude Code", supported: true, checkCommand: "claude mcp list", file: "/tmp/claude/.claude.json", configDirExists: true, installed: false, entry: null, legacy: ["agent-switch"], backups: 0, error: null },
   {
     id: "codex",
     label: "Codex",

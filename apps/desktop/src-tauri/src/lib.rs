@@ -44,10 +44,11 @@ pub fn run() {
         )
         .plugin(tauri_plugin_opener::init())
         .plugin(external_navigation_plugin())
-        .invoke_handler(tauri::generate_handler![bridge::agent_switch, bridge::bridge_info])
+        .invoke_handler(tauri::generate_handler![bridge::every_free_api, bridge::bridge_info])
         .setup(|_| {
-            log::info!("Agent Switch CLI: {:?}", bridge::resolve_cli());
-            // Clients installed from an older app version run ~/.agent-switch/bin/agent-switch; keep it current.
+            log::info!("Every Free API CLI: {:?}", bridge::resolve_cli());
+            // Clients installed from an older app version run ~/.every-free-api/bin/every-free-api; keep it current.
+            // Copies from before the rename (~/.agent-switch/bin/agent-switch) are left alone: `install` moves clients off them.
             std::thread::spawn(bridge::refresh_stable_binary);
             Ok(())
         })

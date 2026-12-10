@@ -3,7 +3,7 @@
 
 Used when the native Tauri window cannot be captured (for example, the Mac screen is locked).
 The page is the production build (apps/desktop/dist). A stand-in for the Tauri IPC answers
-`invoke("agent_switch", {args})` by running `node dist/cli/index.js <args> --json`, the same
+`invoke("every_free_api", {args})` by running `node dist/cli/index.js <args> --json`, the same
 command the Rust bridge runs, against the isolated demo data from scripts/demo-home.sh.
 
   apps/desktop/scripts/demo-home.sh /tmp/as-demo
@@ -32,7 +32,7 @@ ALLOWED = {"provider", "clients", "restore", "search", "capabilities", "route", 
 
 demo, out = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
 # Every config location points into the demo dir; the real ~/.claude.json, ~/.codex and ~/.pi are never read.
-env = {**os.environ, "HOME": str(demo / "home"), "AGENT_SWITCH_HOME": str(demo / "as"), "CLAUDE_CONFIG_DIR": str(demo / "claude"),
+env = {**os.environ, "HOME": str(demo / "home"), "EVERY_FREE_API_HOME": str(demo / "as"), "CLAUDE_CONFIG_DIR": str(demo / "claude"),
        "CODEX_HOME": str(demo / "codex"), "PI_CODING_AGENT_DIR": str(demo / "pi-agent")}
 
 
@@ -48,10 +48,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         cmd, args = body.get("cmd"), body.get("args") or {}
         if cmd == "bridge_info":
             res = {"node": "node", "cli": str(CLI), "cli_exists": CLI.exists(),
-                   "data_dir": env["AGENT_SWITCH_HOME"], "claude_config_dir": env["CLAUDE_CONFIG_DIR"]}
+                   "data_dir": env["EVERY_FREE_API_HOME"], "claude_config_dir": env["CLAUDE_CONFIG_DIR"]}
             return self.reply(200, json.dumps(res))
         argv = args.get("args", [])
-        if cmd != "agent_switch" or not argv or argv[0] not in ALLOWED:
+        if cmd != "every_free_api" or not argv or argv[0] not in ALLOWED:
             return self.reply(400, json.dumps(f"not allowed: {argv}"))
         p = subprocess.run(["node", str(CLI), *argv, "--json"], env=env, capture_output=True, text=True, timeout=60)
         if p.returncode == 0 or p.stdout.strip().startswith(("{", "[")):

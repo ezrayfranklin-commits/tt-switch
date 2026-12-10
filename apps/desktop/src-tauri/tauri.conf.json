@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Agent Switch",
+  "productName": "Every Free API",
   "version": "0.1.0",
-  "identifier": "dev.agentswitch.desktop",
+  "identifier": "dev.everyfreeapi.desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:3000",
@@ -13,7 +13,7 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "Agent Switch",
+        "title": "Every Free API",
         "width": 1280,
         "height": 820,
         "center": true,
@@ -39,6 +39,6 @@
       "icons/icon.ico"
     ],
     "category": "DeveloperTool",
-    "shortDescription": "Local-first capability router for AI agents"
+    "shortDescription": "Every API, free first. One entry for your agents to search and call thousands of tools at the lowest cost."
   }
 }

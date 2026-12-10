@@ -102,7 +102,7 @@ export default function App() {
                     <WaypointsIcon className="size-4" />
                   </div>
                   <div className="grid flex-1 text-left text-sm leading-tight">
-                    <span className="truncate font-semibold">Agent Switch</span>
+                    <span className="truncate font-semibold">Every Free API</span>
                     <span className="truncate text-xs text-muted-foreground">
                       本地能力路由
                     </span>

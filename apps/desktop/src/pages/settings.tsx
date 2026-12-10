@@ -76,7 +76,7 @@ export function SettingsPage() {
   const { theme, setTheme } = useTheme()
 
   return (
-    <Page title="设置" description="默认路由策略、全局预算和外观。修改直接写入 Agent Switch 的配置文件。">
+    <Page title="设置" description="默认路由策略、全局预算和外观。修改直接写入 Every Free API 的配置文件。">
       <Card>
         <CardHeader>
           <CardTitle>默认路由策略</CardTitle>
@@ -117,7 +117,7 @@ export function SettingsPage() {
             <CardTitle>核心连接</CardTitle>
             <CardDescription>
               {bridge.data.mode === "standalone"
-                ? "桌面应用调用随应用附带的 CLI（内置 Node，无需另装），读取和修改配置（agent-switch … --json）。"
+                ? "桌面应用调用随应用附带的 CLI（内置 Node，无需另装），读取和修改配置（every-free-api … --json）。"
                 : "开发模式：桌面应用通过仓库里的 CLI 读取和修改配置（node dist/cli/index.js … --json）。"}
             </CardDescription>
           </CardHeader>
@@ -127,7 +127,7 @@ export function SettingsPage() {
               cli: {bridge.data.cli} {bridge.data.cli_exists ? "" : "（不存在，请先在仓库根目录 npm run build）"}
             </div>
             {bridge.data.stable_binary ? <div>客户端启动的副本: {bridge.data.stable_binary}</div> : null}
-            <div>AGENT_SWITCH_HOME: {bridge.data.data_dir ?? "~/.agent-switch（默认）"}</div>
+            <div>EVERY_FREE_API_HOME: {bridge.data.data_dir ?? "~/.every-free-api（默认）"}</div>
             <div>CLAUDE_CONFIG_DIR: {bridge.data.claude_config_dir ?? "~（默认）"}</div>
             <div>CODEX_HOME: {bridge.data.codex_home ?? "~/.codex（默认）"}</div>
             <div>PI_CODING_AGENT_DIR: {bridge.data.pi_dir ?? "~/.pi/agent（默认）"}</div>

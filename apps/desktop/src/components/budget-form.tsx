@@ -18,7 +18,7 @@ function parseUsd(s: string): number | null | "invalid" {
 
 type Props = { budget: BudgetView | null; onSaved: () => void }
 
-/** Global budget caps. Empty field = no cap. Saves through `agent-switch budget set`. */
+/** Global budget caps. Empty field = no cap. Saves through `every-free-api budget set`. */
 export function BudgetForm(props: Props) {
   const b = props.budget
   // Remount when the saved values change so the fields start from them.

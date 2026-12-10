@@ -96,7 +96,7 @@ export function ProvidersPage() {
               {rows.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={6} className="h-24 text-center text-muted-foreground">
-                    还没有供应商。在终端运行 agent-switch init 或 agent-switch provider add。
+                    还没有供应商。在终端运行 every-free-api init 或 every-free-api provider add。
                   </TableCell>
                 </TableRow>
               ) : null}

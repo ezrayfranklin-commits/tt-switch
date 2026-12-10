@@ -4,7 +4,7 @@
   },
   "bundle": {
     "externalBin": [
-      "binaries/agent-switch"
+      "binaries/every-free-api"
     ],
     "resources": {
       "binaries/NODE-LICENSE.txt": "NODE-LICENSE.txt"
