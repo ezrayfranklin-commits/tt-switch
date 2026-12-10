@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import * as sea from "node:sea";
-import { dataDir, ensureDir } from "../core/fsutil.js";
+import { APP_ID, dataDir, ensureDir } from "../core/fsutil.js";
 
 /**
  * The desktop app ships the CLI as a Node single executable application (SEA): one file with the
@@ -19,11 +19,11 @@ export function isStandalone(): boolean {
 }
 
 /**
- * Where `install` puts the standalone binary for MCP clients: `<data dir>/bin/agent-switch`.
+ * Where `install` puts the standalone binary for MCP clients: `<data dir>/bin/every-free-api`.
  * Moving, renaming or deleting the app does not break client configs that point here.
  */
 export function stableBinaryPath(): string {
-  return path.join(dataDir(), "bin", "agent-switch");
+  return path.join(dataDir(), "bin", APP_ID);
 }
 
 /** Times are compared in whole seconds: copying a time can round it (the app's Rust side does the same). */

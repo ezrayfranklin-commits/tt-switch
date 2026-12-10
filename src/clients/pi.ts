@@ -5,6 +5,7 @@ import { atomicWrite, backupFile } from "../core/fsutil.js";
 import {
   type FoundServer,
   isRecord,
+  legacyKeysIn,
   type McpServerEntry,
   SERVER_KEY,
   type ServeEntry,
@@ -63,12 +64,12 @@ export function normalizePiEntry(raw: unknown): McpServerEntry {
     e.type = "http";
     e.url = raw.url;
     e.headers = stringMap(raw.headers);
-    if (raw.oauth !== undefined || raw.auth !== undefined) e.unsupported = "uses Pi OAuth or provider-token auth, which Agent Switch cannot reuse";
+    if (raw.oauth !== undefined || raw.auth !== undefined) e.unsupported = "uses Pi OAuth or provider-token auth, which Every Free API cannot reuse";
   } else {
     e.unsupported = "project override without command or url";
   }
   if (!e.unsupported && (usesExpansion(e.env) || usesExpansion(e.headers)))
-    e.unsupported = "env or header values use ${NAME} or !command, which Agent Switch does not expand";
+    e.unsupported = "env or header values use ${NAME} or !command, which Every Free API does not expand";
   if (raw.enabled === false) e.enabled = false;
   return e;
 }
@@ -102,9 +103,17 @@ function update(mutate: (prev: unknown) => Record<string, unknown> | null | fals
   for (let attempt = 0; attempt < 3; attempt++) {
     const { text, data } = readJsonObject(file);
     const servers = { ...(isRecord(data.mcpServers) ? data.mcpServers : {}) };
-    const next = mutate(servers[SERVER_KEY]);
-    if (next === false) return { file, changed: false, backup: null };
-    if (opts.dryRun) return { file, changed: true, backup: null };
+    const legacy = legacyKeysIn(servers);
+    // No entry under the new name yet: start from the old one, so the user's extra keys carry over.
+    const prev = SERVER_KEY in servers ? servers[SERVER_KEY] : legacy.length ? servers[legacy[0]] : undefined;
+    let next = mutate(prev);
+    if (next === false) {
+      if (!legacy.length) return { file, changed: false, backup: null };
+      next = prev as Record<string, unknown>; // entry already right: only move it off the old name
+    }
+    const removedLegacy = legacy.length ? { removedLegacy: legacy } : {};
+    if (opts.dryRun) return { file, changed: true, backup: null, ...removedLegacy };
+    for (const k of legacy) delete servers[k];
     if (next) servers[SERVER_KEY] = next;
     else delete servers[SERVER_KEY];
     // Keep the user's indentation, like `pi mcp add` does.
@@ -114,11 +123,12 @@ function update(mutate: (prev: unknown) => Record<string, unknown> | null | fals
     if (current !== text) continue;
     const backup = backupFile(file, opts.backupDir, { label: PI_BACKUP_LABEL });
     atomicWrite(file, out, 0o600);
-    return { file, changed: true, backup };
+    return { file, changed: true, backup, ...removedLegacy };
   }
   throw new Error(`${file} kept changing while writing; try again with Pi closed.`);
 }
 
+/** Add or update our entry; an old "agent-switch" entry is removed in the same write and its extra keys kept. */
 export function installPiServer(serve: ServeEntry, opts: WriteOptions): WriteResult {
   return update((prev) => {
     const next = piEntry(serve, prev);
@@ -126,6 +136,7 @@ export function installPiServer(serve: ServeEntry, opts: WriteOptions): WriteRes
   }, opts);
 }
 
+/** Remove our entry and any old "agent-switch" entry. */
 export function uninstallPiServer(opts: WriteOptions): WriteResult {
   return update((prev) => (prev === undefined ? false : null), opts);
 }

@@ -6,6 +6,7 @@ import { atomicWrite, backupFile } from "../core/fsutil.js";
 import {
   type FoundServer,
   isRecord,
+  legacyKeysIn,
   type McpServerEntry,
   SERVER_KEY,
   type ServeEntry,
@@ -66,7 +67,7 @@ export function normalizeCodexEntry(raw: unknown): McpServerEntry {
     e.headers = stringMap(raw.http_headers);
     if (raw.bearer_token_env_var !== undefined || raw.env_http_headers !== undefined)
       e.unsupported = "auth comes from environment variables (bearer_token_env_var / env_http_headers); add it with `provider add` instead";
-    if (raw.http_headers_helper !== undefined) e.unsupported = "headers come from http_headers_helper, which Agent Switch does not run";
+    if (raw.http_headers_helper !== undefined) e.unsupported = "headers come from http_headers_helper, which Every Free API does not run";
   }
   if (raw.enabled === false) e.enabled = false;
   return e;
@@ -94,7 +95,7 @@ function codexEntry(serve: ServeEntry, prev: unknown): Record<string, unknown> {
   return next;
 }
 
-/** `[mcp_servers.agent-switch]` as its own table, like `codex mcp add` writes it. */
+/** `[mcp_servers.every-free-api]` as its own table, like `codex mcp add` writes it. */
 function renderSection(entry: Record<string, unknown>): string {
   const { env, ...rest } = entry;
   let s = `[mcp_servers.${SERVER_KEY}]\n${stringify(rest)}`;
@@ -102,25 +103,34 @@ function renderSection(entry: Record<string, unknown>): string {
   return s;
 }
 
-/** Text of a Codex config with `servers[SERVER_KEY]` set to `entry` (or removed when null). Throws if the result would not round-trip. */
-export function editCodexToml(text: string, entry: Record<string, unknown> | null): string {
+/**
+ * Text of a Codex config with `servers[SERVER_KEY]` set to `entry` (or removed when null), and the tables
+ * named in `remove` (old "agent-switch" entries) dropped. Throws if the result would not round-trip.
+ */
+export function editCodexToml(text: string, entry: Record<string, unknown> | null, remove: readonly string[] = []): string {
   const data = text.trim() ? (parse(text) as Record<string, unknown>) : {};
   const servers = { ...serversOf(data) };
+  for (const k of remove) delete servers[k];
+  const withoutOld: Record<string, unknown> = { ...data };
+  if (isRecord(data.mcp_servers)) withoutOld.mcp_servers = { ...servers };
   const had = SERVER_KEY in servers;
   if (entry) servers[SERVER_KEY] = entry;
   else delete servers[SERVER_KEY];
   const expected: Record<string, unknown> = { ...data };
   if (entry || Object.keys(servers).length || isRecord(data.mcp_servers)) expected.mcp_servers = servers;
 
-  const candidates: string[] = [];
+  const candidates: (() => string)[] = [];
   if (entry && !had) {
-    // New server: append a table at the end; nothing else in the file moves.
-    const body = text.replace(/\s*$/, "");
-    candidates.push(`${body}${body ? "\n\n" : ""}${renderSection(entry)}`);
+    // New server: append a table at the end; nothing else in the file moves (old tables are removed first).
+    candidates.push(() => {
+      const body = (remove.length ? patch(text, withoutOld) : text).replace(/\s*$/, "");
+      return `${body}${body ? "\n\n" : ""}${renderSection(entry)}`;
+    });
   }
-  candidates.push(patch(text, expected));
-  for (const next of candidates) {
+  candidates.push(() => patch(text, expected));
+  for (const make of candidates) {
     try {
+      const next = make();
       if (sameData(parse(next), expected)) return next;
     } catch {
       /* try the next way */
@@ -135,19 +145,29 @@ function update(mutate: (prev: unknown) => Record<string, unknown> | null | fals
     throw new Error(`Codex config folder ${path.dirname(file)} not found. Install Codex first, or set CODEX_HOME.`);
   for (let attempt = 0; attempt < 3; attempt++) {
     const { text, data } = readToml(file);
-    const next = mutate(serversOf(data)[SERVER_KEY]);
-    if (next === false) return { file, changed: false, backup: null };
-    if (opts.dryRun) return { file, changed: true, backup: null };
-    const out = editCodexToml(text, next);
+    const servers = serversOf(data);
+    const legacy = legacyKeysIn(servers);
+    // No entry under the new name yet: start from the old one, so the user's extra keys carry over.
+    const prev = SERVER_KEY in servers ? servers[SERVER_KEY] : legacy.length ? servers[legacy[0]] : undefined;
+    let next = mutate(prev);
+    if (next === false) {
+      if (!legacy.length) return { file, changed: false, backup: null };
+      // Nothing to change in the entry itself: keep it (moved to the new name) and only drop the old table.
+      next = prev as Record<string, unknown>;
+    }
+    const removedLegacy = legacy.length ? { removedLegacy: legacy } : {};
+    if (opts.dryRun) return { file, changed: true, backup: null, ...removedLegacy };
+    const out = editCodexToml(text, next, legacy);
     const current = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
     if (current !== text) continue; // Codex rewrote it under us; re-read
     const backup = backupFile(file, opts.backupDir, { label: CODEX_BACKUP_LABEL });
     atomicWrite(file, out, 0o600);
-    return { file, changed: true, backup };
+    return { file, changed: true, backup, ...removedLegacy };
   }
   throw new Error(`${file} kept changing while writing; try again with Codex closed.`);
 }
 
+/** Add or update our entry; an old "agent-switch" table is removed in the same write and its extra keys kept. */
 export function installCodexServer(serve: ServeEntry, opts: WriteOptions): WriteResult {
   return update((prev) => {
     const next = codexEntry(serve, prev);
@@ -155,6 +175,7 @@ export function installCodexServer(serve: ServeEntry, opts: WriteOptions): Write
   }, opts);
 }
 
+/** Remove our entry and any old "agent-switch" table. */
 export function uninstallCodexServer(opts: WriteOptions): WriteResult {
   return update((prev) => (prev === undefined ? false : null), opts);
 }

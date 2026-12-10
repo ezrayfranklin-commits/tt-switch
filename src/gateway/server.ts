@@ -6,13 +6,13 @@ import { redactString } from "../core/redact.js";
 import { STATUS_LABEL } from "../core/routing.js";
 import { type RoutingStrategy, STRATEGIES } from "../core/types.js";
 
-export const SERVER_NAME = "agent-switch";
+export const SERVER_NAME = "every-free-api";
 export const SERVER_VERSION = "0.1.0";
 
-const INSTRUCTIONS = `Agent Switch gives you tools from every provider the user configured, behind four meta-tools.
+const INSTRUCTIONS = `Every Free API gives you tools from every provider the user configured, behind four meta-tools.
 Workflow: search_tools (keywords) -> describe_tool (full input schema and price) -> call_tool.
 Tool ids look like "<provider>/<tool>". Paid tools with unknown price, or from providers the user has not authorized for paid calls, are blocked; the block message says what the user can run to change that. Do not retry a blocked call.
-Standard capabilities (e.g. "web.search", "reddit.search", "youtube.get_transcript", "web.scrape") are the same job offered by several providers. search_tools lists matching capabilities with a price comparison. Call one with call_tool {capability, arguments, strategy?}; Agent Switch picks the provider deterministically, maps arguments and output to one standard shape, and says which provider it chose and why. Pass the same request_id when retrying the same job so nothing is charged twice.`;
+Standard capabilities (e.g. "web.search", "reddit.search", "youtube.get_transcript", "web.scrape") are the same job offered by several providers. search_tools lists matching capabilities with a price comparison. Call one with call_tool {capability, arguments, strategy?}; Every Free API picks the provider deterministically, maps arguments and output to one standard shape, and says which provider it chose and why. Pass the same request_id when retrying the same job so nothing is charged twice.`;
 
 export const META_TOOLS = [
   {
@@ -180,7 +180,7 @@ export function createGatewayServer(router: Router): Server {
           if (res.blocked) meta.blocked = true;
           if (Object.keys(meta).length || !res.ok || requestId) meta.request_id = res.requestId;
           const content = [...res.content] as Array<{ type: "text"; text: string }>;
-          if (Object.keys(meta).length) content.push({ type: "text", text: `[agent-switch] ${JSON.stringify(meta)}` });
+          if (Object.keys(meta).length) content.push({ type: "text", text: `[every-free-api] ${JSON.stringify(meta)}` });
           return { content, isError: !res.ok };
         }
         case "list_providers":

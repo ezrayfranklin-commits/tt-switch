@@ -1,11 +1,17 @@
+import fs from "node:fs";
 import path from "node:path";
-import { atomicWrite, dataDir, readJson } from "./fsutil.js";
+import { APP_ID, atomicWrite, dataDir, readJson } from "./fsutil.js";
 import { registerSecret } from "./redact.js";
 import type { AppConfig, ProviderConfig, SecretRef } from "./types.js";
 
 export const configPath = () => path.join(dataDir(), "config.json");
 export const secretsPath = () => path.join(dataDir(), "secrets.json");
-export const dbPath = () => path.join(dataDir(), "agent-switch.db");
+/** Log database. A folder set with EVERY_FREE_API_HOME / AGENT_SWITCH_HOME that only has the old name keeps using it. */
+export const dbPath = () => {
+  const next = path.join(dataDir(), `${APP_ID}.db`);
+  const legacy = path.join(dataDir(), "agent-switch.db");
+  return !fs.existsSync(next) && fs.existsSync(legacy) ? legacy : next;
+};
 export const backupsDir = () => path.join(dataDir(), "backups");
 
 const ID_RE = /^[a-z0-9][a-z0-9_-]{0,47}$/;
@@ -26,7 +32,7 @@ export function saveConfig(cfg: AppConfig): void {
 
 export function getProvider(cfg: AppConfig, id: string): ProviderConfig {
   const p = cfg.providers.find((x) => x.id === id);
-  if (!p) throw new Error(`Unknown provider "${id}". Run: agent-switch provider list`);
+  if (!p) throw new Error(`Unknown provider "${id}". Run: every-free-api provider list`);
   return p;
 }
 

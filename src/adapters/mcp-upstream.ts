@@ -71,7 +71,7 @@ export class McpUpstreamAdapter implements ProviderAdapter {
   private async connect(): Promise<Client> {
     if (this.client) return this.client;
     this.connecting ??= (async () => {
-      const client = new Client({ name: "agent-switch", version: "0.1.0" });
+      const client = new Client({ name: "every-free-api", version: "0.1.0" });
       const transport = this.makeTransport();
       const timeout = this.opts.connectTimeoutMs ?? 20_000;
       let timer: NodeJS.Timeout | undefined;

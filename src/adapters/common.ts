@@ -6,7 +6,7 @@ import type { CallResult, Sourced } from "../core/types.js";
 export type FetchFn = typeof fetch;
 
 export const MAX_RESULT_CHARS = 100_000;
-export const USER_AGENT = "agent-switch/0.1";
+export const USER_AGENT = "every-free-api/0.1";
 const JSON_TYPES = new Set(["string", "number", "integer", "boolean", "array", "object"]);
 
 /** Parameter shape used by Treg and o11 contracts: `{type, required, note, enum, example}`. */
@@ -93,7 +93,7 @@ export function isNotFound(e: unknown): boolean {
 }
 
 export function missingKey(provider: string, preset: string): string {
-  return `No API key configured for provider "${provider}". The user can add one with: agent-switch provider add ${preset} --key-stdin`;
+  return `No API key configured for provider "${provider}". The user can add one with: every-free-api provider add ${preset} --key-stdin`;
 }
 
 export function liveUsd(value: number, note: string): Sourced<number> {

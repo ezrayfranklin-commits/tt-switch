@@ -28,7 +28,7 @@ beforeEach(() => {
   env = {
     PATH: process.env.PATH,
     HOME: home,
-    AGENT_SWITCH_HOME: path.join(home, ".agent-switch"),
+    EVERY_FREE_API_HOME: path.join(home, ".every-free-api"),
     CLAUDE_CONFIG_DIR: path.join(home, "claude"),
     CODEX_HOME: path.join(home, "codex"),
     PI_CODING_AGENT_DIR: path.join(home, "pi-agent"),

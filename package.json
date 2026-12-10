@@ -1,12 +1,13 @@
 {
-  "name": "agent-switch",
+  "name": "every-free-api",
   "version": "0.1.0",
-  "description": "One MCP for Claude Code: search and call tools from every provider you configure.",
+  "description": "Every API, free first. One entry for your agents to search and call thousands of tools at the lowest cost.",
   "license": "Apache-2.0",
   "private": true,
   "type": "module",
   "bin": {
-    "agent-switch": "dist/cli/index.js"
+    "every-free-api": "dist/cli/index.js",
+    "efapi": "dist/cli/index.js"
   },
   "files": [
     "dist",
@@ -22,7 +23,7 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "test:real": "AGENT_SWITCH_REAL_TESTS=1 vitest run tests/real"
+    "test:real": "EVERY_FREE_API_REAL_TESTS=1 vitest run tests/real"
   },
   "dependencies": {
     "@decimalturn/toml-patch": "3.3.5",

@@ -1,6 +1,6 @@
 import { setSecret, upsertProvider } from "../core/config.js";
 import type { AppConfig, ProviderConfig, UpstreamTransport } from "../core/types.js";
-import { type FoundServer, isAgentSwitchEntry } from "./common.js";
+import { type FoundServer, isOwnEntry } from "./common.js";
 
 export interface ImportReport {
   imported: Array<{ id: string; from: string; transport: string }>;
@@ -38,8 +38,8 @@ function toTransport(f: FoundServer): UpstreamTransport | string {
 export function importServers(cfg: AppConfig, found: FoundServer[], opts: { source: string; dryRun?: boolean }): ImportReport {
   const report: ImportReport = { imported: [], skipped: [] };
   for (const f of found) {
-    if (isAgentSwitchEntry(f.name, f.entry)) {
-      report.skipped.push({ name: f.name, reason: "this is Agent Switch itself" });
+    if (isOwnEntry(f.name, f.entry)) {
+      report.skipped.push({ name: f.name, reason: "this is Every Free API itself (or its old name, Agent Switch)" });
       continue;
     }
     if (f.entry.unsupported) {

@@ -15,7 +15,7 @@ import { Router } from "../../src/core/router.js";
 import { Storage } from "../../src/core/storage.js";
 import type { ProviderConfig } from "../../src/core/types.js";
 
-const REAL = process.env.AGENT_SWITCH_REAL_TESTS === "1";
+const REAL = process.env.EVERY_FREE_API_REAL_TESTS === "1";
 
 const cfg = (id: string, kind: string, paid = false): ProviderConfig => ({
   id,

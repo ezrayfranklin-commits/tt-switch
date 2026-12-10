@@ -5,7 +5,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { Command, Option } from "commander";
 import { createAdapter, getPreset, PRESETS } from "../adapters/index.js";
 import { claudeJsonPath, readClaudeServers } from "../clients/claude-code.js";
-import { SERVER_KEY, type ServeEntry } from "../clients/common.js";
+import { LEGACY_SERVER_KEYS, SERVER_KEY, type ServeEntry } from "../clients/common.js";
 import { CLIENT_IDS, CLIENTS, getClient } from "../clients/index.js";
 import { stableNodePath } from "../clients/node-path.js";
 import { isStandalone, stableBinaryPath, syncBinary } from "../clients/standalone.js";
@@ -22,7 +22,7 @@ import {
   upsertProvider,
   validateProviderId,
 } from "../core/config.js";
-import { atomicWrite, backupFile, dataDir, ensureDir, listBackups } from "../core/fsutil.js";
+import { atomicWrite, backupFile, dataDir, ensureDir, HOME_ENV, LEGACY_HOME_ENV, listBackups, prepareDataDir } from "../core/fsutil.js";
 import { redact, redactString } from "../core/redact.js";
 import { unroutableReason } from "../core/capabilities.js";
 import type { CapabilityComparison } from "../core/router.js";
@@ -58,7 +58,7 @@ function parsePairs(list: string[] | undefined): Record<string, string> {
 const collect = (v: string, prev: string[] = []) => [...prev, v];
 
 const strategyOption = () =>
-  new Option("--strategy <name>", "routing strategy (default: your setting, see `agent-switch strategy`)").choices([...STRATEGIES]);
+  new Option("--strategy <name>", "routing strategy (default: your setting, see `every-free-api strategy`)").choices([...STRATEGIES]);
 
 function parseUsd(v: string): number {
   const n = Number(v);
@@ -95,15 +95,16 @@ function printComparison(c: CapabilityComparison): void {
 
 /**
  * The command an MCP client should run to start this gateway. The Node path is one that survives Node
- * upgrades (see stableNodePath), unless `node` is given. A custom AGENT_SWITCH_HOME is written into the
+ * upgrades (see stableNodePath), unless `node` is given. A custom data dir (EVERY_FREE_API_HOME, or the old AGENT_SWITCH_HOME) is written into the
  * entry, because clients such as Codex do not pass their whole environment to MCP servers.
  *
  * The desktop app's standalone binary has no separate Node or script: the entry runs the copy that
- * `install` keeps in `<data dir>/bin/agent-switch` (see standalone.ts and ADR 0004).
+ * `install` keeps in `<data dir>/bin/every-free-api` (see standalone.ts and ADR 0004).
  */
 export function serveEntry(node?: string): ServeEntry {
   const env: Record<string, string> = {};
-  if (process.env.AGENT_SWITCH_HOME) env.AGENT_SWITCH_HOME = path.resolve(process.env.AGENT_SWITCH_HOME);
+  const home = process.env[HOME_ENV] || process.env[LEGACY_HOME_ENV];
+  if (home) env[HOME_ENV] = path.resolve(home); // always under the new name, even if set with the old one
   if (isStandalone()) {
     if (node) throw new Error("--node does not apply to the standalone binary, which has Node built in.");
     return { command: stableBinaryPath(), args: ["serve"], env };
@@ -117,6 +118,9 @@ export function serveEntry(node?: string): ServeEntry {
   return { command, args: [cli, "serve"], env };
 }
 
+/** " (replaced the old "agent-switch" entry)" when install/uninstall removed entries from before the rename (Agent Switch). */
+const legacyNote = (keys: string[] | undefined, verb: string) => (keys?.length ? ` (${verb} the old ${keys.map((k) => `"${k}"`).join(", ")} entry)` : "");
+
 function printProvider(p: ProviderConfig): void {
   const auth = p.authorization.allowPaid ? `paid allowed, max $${p.authorization.maxCostPerCallUsd}/call` : "paid blocked";
   const where = p.transport ? (p.transport.type === "stdio" ? `stdio ${p.transport.command}` : `${p.transport.type} ${p.transport.url}`) : (p.endpoint ?? "");
@@ -127,12 +131,17 @@ function printProvider(p: ProviderConfig): void {
 
 export async function main(argv: string[]): Promise<void> {
   const program = new Command();
-  program.name("agent-switch").description("One MCP for Claude Code: search and call tools from every provider you configure.").version("0.1.0");
+  // Old data dir or env var from when the project was called Agent Switch: notices go to stderr (stdout is the MCP channel in serve mode).
+  for (const n of prepareDataDir()) logErr(n);
+  program
+    .name("every-free-api")
+    .description("Every API, free first. One entry for your agents to search and call thousands of tools at the lowest cost. (Short alias: efapi)")
+    .version("0.1.0");
 
   // ---- init
   program
     .command("init")
-    .description("Create ~/.agent-switch, add the mock provider and import Claude Code's MCP servers (first run)")
+    .description("Create ~/.every-free-api, add the mock provider and import Claude Code's MCP servers (first run)")
     .option("--no-import", "skip importing Claude Code MCP servers")
     .option("--project <dir>", "also import local/project-scope servers for this project")
     .action((o: { import: boolean; project?: string }) => {
@@ -151,7 +160,7 @@ export async function main(argv: string[]): Promise<void> {
       }
       saveConfig(cfg);
       out(`${first ? "Created" : "Updated"} ${configPath()}`);
-      out("Next: agent-switch provider list | agent-switch install claude (or codex, pi)");
+      out("Next: every-free-api provider list | every-free-api install claude (or codex, pi)");
     });
 
   // ---- provider
@@ -179,7 +188,7 @@ export async function main(argv: string[]): Promise<void> {
     .option("--name <name>", "display name")
     .option("--endpoint <url>", "override the preset endpoint")
     .option("--key-env <VAR>", "read the key from this environment variable at runtime")
-    .option("--key-stdin", "read the key from stdin and store it in ~/.agent-switch/secrets.json (0600)")
+    .option("--key-stdin", "read the key from stdin and store it in ~/.every-free-api/secrets.json (0600)")
     .option("--command <cmd>", "mcp: stdio command")
     .option("--arg <arg>", "mcp: stdio argument (repeatable)", collect)
     .option("--url <url>", "mcp: server URL")
@@ -228,7 +237,7 @@ export async function main(argv: string[]): Promise<void> {
       saveConfig(cfg);
       out(`Added provider "${id}" (${preset.kind}).`);
       if (preset.signupUrl && auth.type !== "store") out(`Key: ${describeSecretRef(auth)}. Get one at ${preset.signupUrl}`);
-      out(`Paid calls are blocked until you run: agent-switch provider set ${id} --allow-paid --max-cost-usd <usd>`);
+      out(`Paid calls are blocked until you run: every-free-api provider set ${id} --allow-paid --max-cost-usd <usd>`);
     });
 
   provider
@@ -238,7 +247,7 @@ export async function main(argv: string[]): Promise<void> {
     .action((o: { json?: boolean }) => {
       const cfg = loadConfig();
       if (o.json) return out(JSON.stringify(redact(cfg.providers), null, 2));
-      if (!cfg.providers.length) return out("No providers. Run: agent-switch init");
+      if (!cfg.providers.length) return out("No providers. Run: every-free-api init");
       cfg.providers.forEach(printProvider);
     });
 
@@ -281,7 +290,7 @@ export async function main(argv: string[]): Promise<void> {
         };
       });
       if (o.json) return printJson(rows);
-      if (!rows.length) return out("No providers. Run: agent-switch init");
+      if (!rows.length) return out("No providers. Run: every-free-api init");
       for (const r of rows) out(`${r.enabled ? "●" : "○"} ${r.id.padEnd(18)} key=${r.keyRef}${r.needsKey && !r.hasKey ? " (需要 Key / key required)" : ""} methods=${r.methods.join(",")}`);
     });
 
@@ -377,7 +386,7 @@ export async function main(argv: string[]): Promise<void> {
       for (const i of rep.imported) out(`${o.dryRun ? "would import" : "imported"} ${i.id} (${i.transport}, ${i.from})`);
       for (const s of rep.skipped) out(`skipped ${s.name}: ${s.reason}`);
       if (!rep.imported.length && !rep.skipped.length) out(`No MCP servers found in ${client.configFile()}.`);
-      if (rep.imported.length) out("Billing of imported servers is unknown, so calls are blocked until you mark them: agent-switch provider set <id> --billing free");
+      if (rep.imported.length) out("Billing of imported servers is unknown, so calls are blocked until you mark them: every-free-api provider set <id> --billing free");
     });
 
   program
@@ -394,11 +403,11 @@ export async function main(argv: string[]): Promise<void> {
       if (isStandalone() && !o.dryRun) syncBinary(process.execPath, entry.command);
       const r = client.install(entry, { backupDir: backupsDir(), dryRun: o.dryRun });
       if (o.json) printJson({ client: client.id, action: "install", dryRun: Boolean(o.dryRun), ...r, entry, checkCommand: client.checkCommand });
-      else if (o.dryRun) out(r.changed ? `Would write to ${r.file}:\n${client.preview(entry)}` : `Already installed in ${r.file}.`);
+      else if (o.dryRun) out(r.changed ? `Would write to ${r.file}${legacyNote(r.removedLegacy, "replacing")}:\n${client.preview(entry)}` : `Already installed in ${r.file}.`);
       else if (!r.changed) out(`Already installed in ${r.file}.`);
       else
         out(
-          `Installed "${SERVER_KEY}" in ${r.file}${r.backup ? ` (backup: ${r.backup})` : ""}. Restart ${client.label}, then check with: ${client.checkCommand}`,
+          `Installed "${SERVER_KEY}" in ${r.file}${legacyNote(r.removedLegacy, "replaced")}${r.backup ? ` (backup: ${r.backup})` : ""}. Restart ${client.label}, then check with: ${client.checkCommand}`,
         );
     });
 
@@ -412,7 +421,13 @@ export async function main(argv: string[]): Promise<void> {
       const client = getClient(clientId);
       const r = client.uninstall({ backupDir: backupsDir(), dryRun: o.dryRun });
       if (o.json) return printJson({ client: client.id, action: "uninstall", dryRun: Boolean(o.dryRun), ...r });
-      out(!r.changed ? "Not installed." : o.dryRun ? `Would remove from ${r.file}` : `Removed from ${r.file}${r.backup ? ` (backup: ${r.backup})` : ""}`);
+      out(
+        !r.changed
+          ? "Not installed."
+          : o.dryRun
+            ? `Would remove from ${r.file}${legacyNote(r.removedLegacy, "including")}`
+            : `Removed from ${r.file}${legacyNote(r.removedLegacy, "including")}${r.backup ? ` (backup: ${r.backup})` : ""}`,
+      );
     });
 
   program
@@ -433,7 +448,7 @@ export async function main(argv: string[]): Promise<void> {
       }
       const from = o.from ? path.resolve(o.from) : backups[0];
       if (!from) throw new Error(`No backups of ${client.configFile()} in ${backupsDir()}.`);
-      if (!backups.includes(from)) throw new Error(`${from} is not a ${client.label} backup in ${backupsDir()}. See: agent-switch restore ${client.id} --list`);
+      if (!backups.includes(from)) throw new Error(`${from} is not a ${client.label} backup in ${backupsDir()}. See: every-free-api restore ${client.id} --list`);
       const file = client.configFile();
       // Back up the current file too, so a restore can itself be undone.
       const current = backupFile(file, backupsDir(), { label: client.backupLabel() });
@@ -444,7 +459,7 @@ export async function main(argv: string[]): Promise<void> {
 
   program
     .command("clients")
-    .description("MCP clients (claude, codex, pi) and whether Agent Switch is installed in each")
+    .description("MCP clients (claude, codex, pi) and whether Every Free API is installed in each")
     .option("--json", "JSON output")
     .action((o: { json?: boolean }) => {
       const rows = Object.values(CLIENTS).map((c) => {
@@ -452,15 +467,21 @@ export async function main(argv: string[]): Promise<void> {
         const base = { id: c.id, label: c.label, supported: true, checkCommand: c.checkCommand, file, configDirExists: fs.existsSync(path.dirname(file)) };
         const backups = listBackups(backupsDir(), c.backupLabel()).length;
         try {
-          const found = c.read({}).find((s) => s.scope === "user" && s.name === SERVER_KEY);
+          const user = c.read({}).filter((s) => s.scope === "user");
+          const found = user.find((s) => s.name === SERVER_KEY);
           const entry = found ? { type: found.entry.type ?? null, command: found.entry.command ?? null, args: found.entry.args ?? [] } : null;
-          return { ...base, installed: Boolean(found), entry, backups, error: null };
+          // Entries under the old name (Agent Switch); `install` replaces them, `uninstall` removes them.
+          const legacy = user.filter((s) => (LEGACY_SERVER_KEYS as readonly string[]).includes(s.name)).map((s) => s.name);
+          return { ...base, installed: Boolean(found), entry, legacy, backups, error: null };
         } catch (e) {
-          return { ...base, installed: null, entry: null, backups, error: (e as Error).message };
+          return { ...base, installed: null, entry: null, legacy: [] as string[], backups, error: (e as Error).message };
         }
       });
       if (o.json) return printJson(rows);
-      for (const r of rows) out(`${r.id.padEnd(8)} ${r.label.padEnd(12)} ${r.error ? `error: ${r.error}` : r.installed ? `installed (${r.file})` : "not installed"}`);
+      for (const r of rows) {
+        const old = r.legacy.length ? `; old entry "${r.legacy.join('", "')}" found, run: every-free-api install ${r.id}` : "";
+        out(`${r.id.padEnd(8)} ${r.label.padEnd(12)} ${r.error ? `error: ${r.error}` : r.installed ? `installed (${r.file})` : "not installed"}${old}`);
+      }
     });
 
   // ---- tools (same code path as the MCP meta-tools)

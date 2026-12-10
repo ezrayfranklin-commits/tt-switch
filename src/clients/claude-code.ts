@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { atomicWrite, backupFile } from "../core/fsutil.js";
-import { type FoundServer, isAgentSwitchEntry, type McpServerEntry, SERVER_KEY, type WriteOptions, type WriteResult } from "./common.js";
+import { type FoundServer, isOwnEntry, legacyKeysIn, type McpServerEntry, SERVER_KEY, type WriteOptions, type WriteResult } from "./common.js";
 
 /**
  * Claude Code MCP config.
@@ -15,7 +15,7 @@ import { type FoundServer, isAgentSwitchEntry, type McpServerEntry, SERVER_KEY, 
 
 export type ClaudeServerEntry = McpServerEntry;
 export type { FoundServer, WriteResult };
-export { isAgentSwitchEntry, SERVER_KEY };
+export { isOwnEntry, SERVER_KEY };
 
 export function claudeJsonPath(): string {
   const dir = process.env.CLAUDE_CONFIG_DIR;
@@ -71,18 +71,23 @@ function updateUserServers(
   for (let attempt = 0; attempt < 3; attempt++) {
     const { text, data } = readClaudeJson(file);
     const servers = { ...asServers(data.mcpServers) };
-    if (!mutate(servers)) return { file, changed: false, backup: null };
-    if (opts.dryRun) return { file, changed: true, backup: null };
+    const legacy = legacyKeysIn(servers);
+    for (const k of legacy) delete servers[k];
+    // Removing an old entry is a change on its own.
+    if (!mutate(servers) && !legacy.length) return { file, changed: false, backup: null };
+    const removedLegacy = legacy.length ? { removedLegacy: legacy } : {};
+    if (opts.dryRun) return { file, changed: true, backup: null, ...removedLegacy };
     const next = JSON.stringify({ ...data, mcpServers: servers }, null, 2);
     const current = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
     if (current !== text) continue; // changed under us; re-read
     const backup = backupFile(file, opts.backupDir);
     atomicWrite(file, next, 0o600);
-    return { file, changed: true, backup };
+    return { file, changed: true, backup, ...removedLegacy };
   }
   throw new Error(`${file} kept changing while writing; try again with Claude Code closed.`);
 }
 
+/** Add or update our entry; an old "agent-switch" entry is removed in the same write. */
 export function installServer(entry: ClaudeServerEntry, opts: WriteOptions): WriteResult {
   return updateUserServers((servers) => {
     if (JSON.stringify(servers[SERVER_KEY]) === JSON.stringify(entry)) return false;
@@ -91,6 +96,7 @@ export function installServer(entry: ClaudeServerEntry, opts: WriteOptions): Wri
   }, opts);
 }
 
+/** Remove our entry and any old "agent-switch" entry. */
 export function uninstallServer(opts: WriteOptions): WriteResult {
   return updateUserServers((servers) => {
     if (!(SERVER_KEY in servers)) return false;

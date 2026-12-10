@@ -2,12 +2,12 @@
  * Real test of the desktop app's standalone CLI (Node single executable application, ADR 0004), run
  * with no Node on PATH: a minimal environment (`env -i` style) with PATH=/usr/bin:/bin.
  * Off by default (npm run test:real), and skipped until the sidecar is built
- * (cd apps/desktop && npm run sidecar). Set AGENT_SWITCH_STANDALONE to test another binary, e.g. the
+ * (cd apps/desktop && npm run sidecar). Set EVERY_FREE_API_STANDALONE to test another binary, e.g. the
  * one inside a built .app.
  *
- * Everything runs in temp HOME / AGENT_SWITCH_HOME / CLAUDE_CONFIG_DIR / CODEX_HOME / PI_CODING_AGENT_DIR
+ * Everything runs in temp HOME / EVERY_FREE_API_HOME / CLAUDE_CONFIG_DIR / CODEX_HOME / PI_CODING_AGENT_DIR
  * folders. The client CLIs themselves are started by absolute path (Codex and Pi are Node scripts, so
- * they get their own Node by path), but the agent-switch server they launch sees no Node anywhere.
+ * they get their own Node by path), but the every-free-api server they launch sees no Node anywhere.
  * The real ~/.claude.json, ~/.codex/config.toml and ~/.pi/agent/mcp.json are only stat'ed.
  * No model is called, so nothing needs a login and nothing costs money.
  */
@@ -18,10 +18,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-const REAL = process.env.AGENT_SWITCH_REAL_TESTS === "1";
+const REAL = process.env.EVERY_FREE_API_REAL_TESTS === "1";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 // The app is built for Apple silicon only (ADR 0004).
-const BIN = process.env.AGENT_SWITCH_STANDALONE || path.join(ROOT, "apps/desktop/src-tauri/binaries/agent-switch-aarch64-apple-darwin");
+const BIN = process.env.EVERY_FREE_API_STANDALONE || path.join(ROOT, "apps/desktop/src-tauri/binaries/every-free-api-aarch64-apple-darwin");
 const HAVE = REAL && process.platform === "darwin" && process.arch === "arm64" && fs.existsSync(BIN);
 
 /** Absolute path of a client CLI, following symlinks; null if not installed. */
@@ -70,7 +70,7 @@ beforeAll(() => {
   env = {
     PATH: "/usr/bin:/bin",
     HOME: path.join(tmp, "home"),
-    AGENT_SWITCH_HOME: path.join(tmp, "as"),
+    EVERY_FREE_API_HOME: path.join(tmp, "as"),
     CLAUDE_CONFIG_DIR: path.join(tmp, "claude"),
     CODEX_HOME: path.join(tmp, "codex"),
     PI_CODING_AGENT_DIR: path.join(tmp, "pi"),
@@ -103,10 +103,10 @@ describe.skipIf(!HAVE)("real: standalone CLI without Node on PATH", () => {
   });
 
   it("install writes the fixed copy in <data dir>/bin into all three clients", async () => {
-    const stable = path.join(tmp, "as", "bin", "agent-switch");
+    const stable = path.join(tmp, "as", "bin", "every-free-api");
     for (const c of ["claude", "codex", "pi"]) {
       const r = await asJson("install", c);
-      expect(r.entry).toMatchObject({ command: stable, args: ["serve"], env: { AGENT_SWITCH_HOME: path.join(tmp, "as") } });
+      expect(r.entry).toMatchObject({ command: stable, args: ["serve"], env: { EVERY_FREE_API_HOME: path.join(tmp, "as") } });
     }
     expect(fs.statSync(stable).size).toBe(fs.statSync(BIN).size);
     expect((await as("install", "pi", "--node", "/x/node")).err).toMatch(/--node does not apply/);
@@ -120,13 +120,13 @@ describe.skipIf(!HAVE)("real: standalone CLI without Node on PATH", () => {
     cfg.projects = { [path.join(tmp, "work")]: { hasTrustDialogAccepted: true } };
     fs.writeFileSync(file, JSON.stringify(cfg, null, 2));
     const r = await run([...claude!, "mcp", "list"], 90_000);
-    expect(r.out).toMatch(/agent-switch: .*agent-switch serve - ✔ Connected/);
+    expect(r.out).toMatch(/every-free-api: .*every-free-api serve - ✔ Connected/);
   }, 120_000);
 
   const pi = launcher("pi");
   it.skipIf(!pi)("Pi connects with the 4 gateway tools (`pi mcp list --json`)", async () => {
     const r = await run([...pi!, "mcp", "list", "--json"], 90_000);
-    const server = JSON.parse(r.out).servers.find((s: { name: string }) => s.name === "agent-switch");
+    const server = JSON.parse(r.out).servers.find((s: { name: string }) => s.name === "every-free-api");
     expect(server).toMatchObject({ state: "connected" });
     expect(server.tools.sort()).toEqual(["call_tool", "describe_tool", "list_providers", "search_tools"]);
   }, 120_000);
@@ -157,10 +157,10 @@ describe.skipIf(!HAVE)("real: standalone CLI without Node on PATH", () => {
         p.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
       });
     try {
-      await req("initialize", { clientInfo: { name: "agent-switch-test", version: "0" }, capabilities: null });
+      await req("initialize", { clientInfo: { name: "every-free-api-test", version: "0" }, capabilities: null });
       p.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "initialized" })}\n`);
-      const status = await req<{ data: Array<{ name: string; tools: Record<string, unknown> }> }>("mcpServerStatus/list", { serverName: "agent-switch" });
-      expect(Object.keys(status.result!.data.find((s) => s.name === "agent-switch")!.tools).sort()).toEqual([
+      const status = await req<{ data: Array<{ name: string; tools: Record<string, unknown> }> }>("mcpServerStatus/list", { serverName: "every-free-api" });
+      expect(Object.keys(status.result!.data.find((s) => s.name === "every-free-api")!.tools).sort()).toEqual([
         "call_tool",
         "describe_tool",
         "list_providers",
@@ -169,7 +169,7 @@ describe.skipIf(!HAVE)("real: standalone CLI without Node on PATH", () => {
       const thread = await req<{ thread: { id: string } }>("thread/start", { cwd: path.join(tmp, "work") });
       const call = await req<{ content: Array<{ text: string }>; isError: boolean }>("mcpServer/tool/call", {
         threadId: thread.result!.thread.id,
-        server: "agent-switch",
+        server: "every-free-api",
         tool: "call_tool",
         arguments: { tool_id: "mock/echo", arguments: { text: "hello from codex" } },
       });

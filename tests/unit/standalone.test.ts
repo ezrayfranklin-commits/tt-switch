@@ -6,14 +6,14 @@ import { serveEntry } from "../../src/cli/main.js";
 import { isStandalone, stableBinaryPath, syncBinary } from "../../src/clients/standalone.js";
 
 let tmp: string;
-const saved = process.env.AGENT_SWITCH_HOME;
+const saved = process.env.EVERY_FREE_API_HOME;
 beforeEach(() => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), "as-standalone-"));
-  process.env.AGENT_SWITCH_HOME = path.join(tmp, "as");
+  process.env.EVERY_FREE_API_HOME = path.join(tmp, "as");
 });
 afterEach(() => {
-  if (saved === undefined) delete process.env.AGENT_SWITCH_HOME;
-  else process.env.AGENT_SWITCH_HOME = saved;
+  if (saved === undefined) delete process.env.EVERY_FREE_API_HOME;
+  else process.env.EVERY_FREE_API_HOME = saved;
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
@@ -26,7 +26,7 @@ describe("standalone binary helpers", () => {
   });
 
   it("the stable copy lives in <data dir>/bin", () => {
-    expect(stableBinaryPath()).toBe(path.join(tmp, "as", "bin", "agent-switch"));
+    expect(stableBinaryPath()).toBe(path.join(tmp, "as", "bin", "every-free-api"));
   });
 
   it("syncBinary copies once, keeps mode 755 and the source mtime, and replaces a changed source", () => {
@@ -41,6 +41,6 @@ describe("standalone binary helpers", () => {
     fs.utimesSync(src, new Date(), new Date(Date.now() + 5000));
     expect(syncBinary(src, dest).updated).toBe(true);
     expect(fs.readFileSync(dest, "utf8")).toBe("v2 longer");
-    expect(fs.readdirSync(path.dirname(dest))).toEqual(["agent-switch"]);
+    expect(fs.readdirSync(path.dirname(dest))).toEqual(["every-free-api"]);
   });
 });

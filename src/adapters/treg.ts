@@ -124,7 +124,7 @@ export class TregAdapter implements ProviderAdapter {
 
   private async getJson<T>(path: string): Promise<T> {
     const res = await this.fetchFn(this.base + path, {
-      headers: { accept: "application/json", "user-agent": "agent-switch/0.1" },
+      headers: { accept: "application/json", "user-agent": "every-free-api/0.1" },
       signal: AbortSignal.timeout(this.timeoutMs),
     });
     const text = await res.text();
@@ -154,7 +154,7 @@ export class TregAdapter implements ProviderAdapter {
 
   async callTool(name: string, args: Record<string, unknown>, opts: CallOptions): Promise<CallResult> {
     if (!this.token) {
-      const msg = `No Treg token configured for provider "${this.id}". The user can add one with: agent-switch provider add treg --key-stdin`;
+      const msg = `No Treg token configured for provider "${this.id}". The user can add one with: every-free-api provider add treg --key-stdin`;
       return { ok: false, error: msg, state: "not_sent", content: [{ type: "text", text: msg }] };
     }
     const tool = await this.describeTool(name);
@@ -173,7 +173,7 @@ export class TregAdapter implements ProviderAdapter {
     const headers: Record<string, string> = {
       "X-Treg-Token": this.token,
       accept: "application/json",
-      "user-agent": "agent-switch/0.1",
+      "user-agent": "every-free-api/0.1",
     };
     // Per-call USD ceiling; treg refuses with 402 route_max_cost (no charge) if the reserve exceeds it.
     if (opts.maxCostUsd != null) headers["X-Treg-Route-Max-Cost"] = String(opts.maxCostUsd);

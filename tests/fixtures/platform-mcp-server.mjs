@@ -1,5 +1,5 @@
 // Fake "official platform" MCP server for PricedMcpAdapter tests. Offline, free.
-// Lists allowlisted tools plus account/key/payment tools that agent-switch must hide.
+// Lists allowlisted tools plus account/key/payment tools that every-free-api must hide.
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";

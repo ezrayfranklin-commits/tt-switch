@@ -9,7 +9,7 @@ import { errorResult, type FetchFn, HttpError, isNotFound, JsonHttp, liveUsd, mi
  *   POST /v1/tools/call {tool, skill, input}  key, may cost -> callTool
  *   GET  /v1/jobs/{jobId}                 key           -> poll async calls
  *   GET  /v1/billing/balance              key           -> getBalance
- * A ToolRouter tool has several skills; agent-switch names them "<tool>/<skill>".
+ * A ToolRouter tool has several skills; Every Free API names them "<tool>/<skill>".
  * Skill pricing is only "free" or "paid" and the call API has no cost ceiling, so paid skills get an
  * unknown price and the policy blocks them. Free skills run.
  */

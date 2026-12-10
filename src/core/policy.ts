@@ -43,7 +43,7 @@ export function decide(provider: ProviderConfig, tool: ToolInfo, budget: BudgetS
       billing,
       reason:
         `Blocked: billing for ${id}/${tool.name} is unknown, so it may cost money. ` +
-        `If this provider is free, the user can run: agent-switch provider set ${id} --billing free`,
+        `If this provider is free, the user can run: every-free-api provider set ${id} --billing free`,
     };
   }
 
@@ -56,7 +56,7 @@ export function decide(provider: ProviderConfig, tool: ToolInfo, budget: BudgetS
       billing,
       reason:
         `Blocked: ${id}/${tool.name} is a paid tool and paid calls are not authorized for provider "${id}". ` +
-        `The user can allow them with: agent-switch provider set ${id} --allow-paid --max-cost-usd <usd>`,
+        `The user can allow them with: every-free-api provider set ${id} --allow-paid --max-cost-usd <usd>`,
     };
   }
   const usd = tool.price.value?.usd;
@@ -78,7 +78,7 @@ export function decide(provider: ProviderConfig, tool: ToolInfo, budget: BudgetS
       allowed: false,
       code: "over_budget",
       billing,
-      reason: `Blocked: listed price ${fmt(usd)} for ${id}/${tool.name} exceeds the remaining total budget ${fmt(Math.max(0, budget.remainingUsd))}. The user can raise it with: agent-switch budget set --max-total-usd <usd>`,
+      reason: `Blocked: listed price ${fmt(usd)} for ${id}/${tool.name} exceeds the remaining total budget ${fmt(Math.max(0, budget.remainingUsd))}. The user can raise it with: every-free-api budget set --max-total-usd <usd>`,
     };
   }
   const ceiling = budget.remainingUsd != null ? Math.min(cap, budget.remainingUsd) : cap;
