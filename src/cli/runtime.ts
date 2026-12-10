@@ -10,7 +10,7 @@ import type { AppConfig } from "../core/types.js";
 
 /** Log to stderr (stdout is the MCP channel in serve mode). Always redacted. */
 export function logErr(msg: string): void {
-  process.stderr.write(`[every-free-api] ${redactString(msg)}\n`);
+  process.stderr.write(`[tt-switch] ${redactString(msg)}\n`);
 }
 
 /** Composition root: config -> adapters -> router. */
@@ -34,7 +34,7 @@ export function openRuntime(opts: { cfg?: AppConfig; db?: string; verbose?: bool
   return { router, storage, cfg };
 }
 
-/** Built-in registry plus local additions in ~/.every-free-api/registry/capabilities (same id overrides). */
+/** Built-in registry plus local additions in ~/.tt-switch/registry/capabilities (same id overrides). */
 export function loadRegistry(): CapabilityRegistry {
   const local = path.join(dataDir(), "registry");
   try {

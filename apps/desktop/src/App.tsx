@@ -102,7 +102,7 @@ export default function App() {
               </>
             ) : (
               <>
-                <h1 className="text-2xl font-semibold tracking-tight text-blue-500 dark:text-blue-400">Every Free API</h1>
+                <h1 className="text-2xl font-semibold tracking-tight text-blue-500 dark:text-blue-400">TT Switch</h1>
                 <HoverTip label="设置">
                   <Button variant="ghost" size="icon" aria-label="设置" onClick={() => go("settings")}>
                     <SettingsIcon className="size-5" />

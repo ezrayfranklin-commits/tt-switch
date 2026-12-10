@@ -22,7 +22,7 @@ export function toolDisabledReason(provider: ProviderConfig, tool: string): stri
   if (toolEnabled(provider.toolPolicy, tool)) return null;
   const how =
     provider.toolPolicy?.mode === "allowlist" ? `it is not in the allowlist of provider "${provider.id}"` : `it is in the denylist of provider "${provider.id}"`;
-  return `Blocked: ${provider.id}/${tool} is turned off by the user (${how}). The user can turn it back on with: every-free-api provider set ${provider.id} --enable-tool ${tool}`;
+  return `Blocked: ${provider.id}/${tool} is turned off by the user (${how}). The user can turn it back on with: tt-switch provider set ${provider.id} --enable-tool ${tool}`;
 }
 
 export interface PolicyDecision {
@@ -70,7 +70,7 @@ export function decide(provider: ProviderConfig, tool: ToolInfo, budget: BudgetS
       billing,
       reason:
         `Blocked: billing for ${id}/${tool.name} is unknown, so it may cost money. ` +
-        `If this provider is free, the user can run: every-free-api provider set ${id} --billing free`,
+        `If this provider is free, the user can run: tt-switch provider set ${id} --billing free`,
     };
   }
 
@@ -83,7 +83,7 @@ export function decide(provider: ProviderConfig, tool: ToolInfo, budget: BudgetS
       billing,
       reason:
         `Blocked: ${id}/${tool.name} is a paid tool and paid calls are not authorized for provider "${id}". ` +
-        `The user can allow them with: every-free-api provider set ${id} --allow-paid --max-cost-usd <usd>`,
+        `The user can allow them with: tt-switch provider set ${id} --allow-paid --max-cost-usd <usd>`,
     };
   }
   const usd = tool.price.value?.usd;
@@ -105,7 +105,7 @@ export function decide(provider: ProviderConfig, tool: ToolInfo, budget: BudgetS
       allowed: false,
       code: "over_budget",
       billing,
-      reason: `Blocked: listed price ${fmt(usd)} for ${id}/${tool.name} exceeds the remaining total budget ${fmt(Math.max(0, budget.remainingUsd))}. The user can raise it with: every-free-api budget set --max-total-usd <usd>`,
+      reason: `Blocked: listed price ${fmt(usd)} for ${id}/${tool.name} exceeds the remaining total budget ${fmt(Math.max(0, budget.remainingUsd))}. The user can raise it with: tt-switch budget set --max-total-usd <usd>`,
     };
   }
   const ceiling = budget.remainingUsd != null ? Math.min(cap, budget.remainingUsd) : cap;

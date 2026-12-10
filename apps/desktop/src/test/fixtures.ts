@@ -120,13 +120,13 @@ export const claudeImport: ImportReport = {
     { id: "fs", name: "fs", from: "claude-code:user:fs", transport: "stdio" },
     { id: "web", name: "web", from: "claude-code:user:web", transport: "http" },
   ],
-  skipped: [{ name: "every-free-api", reason: "this is Every Free API itself (or its old name, Agent Switch)" }],
+  skipped: [{ name: "tt-switch", reason: "this is TT Switch itself (or an old name: Every Free API, Agent Switch)" }],
 }
 
 export const codexBackups = ["/tmp/as/backups/codex-config.toml.2026-12-09T10-00-02Z.bak", "/tmp/as/backups/codex-config.toml.2026-12-09T09-00-01Z.bak"]
 
 export const clients: ClientStatus[] = [
-  { id: "claude", label: "Claude Code", supported: true, checkCommand: "claude mcp list", file: "/tmp/claude/.claude.json", configDirExists: true, installed: false, entry: null, legacy: ["agent-switch"], backups: 0, error: null },
+  { id: "claude", label: "Claude Code", supported: true, checkCommand: "claude mcp list", file: "/tmp/claude/.claude.json", configDirExists: true, installed: false, entry: null, legacy: ["every-free-api"], backups: 0, error: null },
   {
     id: "codex",
     label: "Codex",

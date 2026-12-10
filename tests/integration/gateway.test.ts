@@ -58,7 +58,7 @@ describe("generic MCP upstream adapter (real stdio subprocess, offline fixture)"
   });
 
   it("connection test fails cleanly for a missing command", async () => {
-    const a = new McpUpstreamAdapter({ id: "bad", transport: { type: "stdio", command: "/nonexistent/every-free-api-test-bin" }, connectTimeoutMs: 5000 });
+    const a = new McpUpstreamAdapter({ id: "bad", transport: { type: "stdio", command: "/nonexistent/tt-switch-test-bin" }, connectTimeoutMs: 5000 });
     const r = await a.testConnection();
     expect(r.ok).toBe(false);
   });
@@ -251,12 +251,12 @@ describe("gateway: standard capabilities (offline, mock provider)", () => {
     const r = await call("call_tool", { capability: "weather.current", arguments: { city: "Paris" }, strategy: "free-only", request_id: "gw-1" });
     expect(r.isError).toBe(false);
     expect(JSON.parse(r.texts[0])).toEqual({ city: "Paris", temp_c: 21 });
-    const meta = JSON.parse(r.texts[1].replace("[every-free-api] ", ""));
+    const meta = JSON.parse(r.texts[1].replace("[tt-switch] ", ""));
     expect(meta.request_id).toBe("gw-1");
     expect(meta.route.chosen.tool_id ?? meta.route.chosen.toolId).toBe("mock/weather.lookup");
     expect(meta.route.reason).toMatch(/Free Only/);
     const again = await call("call_tool", { capability: "weather.current", arguments: { city: "Paris" }, request_id: "gw-1" });
-    expect(JSON.parse(again.texts[1].replace("[every-free-api] ", "")).replayed).toBe(true);
+    expect(JSON.parse(again.texts[1].replace("[tt-switch] ", "")).replayed).toBe(true);
     expect(mock.calls).toHaveLength(1);
     expect(mock2.calls).toHaveLength(0);
   });

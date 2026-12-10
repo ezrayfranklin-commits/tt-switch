@@ -4,7 +4,7 @@ import type { FoundServer, ServeEntry, WriteOptions, WriteResult } from "./commo
 import { installPiServer, PI_BACKUP_LABEL, piMcpPath, previewPiEntry, readPiServers, uninstallPiServer } from "./pi.js";
 import { backupLabel } from "../core/fsutil.js";
 
-/** One MCP client Every Free API can import from and install into. */
+/** One MCP client TT Switch can import from and install into. */
 export interface ClientTarget {
   id: "claude" | "codex" | "pi";
   label: string;

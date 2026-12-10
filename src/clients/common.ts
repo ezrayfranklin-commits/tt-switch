@@ -11,7 +11,7 @@ export interface McpServerEntry {
   headers?: Record<string, string>;
   /** false when the client keeps the entry but does not connect it. */
   enabled?: boolean;
-  /** Set by a reader when the entry uses a feature Every Free API cannot reproduce; import skips it with this reason. */
+  /** Set by a reader when the entry uses a feature TT Switch cannot reproduce; import skips it with this reason. */
   unsupported?: string;
   [k: string]: unknown;
 }
@@ -23,7 +23,7 @@ export interface FoundServer {
   entry: McpServerEntry;
 }
 
-/** What `install` writes: how to start `every-free-api serve`. */
+/** What `install` writes: how to start `tt-switch serve`. */
 export interface ServeEntry {
   command: string;
   args: string[];
@@ -34,7 +34,7 @@ export interface WriteResult {
   file: string;
   changed: boolean;
   backup: string | null;
-  /** Old entries (from when the project was called Agent Switch) that this write removed. */
+  /** Old entries (from when the project was called Every Free API or Agent Switch) that this write removed. */
   removedLegacy?: string[];
 }
 
@@ -44,15 +44,18 @@ export interface WriteOptions {
   dryRun?: boolean;
 }
 
-export const SERVER_KEY = "every-free-api";
-/** Server keys written by earlier versions (the project was called Agent Switch until 2026-12-10). install replaces them, uninstall removes them. */
-export const LEGACY_SERVER_KEYS = ["agent-switch"] as const;
+export const SERVER_KEY = "tt-switch";
+/**
+ * Server keys written by earlier versions, newest first (Every Free API, before that Agent Switch; see ADR 0005
+ * and 0006). install replaces them, uninstall removes them.
+ */
+export const LEGACY_SERVER_KEYS = ["every-free-api", "agent-switch"] as const;
 
 /** True if an entry launches this gateway itself, under the current or the old name (never import it, that would loop). */
 export function isOwnEntry(name: string, e: McpServerEntry): boolean {
   if (name === SERVER_KEY || (LEGACY_SERVER_KEYS as readonly string[]).includes(name)) return true;
   const cmd = [e.command ?? "", ...(e.args ?? [])].join(" ");
-  return /\b(every-free-api|efapi|agent-switch)\b/.test(cmd) && /\bserve\b/.test(cmd);
+  return /\b(tt-switch|ttsw|every-free-api|efapi|agent-switch)\b/.test(cmd) && /\bserve\b/.test(cmd);
 }
 
 /** Legacy keys present in `servers`. */

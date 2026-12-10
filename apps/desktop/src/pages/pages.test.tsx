@@ -39,7 +39,7 @@ describe("App shell", () => {
   it("has no sidebar: 工具 and 记录 on the right, the gear by the title, and the back arrow returns to the list", async () => {
     const user = userEvent.setup()
     renderApp()
-    expect(screen.getByRole("heading", { name: "Every Free API" })).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "TT Switch" })).toBeInTheDocument()
     expect(await screen.findByRole("list", { name: "供应商列表" })).toBeInTheDocument()
     const nav = screen.getByRole("navigation", { name: "功能" })
     expect(within(nav).getAllByRole("button").map((b) => b.textContent)).toEqual(["工具", "记录"])
@@ -52,7 +52,7 @@ describe("App shell", () => {
     expect(await screen.findByRole("heading", { name: "客户端" })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "添加供应商" })).not.toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "返回" }))
-    expect(await screen.findByRole("heading", { name: "Every Free API" })).toBeInTheDocument()
+    expect(await screen.findByRole("heading", { name: "TT Switch" })).toBeInTheDocument()
     expect(window.location.hash).toBe("#providers")
     await user.click(screen.getByRole("button", { name: "设置" }))
     expect(await screen.findByRole("heading", { name: "设置" })).toBeInTheDocument()
@@ -177,7 +177,7 @@ describe("Providers", () => {
     expect(within(await card("mock")).queryByText(/剩余/)).not.toBeInTheDocument()
     expect(api.balance).toHaveBeenCalledTimes(1)
     expect(api.balance).toHaveBeenCalledWith("monid")
-    expect(screen.queryByText(/终端|every-free-api /)).not.toBeInTheDocument()
+    expect(screen.queryByText(/终端|tt-switch /)).not.toBeInTheDocument()
   })
 
   it("every card shows its own enable switch outside the hover-only actions, and a one-line summary sits above the list", async () => {
@@ -296,7 +296,7 @@ describe("Providers", () => {
     vi.mocked(api.providers).mockResolvedValue([])
     renderProviders()
     expect(await screen.findByText("还没有添加任何工具供应商")).toBeInTheDocument()
-    expect(screen.queryByText(/终端|every-free-api init/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/终端|tt-switch init/)).not.toBeInTheDocument()
     for (const name of ["Treg", "Monid", "o11", "ToolRouter"]) expect(screen.getByRole("button", { name })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: /从 Claude Code \/ Codex \/ Pi 导入已有 MCP/ })).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Monid" }))
@@ -664,7 +664,7 @@ describe("Tools & capabilities", () => {
     expect(screen.getByTestId("status-mock-paid")).toHaveTextContent("未开付费")
     expect(screen.getByText(/mock-paid 还没开启付费调用/)).toBeInTheDocument()
     expect(screen.getByText("$0.04")).toBeInTheDocument()
-    expect(document.body.textContent).not.toMatch(/every-free-api|paid calls are not authorized|Picked/)
+    expect(document.body.textContent).not.toMatch(/tt-switch|paid calls are not authorized|Picked/)
   })
 
   it("lists indexed tools; the switch turns one off, free-only and show-disabled filter the list", async () => {
@@ -778,11 +778,11 @@ describe("Clients", () => {
     expect(screen.getByText("没找到配置目录，请先安装 Pi。")).toBeInTheDocument()
     expect(screen.getByText("/tmp/codex/config.toml")).toBeInTheDocument()
 
-    // Claude Code still has the entry from before the rename (Agent Switch): install replaces it.
-    expect(screen.getByText(/发现改名前的旧条目 agent-switch（Agent Switch）。一键安装会替换它/)).toBeInTheDocument()
+    // Claude Code still has the entry from before the rename (Every Free API): install replaces it.
+    expect(screen.getByText(/发现改名前的旧条目 every-free-api。一键安装会替换它/)).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "安装到 Claude Code" }))
     expect(api.install).not.toHaveBeenCalled()
-    expect(await screen.findByText(/添加 every-free-api MCP 服务，替换旧条目 agent-switch/)).toBeInTheDocument()
+    expect(await screen.findByText(/添加 tt-switch MCP 服务，替换旧条目 every-free-api/)).toBeInTheDocument()
     await user.click(await screen.findByRole("button", { name: "安装" }))
     await waitFor(() => expect(api.install).toHaveBeenCalledWith("claude"))
 
@@ -810,7 +810,7 @@ describe("Clients: import and paths", () => {
     renderWithQuery(<ClientsPage />)
     await user.click(await screen.findByRole("button", { name: "从 Claude Code 导入已有 MCP" }))
     expect(await screen.findByText("已导入，会更新")).toBeInTheDocument()
-    expect(screen.getByText(/这是 Every Free API 自己/)).toBeInTheDocument()
+    expect(screen.getByText(/这是 TT Switch 自己/)).toBeInTheDocument()
     expect(screen.getByRole("checkbox", { name: /^fs/ })).not.toBeChecked()
     expect(screen.getByRole("checkbox", { name: /^web/ })).toBeChecked()
     await user.click(screen.getByRole("checkbox", { name: /标记为免费/ }))
@@ -868,9 +868,9 @@ describe("Settings", () => {
     vi.mocked(api.bridgeInfo).mockResolvedValueOnce({
       mode: "standalone",
       node: null,
-      cli: "/Applications/Every Free API.app/Contents/MacOS/every-free-api",
+      cli: "/Applications/TT Switch.app/Contents/MacOS/tt-switch",
       cli_exists: true,
-      stable_binary: "/Users/x/.every-free-api/bin/every-free-api",
+      stable_binary: "/Users/x/.tt-switch/bin/tt-switch",
       data_dir: null,
       claude_config_dir: null,
       codex_home: null,
@@ -884,7 +884,7 @@ describe("Settings", () => {
     expect(await screen.findByText(/随应用附带的 CLI/)).toBeInTheDocument()
     expect(screen.getByText("开发者与诊断信息")).toBeInTheDocument()
     expect(screen.getByLabelText("一次调用最多尝试")).toBeInTheDocument()
-    expect(screen.getByText(/客户端启动的副本: \/Users\/x\/.every-free-api\/bin\/every-free-api/)).toBeInTheDocument()
+    expect(screen.getByText(/客户端启动的副本: \/Users\/x\/.tt-switch\/bin\/tt-switch/)).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "在访达中打开数据目录" })).toBeInTheDocument()
     expect(screen.queryByText(/^node:/)).not.toBeInTheDocument()
   })
@@ -934,8 +934,8 @@ describe("Settings", () => {
     const user = userEvent.setup()
     settings()
     await user.click(await screen.findByRole("button", { name: /导出配置/ }))
-    await waitFor(() => expect(api.saveConfigExport).toHaveBeenCalledWith(expect.stringMatching(/^every-free-api-config-[\d-]+\.json$/)))
-    expect(await screen.findByText(/~\/Downloads\/every-free-api-config-.*文件里没有 Key/)).toBeInTheDocument()
+    await waitFor(() => expect(api.saveConfigExport).toHaveBeenCalledWith(expect.stringMatching(/^tt-switch-config-[\d-]+\.json$/)))
+    expect(await screen.findByText(/~\/Downloads\/tt-switch-config-.*文件里没有 Key/)).toBeInTheDocument()
   })
 
   it("previews an imported file's changes, then imports and names the backup", async () => {
@@ -950,7 +950,7 @@ describe("Settings", () => {
     expect(screen.getByText(/导入后需要重新填写 Key：treg/)).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "导入" }))
     await waitFor(() => expect(api.configImport).toHaveBeenCalledWith(text, false))
-    expect(await screen.findByText(/已备份到 ~\/.every-free-api\/backups\//)).toBeInTheDocument()
+    expect(await screen.findByText(/已备份到 ~\/.tt-switch\/backups\//)).toBeInTheDocument()
   })
 
   it("explains a bad file in Chinese and changes nothing", async () => {

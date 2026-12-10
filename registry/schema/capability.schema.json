@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://github.com/ezra/every-free-api/registry/schema/capability.schema.json",
-  "title": "Every Free API standard capability",
+  "$id": "https://github.com/ezrayfranklin-commits/tt-switch/registry/schema/capability.schema.json",
+  "title": "TT Switch standard capability",
   "type": "object",
   "required": ["id", "version", "title", "description", "sideEffect", "safeRetry", "cacheable", "input", "output", "implementations"],
   "additionalProperties": false,
@@ -12,7 +12,7 @@
     "title": { "type": "string", "minLength": 1 },
     "description": { "type": "string", "minLength": 1 },
     "keywords": { "type": "array", "items": { "type": "string" } },
-    "sideEffect": { "type": "boolean", "description": "true if a call changes state outside every-free-api (posts, sends, buys). Never auto-failover once dispatched." },
+    "sideEffect": { "type": "boolean", "description": "true if a call changes state outside tt-switch (posts, sends, buys). Never auto-failover once dispatched." },
     "safeRetry": { "type": "boolean", "description": "true if calling again (or calling another provider) after a failure cannot cause harm beyond the listed price." },
     "cacheable": { "type": "boolean", "description": "true if identical input may reuse a recent result." },
     "input": { "type": "object", "description": "Standard input JSON Schema (type object)." },

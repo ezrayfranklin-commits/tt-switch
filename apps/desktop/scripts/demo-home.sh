@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
 # Build an isolated, offline demo data dir for screenshots and manual testing.
-# Uses only Mock providers (no keys, no network, no money). Never touches ~/.every-free-api, ~/.claude.json,
+# Uses only Mock providers (no keys, no network, no money). Never touches ~/.tt-switch, ~/.claude.json,
 # ~/.codex or ~/.pi: every client config lives under the demo dir.
 #
 #   apps/desktop/scripts/demo-home.sh /tmp/as-demo
-#   HOME=/tmp/as-demo/home EVERY_FREE_API_HOME=/tmp/as-demo/as CLAUDE_CONFIG_DIR=/tmp/as-demo/claude \
+#   HOME=/tmp/as-demo/home TT_SWITCH_HOME=/tmp/as-demo/as CLAUDE_CONFIG_DIR=/tmp/as-demo/claude \
 #     CODEX_HOME=/tmp/as-demo/codex PI_CODING_AGENT_DIR=/tmp/as-demo/pi-agent npm run tauri dev
 #
-# EVERY_FREE_API_BIN=<standalone binary> runs that instead of `node dist/cli/index.js` (no Node needed).
+# TT_SWITCH_BIN=<standalone binary> runs that instead of `node dist/cli/index.js` (no Node needed).
 set -euo pipefail
 
 DIR="${1:?usage: demo-home.sh <empty dir>}"
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 CLI="$ROOT/dist/cli/index.js"
-BIN="${EVERY_FREE_API_BIN:-}"
+BIN="${TT_SWITCH_BIN:-}"
 [ -n "$BIN" ] || [ -f "$CLI" ] || { echo "build the CLI first: (cd $ROOT && npm run build)" >&2; exit 1; }
 
-export HOME="$DIR/home" EVERY_FREE_API_HOME="$DIR/as" CLAUDE_CONFIG_DIR="$DIR/claude" CODEX_HOME="$DIR/codex" PI_CODING_AGENT_DIR="$DIR/pi-agent"
-mkdir -p "$HOME" "$CLAUDE_CONFIG_DIR" "$CODEX_HOME" "$PI_CODING_AGENT_DIR" "$EVERY_FREE_API_HOME/registry/capabilities"
+export HOME="$DIR/home" TT_SWITCH_HOME="$DIR/as" CLAUDE_CONFIG_DIR="$DIR/claude" CODEX_HOME="$DIR/codex" PI_CODING_AGENT_DIR="$DIR/pi-agent"
+mkdir -p "$HOME" "$CLAUDE_CONFIG_DIR" "$CODEX_HOME" "$PI_CODING_AGENT_DIR" "$TT_SWITCH_HOME/registry/capabilities"
 as() { if [ -n "$BIN" ]; then "$BIN" "$@"; else node "$CLI" "$@"; fi; }
 
 as init --no-import >/dev/null
@@ -27,7 +27,7 @@ as provider set mock-paid --allow-paid --max-cost-usd 0.05 >/dev/null
 
 # Demo-only capability served by the Mock tools. Lives in this temp dir's local registry, not in the repo registry.
 # The second platform ("o11") is required by the two-platform rule; no o11 provider is configured, so it adds no candidate.
-cat >"$EVERY_FREE_API_HOME/registry/capabilities/demo.lookup.json" <<'JSON'
+cat >"$TT_SWITCH_HOME/registry/capabilities/demo.lookup.json" <<'JSON'
 {
   "id": "demo.lookup",
   "version": 1,

@@ -45,16 +45,16 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(external_navigation_plugin())
         .invoke_handler(tauri::generate_handler![
-            bridge::every_free_api,
-            bridge::every_free_api_stdin,
+            bridge::tt_switch,
+            bridge::tt_switch_stdin,
             bridge::open_data_dir,
             bridge::save_config_export,
             bridge::bridge_info
         ])
         .setup(|_| {
-            log::info!("Every Free API CLI: {:?}", bridge::resolve_cli());
-            // Clients installed from an older app version run ~/.every-free-api/bin/every-free-api; keep it current.
-            // Copies from before the rename (~/.agent-switch/bin/agent-switch) are left alone: `install` moves clients off them.
+            log::info!("TT Switch CLI: {:?}", bridge::resolve_cli());
+            // Clients installed from an older app version run ~/.tt-switch/bin/tt-switch; keep it current.
+            // Copies from before the renames (~/.every-free-api/bin/every-free-api, ~/.agent-switch/bin/agent-switch) are left alone: `install` moves clients off them.
             std::thread::spawn(bridge::refresh_stable_binary);
             Ok(())
         })

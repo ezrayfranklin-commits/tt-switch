@@ -1,9 +1,9 @@
 /**
  * Real tests: hit the network / real Claude Code. Off by default.
- *   npm run test:real            (sets EVERY_FREE_API_REAL_TESTS=1)
+ *   npm run test:real            (sets TT_SWITCH_REAL_TESTS=1)
  * None of these spend money: Treg catalog search is public and free, Claude Code's
  * `mcp list` only starts the server locally. Paid Treg calls need TREG_TOKEN *and*
- * EVERY_FREE_API_REAL_PAID=1 plus the user's explicit authorization.
+ * TT_SWITCH_REAL_PAID=1 plus the user's explicit authorization.
  */
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -13,8 +13,9 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { TregAdapter } from "../../src/adapters/treg.js";
 import { installServer } from "../../src/clients/claude-code.js";
+import { envSetting } from "../../src/core/fsutil.js";
 
-const REAL = process.env.EVERY_FREE_API_REAL_TESTS === "1";
+const REAL = envSetting("REAL_TESTS") === "1";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const CLI = path.join(ROOT, "dist/cli/index.js");
 
@@ -49,7 +50,7 @@ describe.skipIf(!REAL)("real: Treg public catalog (free, no token)", () => {
 });
 
 describe.skipIf(!REAL)("real: Claude Code accepts the installed server", () => {
-  it("`claude mcp list` connects to every-free-api (temp CLAUDE_CONFIG_DIR, real config untouched)", async () => {
+  it("`claude mcp list` connects to tt-switch (temp CLAUDE_CONFIG_DIR, real config untouched)", async () => {
     const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "as-real-cc-")));
     const claudeDir = path.join(tmp, "claude");
     const work = path.join(tmp, "work");
@@ -62,15 +63,15 @@ describe.skipIf(!REAL)("real: Claude Code accepts the installed server", () => {
     const out = await run("claude", ["mcp", "list"], {
       cwd: work,
       timeoutMs: 60_000,
-      env: { ...process.env, CLAUDE_CONFIG_DIR: claudeDir, EVERY_FREE_API_HOME: path.join(tmp, "as") },
+      env: { ...process.env, CLAUDE_CONFIG_DIR: claudeDir, TT_SWITCH_HOME: path.join(tmp, "as") },
     });
     fs.rmSync(tmp, { recursive: true, force: true });
     if (/spawn error/.test(out)) return expect.soft(out, "claude CLI not installed").toBe("");
-    expect(out).toMatch(/every-free-api:.*Connected/);
+    expect(out).toMatch(/tt-switch:.*Connected/);
   }, 90_000);
 });
 
-const PAID = REAL && process.env.EVERY_FREE_API_REAL_PAID === "1" && Boolean(process.env.TREG_TOKEN);
+const PAID = REAL && envSetting("REAL_PAID") === "1" && Boolean(process.env.TREG_TOKEN);
 describe.skipIf(!PAID)("real: Treg paid call (BLOCKED until the user authorizes)", () => {
   it("one cheap call with a $0.01 ceiling", async () => {
     const a = new TregAdapter({ id: "treg", token: process.env.TREG_TOKEN });

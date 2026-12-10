@@ -25,7 +25,7 @@ import {
   upsertProvider,
   validateProviderId,
 } from "../core/config.js";
-import { atomicWrite, backupFile, dataDir, ensureDir, HOME_ENV, LEGACY_HOME_ENV, listBackups, prepareDataDir } from "../core/fsutil.js";
+import { atomicWrite, backupFile, dataDir, ensureDir, envSetting, HOME_ENV, listBackups, prepareDataDir } from "../core/fsutil.js";
 import { redact, redactString } from "../core/redact.js";
 import { unroutableReason } from "../core/capabilities.js";
 import { toolDisabledReason } from "../core/policy.js";
@@ -123,7 +123,7 @@ function parsePairs(list: string[] | undefined): Record<string, string> {
 const collect = (v: string, prev: string[] = []) => [...prev, v];
 
 const strategyOption = () =>
-  new Option("--strategy <name>", "routing strategy (default: your setting, see `every-free-api strategy`)").choices([...STRATEGIES]);
+  new Option("--strategy <name>", "routing strategy (default: your setting, see `tt-switch strategy`)").choices([...STRATEGIES]);
 
 function parseUsd(v: string): number {
   const n = Number(v);
@@ -160,15 +160,15 @@ function printComparison(c: CapabilityComparison): void {
 
 /**
  * The command an MCP client should run to start this gateway. The Node path is one that survives Node
- * upgrades (see stableNodePath), unless `node` is given. A custom data dir (EVERY_FREE_API_HOME, or the old AGENT_SWITCH_HOME) is written into the
+ * upgrades (see stableNodePath), unless `node` is given. A custom data dir (TT_SWITCH_HOME, or an old-name EVERY_FREE_API_HOME / AGENT_SWITCH_HOME) is written into the
  * entry, because clients such as Codex do not pass their whole environment to MCP servers.
  *
  * The desktop app's standalone binary has no separate Node or script: the entry runs the copy that
- * `install` keeps in `<data dir>/bin/every-free-api` (see standalone.ts and ADR 0004).
+ * `install` keeps in `<data dir>/bin/tt-switch` (see standalone.ts and ADR 0004).
  */
 export function serveEntry(node?: string): ServeEntry {
   const env: Record<string, string> = {};
-  const home = process.env[HOME_ENV] || process.env[LEGACY_HOME_ENV];
+  const home = envSetting("HOME");
   if (home) env[HOME_ENV] = path.resolve(home); // always under the new name, even if set with the old one
   if (isStandalone()) {
     if (node) throw new Error("--node does not apply to the standalone binary, which has Node built in.");
@@ -183,7 +183,7 @@ export function serveEntry(node?: string): ServeEntry {
   return { command, args: [cli, "serve"], env };
 }
 
-/** " (replaced the old "agent-switch" entry)" when install/uninstall removed entries from before the rename (Agent Switch). */
+/** " (replaced the old "every-free-api" entry)" when install/uninstall removed entries from before a rename (Every Free API, Agent Switch). */
 const legacyNote = (keys: string[] | undefined, verb: string) => (keys?.length ? ` (${verb} the old ${keys.map((k) => `"${k}"`).join(", ")} entry)` : "");
 
 function printProvider(p: ProviderConfig): void {
@@ -196,17 +196,17 @@ function printProvider(p: ProviderConfig): void {
 
 export async function main(argv: string[]): Promise<void> {
   const program = new Command();
-  // Old data dir or env var from when the project was called Agent Switch: notices go to stderr (stdout is the MCP channel in serve mode).
+  // Old data dir or env var from when the project was called Every Free API or Agent Switch: notices go to stderr (stdout is the MCP channel in serve mode).
   for (const n of prepareDataDir()) logErr(n);
   program
-    .name("every-free-api")
-    .description("Every API, free first. One entry for your agents to search and call thousands of tools at the lowest cost. (Short alias: efapi)")
+    .name("tt-switch")
+    .description("Every API, free first. One entry for your agents to search and call thousands of tools at the lowest cost. (Short alias: ttsw)")
     .version("0.1.0");
 
   // ---- init
   program
     .command("init")
-    .description("Create ~/.every-free-api, add the mock provider and import Claude Code's MCP servers (first run)")
+    .description("Create ~/.tt-switch, add the mock provider and import Claude Code's MCP servers (first run)")
     .option("--no-import", "skip importing Claude Code MCP servers")
     .option("--mock-only", "only add the mock provider (implies --no-import)")
     .option("--project <dir>", "also import local/project-scope servers for this project")
@@ -232,7 +232,7 @@ export async function main(argv: string[]): Promise<void> {
       saveConfig(cfg);
       if (o.json) return printJson({ created: first, configPath: configPath(), addedMock, imported: rep.imported, skipped: rep.skipped });
       out(`${first ? "Created" : "Updated"} ${configPath()}`);
-      out("Next: every-free-api provider list | every-free-api install claude (or codex, pi)");
+      out("Next: tt-switch provider list | tt-switch install claude (or codex, pi)");
     });
 
   // ---- provider
@@ -262,7 +262,7 @@ export async function main(argv: string[]): Promise<void> {
     .option("--website <url>", "website link shown in the desktop app (default: the preset's homepage)")
     .option("--endpoint <url>", "override the preset endpoint")
     .option("--key-env <VAR>", "read the key from this environment variable at runtime")
-    .option("--key-stdin", "read the key from stdin and store it in ~/.every-free-api/secrets.json (0600)")
+    .option("--key-stdin", "read the key from stdin and store it in ~/.tt-switch/secrets.json (0600)")
     .option("--allow-paid", "authorize paid calls (needs --max-cost-usd)")
     .option("--max-cost-usd <usd>", "per-call USD ceiling", parseUsd)
     .option("--command <cmd>", "mcp: stdio command")
@@ -327,7 +327,7 @@ export async function main(argv: string[]): Promise<void> {
       if (o.json) return printJson({ provider: statusOf(p) });
       out(`Added provider "${id}" (${preset.kind}).`);
       if (preset.signupUrl && auth.type !== "store") out(`Key: ${describeSecretRef(auth)}. Get one at ${preset.signupUrl}`);
-      if (!p.authorization.allowPaid) out(`Paid calls are blocked until you run: every-free-api provider set ${id} --allow-paid --max-cost-usd <usd>`);
+      if (!p.authorization.allowPaid) out(`Paid calls are blocked until you run: tt-switch provider set ${id} --allow-paid --max-cost-usd <usd>`);
     });
 
   provider
@@ -337,7 +337,7 @@ export async function main(argv: string[]): Promise<void> {
     .action((o: { json?: boolean }) => {
       const cfg = loadConfig();
       if (o.json) return out(JSON.stringify(redact(cfg.providers), null, 2));
-      if (!cfg.providers.length) return out("No providers. Run: every-free-api init");
+      if (!cfg.providers.length) return out("No providers. Run: tt-switch init");
       cfg.providers.forEach(printProvider);
     });
 
@@ -355,7 +355,7 @@ export async function main(argv: string[]): Promise<void> {
         storage.close();
       }
       if (o.json) return printJson(rows);
-      if (!rows.length) return out("No providers. Run: every-free-api init");
+      if (!rows.length) return out("No providers. Run: tt-switch init");
       for (const r of rows) out(`${r.enabled ? "●" : "○"} ${r.id.padEnd(18)} key=${r.keyRef}${r.needsKey && !r.hasKey ? " (需要 Key / key required)" : ""} methods=${r.methods.join(",")}`);
     });
 
@@ -381,7 +381,7 @@ export async function main(argv: string[]): Promise<void> {
     .option("--notes <text>", 'free-text note shown in the desktop app ("" clears it)')
     .option("--website <url>", 'website link shown in the desktop app ("" goes back to the preset homepage)')
     .option("--endpoint <url>", "API endpoint (not for mcp providers)")
-    .option("--key-stdin", "replace the key: read it from stdin and store it in ~/.every-free-api/secrets.json (0600)")
+    .option("--key-stdin", "replace the key: read it from stdin and store it in ~/.tt-switch/secrets.json (0600)")
     .option("--key-env <VAR>", "read the key from this environment variable at runtime (removes a stored key)")
     .option("--clear-key", "remove the key (deletes a stored key)")
     .option("--secrets-stdin", 'mcp: replace env vars / headers with JSON from stdin: {"env": {...}, "headers": {...}}')
@@ -579,7 +579,7 @@ export async function main(argv: string[]): Promise<void> {
       for (const i of rep.imported) out(`${o.dryRun ? "would import" : "imported"} ${i.id} (${i.transport}, ${i.from})`);
       for (const s of rep.skipped) out(`skipped ${s.name}: ${s.reason}`);
       if (!rep.imported.length && !rep.skipped.length) out(`No MCP servers found in ${client.configFile()}.`);
-      if (rep.imported.length && !o.markFree) out("Billing of imported servers is unknown, so calls are blocked until you mark them: every-free-api provider set <id> --billing free");
+      if (rep.imported.length && !o.markFree) out("Billing of imported servers is unknown, so calls are blocked until you mark them: tt-switch provider set <id> --billing free");
     });
 
   program
@@ -641,7 +641,7 @@ export async function main(argv: string[]): Promise<void> {
       }
       const from = o.from ? path.resolve(o.from) : backups[0];
       if (!from) throw new Error(`No backups of ${client.configFile()} in ${backupsDir()}.`);
-      if (!backups.includes(from)) throw new Error(`${from} is not a ${client.label} backup in ${backupsDir()}. See: every-free-api restore ${client.id} --list`);
+      if (!backups.includes(from)) throw new Error(`${from} is not a ${client.label} backup in ${backupsDir()}. See: tt-switch restore ${client.id} --list`);
       const file = client.configFile();
       // Back up the current file too, so a restore can itself be undone.
       const current = backupFile(file, backupsDir(), { label: client.backupLabel() });
@@ -652,7 +652,7 @@ export async function main(argv: string[]): Promise<void> {
 
   program
     .command("clients")
-    .description("MCP clients (claude, codex, pi) and whether Every Free API is installed in each")
+    .description("MCP clients (claude, codex, pi) and whether TT Switch is installed in each")
     .option("--json", "JSON output")
     .action((o: { json?: boolean }) => {
       const rows = Object.values(CLIENTS).map((c) => {
@@ -663,7 +663,7 @@ export async function main(argv: string[]): Promise<void> {
           const user = c.read({}).filter((s) => s.scope === "user");
           const found = user.find((s) => s.name === SERVER_KEY);
           const entry = found ? { type: found.entry.type ?? null, command: found.entry.command ?? null, args: found.entry.args ?? [] } : null;
-          // Entries under the old name (Agent Switch); `install` replaces them, `uninstall` removes them.
+          // Entries under an old name (Every Free API, Agent Switch); `install` replaces them, `uninstall` removes them.
           const legacy = user.filter((s) => (LEGACY_SERVER_KEYS as readonly string[]).includes(s.name)).map((s) => s.name);
           return { ...base, installed: Boolean(found), entry, legacy, backups, error: null };
         } catch (e) {
@@ -672,7 +672,7 @@ export async function main(argv: string[]): Promise<void> {
       });
       if (o.json) return printJson(rows);
       for (const r of rows) {
-        const old = r.legacy.length ? `; old entry "${r.legacy.join('", "')}" found, run: every-free-api install ${r.id}` : "";
+        const old = r.legacy.length ? `; old entry "${r.legacy.join('", "')}" found, run: tt-switch install ${r.id}` : "";
         out(`${r.id.padEnd(8)} ${r.label.padEnd(12)} ${r.error ? `error: ${r.error}` : r.installed ? `installed (${r.file})` : "not installed"}${old}`);
       }
     });
@@ -1041,7 +1041,7 @@ export async function main(argv: string[]): Promise<void> {
             ? `Would replace ${configPath()} (${next.providers.length} providers).`
             : `Imported ${next.providers.length} provider(s) into ${configPath()}${backup ? ` (previous config saved as ${backup})` : ""}.`,
       );
-      if (missingKeys.length) out(`No stored key on this machine for: ${missingKeys.join(", ")}. Add with: every-free-api provider set <id> --key-stdin`);
+      if (missingKeys.length) out(`No stored key on this machine for: ${missingKeys.join(", ")}. Add with: tt-switch provider set <id> --key-stdin`);
     });
 
   // ---- serve

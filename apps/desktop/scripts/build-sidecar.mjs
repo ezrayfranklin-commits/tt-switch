@@ -1,14 +1,14 @@
 #!/usr/bin/env node
-// Build the standalone Every Free API CLI that the desktop app ships as a Tauri sidecar (ADR 0004).
+// Build the standalone TT Switch CLI that the desktop app ships as a Tauri sidecar (ADR 0004).
 //
 //   1. Bundle the compiled CLI (repo root dist/, run `npm run build` there first) into one ES module with esbuild.
 //   2. Download the official Node.js binary (darwin-arm64) from nodejs.org and check it against SHASUMS256.txt.
 //   3. Run that Node's own `--build-sea` to make a single executable application, with registry/ as assets.
-//   4. Ad-hoc sign it (required on Apple Silicon) and write src-tauri/binaries/every-free-api-aarch64-apple-darwin.
+//   4. Ad-hoc sign it (required on Apple Silicon) and write src-tauri/binaries/tt-switch-aarch64-apple-darwin.
 //
 // Usage: node scripts/build-sidecar.mjs   (on an Apple silicon Mac)
 // Apple silicon (arm64) only: Ezra decided on 2026-12-09 not to ship an Intel build (ADR 0004).
-// Offline after the first run: downloads are cached in ~/.cache/every-free-api-node.
+// Offline after the first run: downloads are cached in ~/.cache/tt-switch-node.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
@@ -25,11 +25,11 @@ const TRIPLE = "aarch64-apple-darwin";
 const desktop = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const root = path.resolve(desktop, "../..");
 const work = path.join(desktop, "build", "sidecar");
-const cache = path.join(os.homedir(), ".cache", "every-free-api-node");
+const cache = path.join(os.homedir(), ".cache", "tt-switch-node");
 const outDir = path.join(desktop, "src-tauri", "binaries");
-// Cache folder from before the rename to Every Free API (2026-12-10): reuse it instead of downloading again.
-const oldCache = path.join(os.homedir(), ".cache", "agent-switch-node");
-if (!fs.existsSync(cache) && fs.existsSync(oldCache)) fs.renameSync(oldCache, cache);
+// Cache folders from before the renames (Every Free API, before that Agent Switch): reuse one instead of downloading again.
+const oldCache = ["every-free-api-node", "agent-switch-node"].map((d) => path.join(os.homedir(), ".cache", d)).find((d) => fs.existsSync(d));
+if (!fs.existsSync(cache) && oldCache) fs.renameSync(oldCache, cache);
 
 if (process.platform !== "darwin" || process.arch !== ARCH) throw new Error("build the sidecar on an Apple silicon Mac (macOS arm64 only)");
 // `tauri build --target <triple>` passes the target to beforeBuildCommand as TAURI_ENV_TARGET_TRIPLE.
@@ -70,7 +70,7 @@ fs.mkdirSync(outDir, { recursive: true });
 
 // One ES module with every dependency inlined. CommonJS dependencies call require() for Node built-ins,
 // so give the bundle a real require.
-const bundle = path.join(work, "every-free-api.mjs");
+const bundle = path.join(work, "tt-switch.mjs");
 await build({
   entryPoints: [cli],
   bundle: true,
@@ -94,7 +94,7 @@ for (const f of fs.readdirSync(registry, { recursive: true })) {
 {
   // `--build-sea` needs Node >= 25.5, so the official Node builds its own single executable.
   const node = officialNode(ARCH);
-  const output = path.join(outDir, `every-free-api-${TRIPLE}`);
+  const output = path.join(outDir, `tt-switch-${TRIPLE}`);
   const config = path.join(work, `sea-${ARCH}.json`);
   fs.writeFileSync(
     config,

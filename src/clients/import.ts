@@ -39,7 +39,7 @@ export function importServers(cfg: AppConfig, found: FoundServer[], opts: { sour
   const report: ImportReport = { imported: [], skipped: [] };
   for (const f of found) {
     if (isOwnEntry(f.name, f.entry)) {
-      report.skipped.push({ name: f.name, reason: "this is Every Free API itself (or its old name, Agent Switch)" });
+      report.skipped.push({ name: f.name, reason: "this is TT Switch itself (or an old name: Every Free API, Agent Switch)" });
       continue;
     }
     if (f.entry.unsupported) {

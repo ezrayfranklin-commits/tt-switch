@@ -17,7 +17,7 @@ describe("parallel CLI processes", () => {
     env = {
       ...process.env,
       HOME: path.join(dir, "home"),
-      EVERY_FREE_API_HOME: path.join(dir, "as"),
+      TT_SWITCH_HOME: path.join(dir, "as"),
       CLAUDE_CONFIG_DIR: path.join(dir, "claude"),
       CODEX_HOME: path.join(dir, "codex"),
       PI_CODING_AGENT_DIR: path.join(dir, "pi"),
@@ -45,7 +45,7 @@ describe("parallel CLI processes", () => {
   it("a brand-new data dir survives parallel first reads", async () => {
     for (let round = 0; round < 5; round++) {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), "efa-fresh-"));
-      const fresh = { ...env, EVERY_FREE_API_HOME: path.join(dir, "as") };
+      const fresh = { ...env, TT_SWITCH_HOME: path.join(dir, "as") };
       const jobs: string[][] = [];
       for (let i = 0; i < 3; i++) jobs.push(["provider", "status", "--json"], ["strategy", "--json"], ["logs", "summary", "--window", "month", "--json"]);
       const results = await Promise.allSettled(jobs.map((a) => run("node", [CLI, ...a], { env: fresh })));

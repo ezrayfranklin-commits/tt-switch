@@ -21,7 +21,7 @@ function stateOf(c: ClientStatus): CapsuleState {
   return c.supported && c.configDirExists ? "detected" : "missing"
 }
 
-/** What to tell the user once Every Free API is in a client. */
+/** What to tell the user once TT Switch is in a client. */
 export const connectedText = (label: string) => `已接入 ${label}，重启 ${label} 后直接让它搜/调用工具即可。`
 
 const parentDir = (file: string) => shortPath(file.replace(/[\\/][^\\/]*$/, "") || file)
@@ -198,7 +198,7 @@ function Capsule({ client }: { client: ClientStatus }) {
                 </Button>
               </div>
               {confirmUninstall ? (
-                <p className="text-xs text-muted-foreground">只删除 {client.label} 配置里的 every-free-api 这一项，修改前自动备份。</p>
+                <p className="text-xs text-muted-foreground">只删除 {client.label} 配置里的 tt-switch 这一项，修改前自动备份。</p>
               ) : null}
             </>
           ) : state === "missing" ? (

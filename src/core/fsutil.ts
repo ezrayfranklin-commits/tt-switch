@@ -3,41 +3,71 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-/** Name used for the data folder, the binary copy and the MCP server key. */
-export const APP_ID = "every-free-api";
-export const HOME_ENV = "EVERY_FREE_API_HOME";
-/** Before 2026-12-10 the project was called Agent Switch. Still read, with a deprecation notice. */
-export const LEGACY_HOME_ENV = "AGENT_SWITCH_HOME";
-export const LEGACY_DIR_NAME = ".agent-switch";
+/** Name used for the data folder, the binary copy, the log database and the MCP server key. */
+export const APP_ID = "tt-switch";
+export const APP_NAME = "TT Switch";
+/** Prefix of every environment variable the project reads: TT_SWITCH_HOME, TT_SWITCH_REAL_TESTS, ... */
+export const ENV_PREFIX = "TT_SWITCH_";
+export const HOME_ENV = `${ENV_PREFIX}HOME`;
 
 /**
- * Local data directory: EVERY_FREE_API_HOME, else the deprecated AGENT_SWITCH_HOME, else ~/.every-free-api.
+ * Earlier names, newest first: Agent Switch until 2026-12-10 (ADR 0005), then Every Free API until the rename
+ * to TT Switch (ADR 0006). Their data folders are migrated once, their variables still read with a notice.
+ */
+export const LEGACY_NAMES = [
+  { name: "Every Free API", id: "every-free-api", envPrefix: "EVERY_FREE_API_" },
+  { name: "Agent Switch", id: "agent-switch", envPrefix: "AGENT_SWITCH_" },
+] as const;
+export const LEGACY_HOME_ENVS = LEGACY_NAMES.map((n) => `${n.envPrefix}HOME`);
+/** Log database names used before the rename, newest first. */
+export const LEGACY_DB_NAMES = LEGACY_NAMES.map((n) => `${n.id}.db`);
+
+/**
+ * Value of TT_SWITCH_<suffix>, else of the same variable under an earlier name (EVERY_FREE_API_<suffix>,
+ * then AGENT_SWITCH_<suffix>). Empty values count as unset.
+ */
+export function envSetting(suffix: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
+  for (const prefix of [ENV_PREFIX, ...LEGACY_NAMES.map((n) => n.envPrefix)]) {
+    const v = env[`${prefix}${suffix}`];
+    if (v) return v;
+  }
+  return undefined;
+}
+
+/**
+ * Local data directory: TT_SWITCH_HOME, else a deprecated EVERY_FREE_API_HOME / AGENT_SWITCH_HOME, else ~/.tt-switch.
  * Pure: never prints or copies anything (see prepareDataDir for that).
  */
 export function dataDir(env: NodeJS.ProcessEnv = process.env, home: string = os.homedir()): string {
-  return env[HOME_ENV] || env[LEGACY_HOME_ENV] || path.join(home, `.${APP_ID}`);
+  return envSetting("HOME", env) || path.join(home, `.${APP_ID}`);
 }
 
 /**
  * Run once at start-up. Returns one-line notices for stderr:
- *  - AGENT_SWITCH_HOME set without EVERY_FREE_API_HOME: it is still used, but deprecated.
- *  - No override, ~/.agent-switch exists and ~/.every-free-api does not: copy the old folder to the new
- *    one (the old one is left as it is). The old standalone binary in bin/ is not copied: clients that
- *    still point at it keep working, and `install` writes a new copy.
+ *  - An old-name variable (EVERY_FREE_API_HOME, AGENT_SWITCH_HOME) set without TT_SWITCH_HOME: it is still
+ *    used, but deprecated. Old-name variables next to TT_SWITCH_HOME are ignored.
+ *  - No override, ~/.tt-switch does not exist and ~/.every-free-api (else ~/.agent-switch) does: copy that
+ *    folder to ~/.tt-switch (the old one is left as it is). The old standalone binary in bin/ is not copied:
+ *    clients that still point at it keep working, and `install` writes a new copy.
  */
 export function prepareDataDir(env: NodeJS.ProcessEnv = process.env, home: string = os.homedir()): string[] {
   const notices: string[] = [];
+  const legacySet = LEGACY_HOME_ENVS.filter((k) => env[k]);
   if (env[HOME_ENV]) {
-    if (env[LEGACY_HOME_ENV]) notices.push(`${LEGACY_HOME_ENV} is ignored because ${HOME_ENV} is set.`);
+    for (const k of legacySet) notices.push(`${k} is ignored because ${HOME_ENV} is set.`);
     return notices;
   }
-  if (env[LEGACY_HOME_ENV]) {
-    notices.push(`${LEGACY_HOME_ENV} is deprecated; use ${HOME_ENV} instead (same value, ${env[LEGACY_HOME_ENV]}).`);
+  if (legacySet.length) {
+    const [used, ...ignored] = legacySet;
+    notices.push(`${used} is deprecated; use ${HOME_ENV} instead (same value, ${env[used]}).`);
+    for (const k of ignored) notices.push(`${k} is ignored because ${used} is set.`);
     return notices;
   }
-  const legacy = path.join(home, LEGACY_DIR_NAME);
   const target = dataDir(env, home);
-  if (fs.existsSync(target) || !fs.statSync(legacy, { throwIfNoEntry: false })?.isDirectory()) return notices;
+  if (fs.existsSync(target)) return notices;
+  const from = LEGACY_NAMES.find((n) => fs.statSync(path.join(home, `.${n.id}`), { throwIfNoEntry: false })?.isDirectory());
+  if (!from) return notices;
+  const legacy = path.join(home, `.${from.id}`);
   // Copy into a temp folder next to the target, then rename: another process starting at the same
   // time never sees a half-copied folder, and only one copy wins.
   const tmp = `${target}.migrating-${process.pid}-${randomBytes(4).toString("hex")}`;
@@ -47,10 +77,13 @@ export function prepareDataDir(env: NodeJS.ProcessEnv = process.env, home: strin
       preserveTimestamps: true,
       filter: (src) => path.relative(legacy, src) !== "bin",
     });
-    // The log database was named after the old project too.
-    for (const suffix of ["", "-wal", "-shm"]) {
-      const old = path.join(tmp, `agent-switch.db${suffix}`);
-      if (fs.existsSync(old)) fs.renameSync(old, path.join(tmp, `${APP_ID}.db${suffix}`));
+    // The log database was named after the old project too. Use the newest one the folder has.
+    const db = LEGACY_DB_NAMES.find((n) => fs.existsSync(path.join(tmp, n)));
+    if (db) {
+      for (const suffix of ["", "-wal", "-shm"]) {
+        const old = path.join(tmp, `${db}${suffix}`);
+        if (fs.existsSync(old)) fs.renameSync(old, path.join(tmp, `${APP_ID}.db${suffix}`));
+      }
     }
     fs.chmodSync(tmp, 0o700);
     fs.renameSync(tmp, target);
@@ -59,7 +92,9 @@ export function prepareDataDir(env: NodeJS.ProcessEnv = process.env, home: strin
     if (fs.existsSync(target)) return notices; // another process migrated first
     throw new Error(`Could not copy ${legacy} to ${target}: ${(e as Error).message}`);
   }
-  notices.push(`Agent Switch is now Every Free API: copied your data from ${legacy} to ${target} (the old folder was left unchanged). Run "every-free-api install <client>" again to point your agents at the new name.`);
+  notices.push(
+    `${from.name} is now ${APP_NAME}: copied your data from ${legacy} to ${target} (the old folder was left unchanged). Run "${APP_ID} install <client>" again to point your agents at the new name.`,
+  );
   return notices;
 }
 

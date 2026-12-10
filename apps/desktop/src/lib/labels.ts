@@ -231,16 +231,16 @@ export function logFixes(l: { status: string; code?: string | null }): LogFix[] 
   }
 }
 
-/** File name for an exported config, e.g. every-free-api-config-2026-12-11-1530.json (the bridge accepts only this shape). */
+/** File name for an exported config, e.g. tt-switch-config-2026-12-11-1530.json (the bridge accepts only this shape). */
 export function exportFileName(d = new Date()): string {
   const p = (n: number) => String(n).padStart(2, "0")
-  return `every-free-api-config-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`
+  return `tt-switch-config-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`
 }
 
 /** A failed config import in plain Chinese (the CLI's checks are in English). */
 export function importErrorText(message: string): string {
-  if (/not valid JSON/i.test(message)) return "这个文件不是有效的 JSON，可能不是 Every Free API 导出的配置。"
+  if (/not valid JSON/i.test(message)) return "这个文件不是有效的 JSON，可能不是 TT Switch 导出的配置。"
   if (/redacted value/i.test(message)) return "文件里有被打码的内容（***），请换成原来的值后再导入。"
-  if (/Invalid config|must be/i.test(message)) return "这不是有效的 Every Free API 配置文件，可能来自其他软件，或被改坏了。当前配置没有变化。"
+  if (/Invalid config|must be/i.test(message)) return "这不是有效的 TT Switch 配置文件，可能来自其他软件，或被改坏了。当前配置没有变化。"
   return "导入失败，当前配置没有变化。"
 }

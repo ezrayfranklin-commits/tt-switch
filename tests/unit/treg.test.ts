@@ -148,7 +148,7 @@ describe("treg adapter (mocked HTTP)", () => {
 
   it("no-token call hint points at provider set", async () => {
     const r = await new TregAdapter({ id: "treg-work", fetch: fakeFetch(router).fn }).callTool("scrapecreators.reddit.search.posts", { query: "x" }, {});
-    expect(r.error).toContain("every-free-api provider set treg-work --key-stdin");
+    expect(r.error).toContain("tt-switch provider set treg-work --key-stdin");
   });
 });
 

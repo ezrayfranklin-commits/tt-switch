@@ -48,7 +48,7 @@ beforeEach(() => {
   env = {
     PATH: process.env.PATH ?? "",
     HOME: home,
-    EVERY_FREE_API_HOME: path.join(home, ".every-free-api"),
+    TT_SWITCH_HOME: path.join(home, ".tt-switch"),
     CLAUDE_CONFIG_DIR: path.join(home, "claude"),
     CODEX_HOME: path.join(home, "codex"),
     PI_CODING_AGENT_DIR: path.join(home, "pi-agent"),
@@ -70,7 +70,7 @@ describe("per-tool switch through the MCP gateway (serve over stdio)", () => {
       const r = (await c.callTool({ name: "call_tool", arguments: { tool_id: "mock/echo", arguments: { text: "hi" } } })) as Text;
       expect(r.isError).toBe(true);
       expect(r.content[0].text).toMatch(/turned off by the user/);
-      const meta = JSON.parse(r.content.at(-1)!.text.replace("[every-free-api] ", ""));
+      const meta = JSON.parse(r.content.at(-1)!.text.replace("[tt-switch] ", ""));
       expect(meta).toMatchObject({ blocked: true, code: "disabled_by_user" });
     });
 

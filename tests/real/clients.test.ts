@@ -1,6 +1,6 @@
 /**
  * Real tests against the installed Codex and Pi CLIs. Off by default (npm run test:real).
- * Everything runs in temp CODEX_HOME / PI_CODING_AGENT_DIR / EVERY_FREE_API_HOME folders.
+ * Everything runs in temp CODEX_HOME / PI_CODING_AGENT_DIR / TT_SWITCH_HOME folders.
  * The real ~/.codex/config.toml and ~/.pi/agent/mcp.json are only stat'ed (never read) to prove they stay untouched.
  * No model is called, so nothing needs a login and nothing costs money.
  */
@@ -12,8 +12,9 @@ import { fileURLToPath } from "node:url";
 import { parse } from "@decimalturn/toml-patch";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { stableNodePath } from "../../src/clients/node-path.js";
+import { envSetting } from "../../src/core/fsutil.js";
 
-const REAL = process.env.EVERY_FREE_API_REAL_TESTS === "1";
+const REAL = envSetting("REAL_TESTS") === "1";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const CLI = path.join(ROOT, "dist/cli/index.js");
 const has = (bin: string) => spawnSync("sh", ["-c", `command -v ${bin}`]).status === 0;
@@ -46,7 +47,7 @@ beforeAll(() => {
   for (const d of ["codex", "pi", "work"]) fs.mkdirSync(path.join(tmp, d));
   env = {
     ...process.env,
-    EVERY_FREE_API_HOME: path.join(tmp, "as"),
+    TT_SWITCH_HOME: path.join(tmp, "as"),
     CODEX_HOME: path.join(tmp, "codex"),
     PI_CODING_AGENT_DIR: path.join(tmp, "pi"),
   };
@@ -57,21 +58,21 @@ afterAll(() => {
   expect(stamp(), "real ~/.codex/config.toml or ~/.pi/agent/mcp.json changed").toEqual(before);
 });
 
-describe.skipIf(!REAL || !has("codex"))("real: Codex sees and calls every-free-api (temp CODEX_HOME)", () => {
+describe.skipIf(!REAL || !has("codex"))("real: Codex sees and calls tt-switch (temp CODEX_HOME)", () => {
   it("install codex, then `codex mcp list --json` shows it; the official CLI keeps our entry when editing others", async () => {
     expect((await as("init", "--no-import")).code).toBe(0);
-    expect((await as("install", "codex")).out).toMatch(/Installed "every-free-api"/);
+    expect((await as("install", "codex")).out).toMatch(/Installed "tt-switch"/);
     const list = JSON.parse((await run("codex", ["mcp", "list", "--json"])).out);
     expect(list).toContainEqual(
-      expect.objectContaining({ name: "every-free-api", enabled: true, transport: expect.objectContaining({ type: "stdio", command: stableNodePath() }) }),
+      expect.objectContaining({ name: "tt-switch", enabled: true, transport: expect.objectContaining({ type: "stdio", command: stableNodePath() }) }),
     );
     // Codex's own add/remove of another server must leave ours alone.
     expect((await run("codex", ["mcp", "add", "other", "--", "echo", "hi"])).code).toBe(0);
     expect((await run("codex", ["mcp", "remove", "other"])).code).toBe(0);
-    expect(parse(fs.readFileSync(path.join(tmp, "codex", "config.toml"), "utf8")).mcp_servers["every-free-api"]).toMatchObject({ args: [CLI, "serve"] });
+    expect(parse(fs.readFileSync(path.join(tmp, "codex", "config.toml"), "utf8")).mcp_servers["tt-switch"]).toMatchObject({ args: [CLI, "serve"] });
   }, 120_000);
 
-  it("Codex app-server connects and calls mock/echo through every-free-api (no model, no login)", async () => {
+  it("Codex app-server connects and calls mock/echo through tt-switch (no model, no login)", async () => {
     const p = spawn("codex", ["app-server"], { env, cwd: path.join(tmp, "work"), stdio: ["pipe", "pipe", "pipe"] });
     let buf = "";
     let next = 0;
@@ -96,10 +97,10 @@ describe.skipIf(!REAL || !has("codex"))("real: Codex sees and calls every-free-a
         p.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
       });
     try {
-      await req("initialize", { clientInfo: { name: "every-free-api-test", version: "0" }, capabilities: null });
+      await req("initialize", { clientInfo: { name: "tt-switch-test", version: "0" }, capabilities: null });
       p.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "initialized" })}\n`);
-      const status = await req<{ data: Array<{ name: string; tools: Record<string, unknown> }> }>("mcpServerStatus/list", { serverName: "every-free-api" });
-      expect(Object.keys(status.result!.data.find((s) => s.name === "every-free-api")!.tools).sort()).toEqual([
+      const status = await req<{ data: Array<{ name: string; tools: Record<string, unknown> }> }>("mcpServerStatus/list", { serverName: "tt-switch" });
+      expect(Object.keys(status.result!.data.find((s) => s.name === "tt-switch")!.tools).sort()).toEqual([
         "call_tool",
         "describe_tool",
         "list_providers",
@@ -108,7 +109,7 @@ describe.skipIf(!REAL || !has("codex"))("real: Codex sees and calls every-free-a
       const thread = await req<{ thread: { id: string } }>("thread/start", { cwd: path.join(tmp, "work") });
       const call = await req<{ content: Array<{ text: string }>; isError: boolean }>("mcpServer/tool/call", {
         threadId: thread.result!.thread.id,
-        server: "every-free-api",
+        server: "tt-switch",
         tool: "call_tool",
         arguments: { tool_id: "mock/echo", arguments: { text: "hello from codex" } },
       });
@@ -120,13 +121,13 @@ describe.skipIf(!REAL || !has("codex"))("real: Codex sees and calls every-free-a
   }, 120_000);
 });
 
-describe.skipIf(!REAL || !has("pi"))("real: Pi sees and connects every-free-api (temp PI_CODING_AGENT_DIR)", () => {
+describe.skipIf(!REAL || !has("pi"))("real: Pi sees and connects tt-switch (temp PI_CODING_AGENT_DIR)", () => {
   it("install pi, then `pi mcp list --json` reports it connected with 4 tools", async () => {
     await as("init", "--no-import");
-    expect((await as("install", "pi")).out).toMatch(/Installed "every-free-api"/);
+    expect((await as("install", "pi")).out).toMatch(/Installed "tt-switch"/);
     const r = await run("pi", ["mcp", "list", "--json"], 90_000);
     expect(r.code).toBe(0);
-    const server = JSON.parse(r.out).servers.find((s: { name: string }) => s.name === "every-free-api");
+    const server = JSON.parse(r.out).servers.find((s: { name: string }) => s.name === "tt-switch");
     expect(server).toMatchObject({ state: "connected", scope: "global" });
     expect(server.tools.sort()).toEqual(["call_tool", "describe_tool", "list_providers", "search_tools"]);
   }, 120_000);
@@ -135,9 +136,9 @@ describe.skipIf(!REAL || !has("pi"))("real: Pi sees and connects every-free-api 
     expect((await run("pi", ["mcp", "add", "other", "--", "echo", "hi"])).code).toBe(0);
     expect((await run("pi", ["mcp", "remove", "other"])).code).toBe(0);
     const file = path.join(tmp, "pi", "mcp.json");
-    expect(JSON.parse(fs.readFileSync(file, "utf8")).mcpServers["every-free-api"]).toMatchObject({ args: [CLI, "serve"] });
+    expect(JSON.parse(fs.readFileSync(file, "utf8")).mcpServers["tt-switch"]).toMatchObject({ args: [CLI, "serve"] });
     expect((await as("uninstall", "pi")).out).toMatch(/Removed/);
     const r = await run("pi", ["mcp", "list", "--json"], 90_000);
-    expect(JSON.parse(r.out).servers.map((s: { name: string }) => s.name)).not.toContain("every-free-api");
+    expect(JSON.parse(r.out).servers.map((s: { name: string }) => s.name)).not.toContain("tt-switch");
   }, 120_000);
 });

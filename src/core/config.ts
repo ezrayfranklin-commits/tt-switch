@@ -1,16 +1,20 @@
 import fs from "node:fs";
 import path from "node:path";
-import { APP_ID, atomicWrite, dataDir, readJson } from "./fsutil.js";
+import { APP_ID, atomicWrite, dataDir, LEGACY_DB_NAMES, readJson } from "./fsutil.js";
 import { registerSecret } from "./redact.js";
 import type { AppConfig, ProviderConfig, SecretRef } from "./types.js";
 
 export const configPath = () => path.join(dataDir(), "config.json");
 export const secretsPath = () => path.join(dataDir(), "secrets.json");
-/** Log database. A folder set with EVERY_FREE_API_HOME / AGENT_SWITCH_HOME that only has the old name keeps using it. */
+/**
+ * Log database. A folder set through the environment that only has a database under an earlier name
+ * (every-free-api.db, agent-switch.db) keeps using it instead of starting an empty one.
+ */
 export const dbPath = () => {
   const next = path.join(dataDir(), `${APP_ID}.db`);
-  const legacy = path.join(dataDir(), "agent-switch.db");
-  return !fs.existsSync(next) && fs.existsSync(legacy) ? legacy : next;
+  if (fs.existsSync(next)) return next;
+  const legacy = LEGACY_DB_NAMES.map((n) => path.join(dataDir(), n)).find((p) => fs.existsSync(p));
+  return legacy ?? next;
 };
 export const backupsDir = () => path.join(dataDir(), "backups");
 
@@ -32,7 +36,7 @@ export function saveConfig(cfg: AppConfig): void {
 
 export function getProvider(cfg: AppConfig, id: string): ProviderConfig {
   const p = cfg.providers.find((x) => x.id === id);
-  if (!p) throw new Error(`Unknown provider "${id}". Run: every-free-api provider list`);
+  if (!p) throw new Error(`Unknown provider "${id}". Run: tt-switch provider list`);
   return p;
 }
 

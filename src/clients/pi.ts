@@ -64,12 +64,12 @@ export function normalizePiEntry(raw: unknown): McpServerEntry {
     e.type = "http";
     e.url = raw.url;
     e.headers = stringMap(raw.headers);
-    if (raw.oauth !== undefined || raw.auth !== undefined) e.unsupported = "uses Pi OAuth or provider-token auth, which Every Free API cannot reuse";
+    if (raw.oauth !== undefined || raw.auth !== undefined) e.unsupported = "uses Pi OAuth or provider-token auth, which TT Switch cannot reuse";
   } else {
     e.unsupported = "project override without command or url";
   }
   if (!e.unsupported && (usesExpansion(e.env) || usesExpansion(e.headers)))
-    e.unsupported = "env or header values use ${NAME} or !command, which Every Free API does not expand";
+    e.unsupported = "env or header values use ${NAME} or !command, which TT Switch does not expand";
   if (raw.enabled === false) e.enabled = false;
   return e;
 }
@@ -128,7 +128,7 @@ function update(mutate: (prev: unknown) => Record<string, unknown> | null | fals
   throw new Error(`${file} kept changing while writing; try again with Pi closed.`);
 }
 
-/** Add or update our entry; an old "agent-switch" entry is removed in the same write and its extra keys kept. */
+/** Add or update our entry; an old "every-free-api" or "agent-switch" entry is removed in the same write and its extra keys kept. */
 export function installPiServer(serve: ServeEntry, opts: WriteOptions): WriteResult {
   return update((prev) => {
     const next = piEntry(serve, prev);
@@ -136,7 +136,7 @@ export function installPiServer(serve: ServeEntry, opts: WriteOptions): WriteRes
   }, opts);
 }
 
-/** Remove our entry and any old "agent-switch" entry. */
+/** Remove our entry and any old "every-free-api" or "agent-switch" entry. */
 export function uninstallPiServer(opts: WriteOptions): WriteResult {
   return update((prev) => (prev === undefined ? false : null), opts);
 }

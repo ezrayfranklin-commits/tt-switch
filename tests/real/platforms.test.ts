@@ -9,8 +9,9 @@ import { MonidAdapter } from "../../src/adapters/monid.js";
 import { O11Adapter } from "../../src/adapters/o11.js";
 import { PricedMcpAdapter, TOOLROUTER_MCP_RULES } from "../../src/adapters/priced-mcp.js";
 import { ToolRouterAdapter } from "../../src/adapters/toolrouter.js";
+import { envSetting } from "../../src/core/fsutil.js";
 
-const REAL = process.env.EVERY_FREE_API_REAL_TESTS === "1";
+const REAL = envSetting("REAL_TESTS") === "1";
 
 describe.skipIf(!REAL)("real: Monid public catalog (free, no key)", () => {
   it("finds the free sft Reddit search tool with an official $0 price", async () => {
@@ -20,7 +21,7 @@ describe.skipIf(!REAL)("real: Monid public catalog (free, no key)", () => {
     const d = await a.describeTool("sft/free/reddit/search");
     expect(d?.billing).toMatchObject({ value: "free", source: "official-live" });
     expect(d?.price.value?.usd).toBe(0);
-    expect(await a.describeTool("sft/does-not-exist-every-free-api")).toBeNull();
+    expect(await a.describeTool("sft/does-not-exist-tt-switch")).toBeNull();
     expect(await a.testConnection()).toMatchObject({ ok: true, details: { keyConfigured: false } });
   }, 60_000);
 });
@@ -51,7 +52,7 @@ describe.skipIf(!REAL)("real: ToolRouter public catalog and MCP list (free, no k
     }
     const d = await a.describeTool(tools[0].name);
     expect(d?.name).toBe(tools[0].name);
-    expect(await a.describeTool("no-such-tool-every-free-api/x")).toBeNull();
+    expect(await a.describeTool("no-such-tool-tt-switch/x")).toBeNull();
   }, 60_000);
 
   it("official MCP: tools/list works unauthenticated and the allowlist hides account/key/payment tools", async () => {

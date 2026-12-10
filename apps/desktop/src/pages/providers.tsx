@@ -581,7 +581,7 @@ function BalanceBlock({
               已用：<span className="text-foreground">{(spentUsd ?? 0).toFixed(2)}</span>
             </span>
           </TooltipTrigger>
-          <TooltipContent>本月经 Every Free API 调用花掉的金额</TooltipContent>
+          <TooltipContent>本月经 TT Switch 调用花掉的金额</TooltipContent>
         </Tooltip>
         {balance?.error ? (
           <Tooltip>

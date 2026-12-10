@@ -25,7 +25,7 @@ describe("comparison text", () => {
       expect(CANDIDATE_STATUS[status]?.label).toMatch(/[\u4e00-\u9fff]/)
       const why = candidateReason(c, { strategy: "free-first", budget: route.budget })
       expect(why).toMatch(/[\u4e00-\u9fff]/)
-      expect(why).not.toMatch(/every-free-api|--|provider set/)
+      expect(why).not.toMatch(/tt-switch|--|provider set/)
     }
   })
 
@@ -91,9 +91,9 @@ describe("log rows (phase 4)", () => {
   })
 
   it("names exports the way the bridge accepts and translates import errors", () => {
-    expect(exportFileName(new Date(2026, 11, 1, 9, 5))).toBe("every-free-api-config-2026-12-01-0905.json")
+    expect(exportFileName(new Date(2026, 11, 1, 9, 5))).toBe("tt-switch-config-2026-12-01-0905.json")
     expect(importErrorText("Config is not valid JSON")).toContain("不是有效的 JSON")
-    expect(importErrorText("Invalid config:\n  - version must be 1")).toContain("不是有效的 Every Free API 配置文件")
+    expect(importErrorText("Invalid config:\n  - version must be 1")).toContain("不是有效的 TT Switch 配置文件")
     expect(importErrorText('providers[0]: contains a redacted value ("***")')).toContain("***")
   })
 })

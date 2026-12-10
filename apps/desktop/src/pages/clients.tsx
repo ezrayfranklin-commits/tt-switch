@@ -228,7 +228,7 @@ function ClientCard({ client, onChanged, hasUsableProvider }: { client: ClientSt
         {legacy.length && !client.error ? (
           <Alert>
             <AlertDescription>
-              {`发现改名前的旧条目 ${legacy.join("、")}（Agent Switch）。${installed ? "卸载会一并删除它" : "一键安装会替换它"}，修改前先备份。`}
+              {`发现改名前的旧条目 ${legacy.join("、")}。${installed ? "卸载会一并删除它" : "一键安装会替换它"}，修改前先备份。`}
             </AlertDescription>
           </Alert>
         ) : null}
@@ -253,12 +253,12 @@ function ClientCard({ client, onChanged, hasUsableProvider }: { client: ClientSt
           <AlertDialogContent>
             <AlertDialogHeader>
               <AlertDialogTitle>
-                {installed ? `从 ${client.label} 卸载 Every Free API？` : `安装 Every Free API 到 ${client.label}？`}
+                {installed ? `从 ${client.label} 卸载 TT Switch？` : `安装 TT Switch 到 ${client.label}？`}
               </AlertDialogTitle>
               <AlertDialogDescription>
                 {installed
-                  ? `会从 ${shortPath(client.file)} 删除 every-free-api${legacy.length ? ` 和旧条目 ${legacy.join("、")}` : " 这一项"}，修改前先备份。`
-                  : `会在 ${shortPath(client.file)} 添加 every-free-api MCP 服务${legacy.length ? `，替换旧条目 ${legacy.join("、")}` : ""}，修改前先备份，其他配置不动。`}
+                  ? `会从 ${shortPath(client.file)} 删除 tt-switch${legacy.length ? ` 和旧条目 ${legacy.join("、")}` : " 这一项"}，修改前先备份。`
+                  : `会在 ${shortPath(client.file)} 添加 tt-switch MCP 服务${legacy.length ? `，替换旧条目 ${legacy.join("、")}` : ""}，修改前先备份，其他配置不动。`}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
@@ -286,7 +286,7 @@ export function ClientsPage() {
   return (
     <Page
       title="客户端"
-      description="把 Every Free API 作为 MCP 服务装进 Claude Code、Codex 和 Pi。装好后 Agent 通过 search_tools / call_tool 使用所有供应商。"
+      description="把 TT Switch 作为 MCP 服务装进 Claude Code、Codex 和 Pi。装好后 Agent 通过 search_tools / call_tool 使用所有供应商。"
       actions={<ReloadButton onClick={q.reload} loading={q.loading} />}
     >
       <QueryState loading={q.loading} error={q.error} hasData={q.data != null}>

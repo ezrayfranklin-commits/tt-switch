@@ -87,7 +87,7 @@ function updateUserServers(
   throw new Error(`${file} kept changing while writing; try again with Claude Code closed.`);
 }
 
-/** Add or update our entry; an old "agent-switch" entry is removed in the same write. */
+/** Add or update our entry; an old "every-free-api" or "agent-switch" entry is removed in the same write. */
 export function installServer(entry: ClaudeServerEntry, opts: WriteOptions): WriteResult {
   return updateUserServers((servers) => {
     if (JSON.stringify(servers[SERVER_KEY]) === JSON.stringify(entry)) return false;
@@ -96,7 +96,7 @@ export function installServer(entry: ClaudeServerEntry, opts: WriteOptions): Wri
   }, opts);
 }
 
-/** Remove our entry and any old "agent-switch" entry. */
+/** Remove our entry and any old "every-free-api" or "agent-switch" entry. */
 export function uninstallServer(opts: WriteOptions): WriteResult {
   return updateUserServers((servers) => {
     if (!(SERVER_KEY in servers)) return false;

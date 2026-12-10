@@ -161,7 +161,7 @@ export class TregAdapter implements ProviderAdapter {
 
   private async getJson<T>(path: string): Promise<T> {
     const res = await this.fetchFn(this.base + path, {
-      headers: { accept: "application/json", "user-agent": "every-free-api/0.1" },
+      headers: { accept: "application/json", "user-agent": "tt-switch/0.1" },
       signal: AbortSignal.timeout(this.timeoutMs),
     });
     const text = await res.text();
@@ -210,7 +210,7 @@ export class TregAdapter implements ProviderAdapter {
     const headers: Record<string, string> = {
       "X-Treg-Token": this.token,
       accept: "application/json",
-      "user-agent": "every-free-api/0.1",
+      "user-agent": "tt-switch/0.1",
     };
     // Per-call USD ceiling; treg refuses with 402 route_max_cost (no charge) if the reserve exceeds it.
     if (opts.maxCostUsd != null) headers["X-Treg-Route-Max-Cost"] = String(opts.maxCostUsd);

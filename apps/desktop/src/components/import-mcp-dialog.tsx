@@ -28,7 +28,7 @@ import { shortPath } from "@/lib/paths"
 export const CLIENT_LABEL: Record<ClientId, string> = { claude: "Claude Code", codex: "Codex", pi: "Pi" }
 
 const SKIP_REASON: Array<[RegExp, string]> = [
-  [/Every Free API itself/i, "这是 Every Free API 自己"],
+  [/TT Switch itself/i, "这是 TT Switch 自己"],
   [/not found in/i, "配置文件里没有找到"],
   [/not supported/i, "暂不支持这种连接方式"],
 ]

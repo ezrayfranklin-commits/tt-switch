@@ -6,7 +6,7 @@ import type { CallResult, Sourced, TestResult } from "../core/types.js";
 export type FetchFn = typeof fetch;
 
 export const MAX_RESULT_CHARS = 100_000;
-export const USER_AGENT = "every-free-api/0.1";
+export const USER_AGENT = "tt-switch/0.1";
 const JSON_TYPES = new Set(["string", "number", "integer", "boolean", "array", "object"]);
 
 /** Parameter shape used by Treg and o11 contracts: `{type, required, note, enum, example}`. */
@@ -94,7 +94,7 @@ export function isNotFound(e: unknown): boolean {
 
 /** The provider already exists, so the fix is `provider set <id>` (not `provider add`, which would fail). */
 export function missingKey(provider: string): string {
-  return `No API key configured for provider "${provider}". The user can add one with: every-free-api provider set ${provider} --key-stdin`;
+  return `No API key configured for provider "${provider}". The user can add one with: tt-switch provider set ${provider} --key-stdin`;
 }
 
 /** True for an HTTP 401: the provider rejected the key. */

@@ -67,7 +67,7 @@ export function normalizeCodexEntry(raw: unknown): McpServerEntry {
     e.headers = stringMap(raw.http_headers);
     if (raw.bearer_token_env_var !== undefined || raw.env_http_headers !== undefined)
       e.unsupported = "auth comes from environment variables (bearer_token_env_var / env_http_headers); add it with `provider add` instead";
-    if (raw.http_headers_helper !== undefined) e.unsupported = "headers come from http_headers_helper, which Every Free API does not run";
+    if (raw.http_headers_helper !== undefined) e.unsupported = "headers come from http_headers_helper, which TT Switch does not run";
   }
   if (raw.enabled === false) e.enabled = false;
   return e;
@@ -95,7 +95,7 @@ function codexEntry(serve: ServeEntry, prev: unknown): Record<string, unknown> {
   return next;
 }
 
-/** `[mcp_servers.every-free-api]` as its own table, like `codex mcp add` writes it. */
+/** `[mcp_servers.tt-switch]` as its own table, like `codex mcp add` writes it. */
 function renderSection(entry: Record<string, unknown>): string {
   const { env, ...rest } = entry;
   let s = `[mcp_servers.${SERVER_KEY}]\n${stringify(rest)}`;
@@ -105,7 +105,7 @@ function renderSection(entry: Record<string, unknown>): string {
 
 /**
  * Text of a Codex config with `servers[SERVER_KEY]` set to `entry` (or removed when null), and the tables
- * named in `remove` (old "agent-switch" entries) dropped. Throws if the result would not round-trip.
+ * named in `remove` (old "every-free-api" / "agent-switch" entries) dropped. Throws if the result would not round-trip.
  */
 export function editCodexToml(text: string, entry: Record<string, unknown> | null, remove: readonly string[] = []): string {
   const data = text.trim() ? (parse(text) as Record<string, unknown>) : {};
@@ -167,7 +167,7 @@ function update(mutate: (prev: unknown) => Record<string, unknown> | null | fals
   throw new Error(`${file} kept changing while writing; try again with Codex closed.`);
 }
 
-/** Add or update our entry; an old "agent-switch" table is removed in the same write and its extra keys kept. */
+/** Add or update our entry; an old "every-free-api" or "agent-switch" table is removed in the same write and its extra keys kept. */
 export function installCodexServer(serve: ServeEntry, opts: WriteOptions): WriteResult {
   return update((prev) => {
     const next = codexEntry(serve, prev);
@@ -175,7 +175,7 @@ export function installCodexServer(serve: ServeEntry, opts: WriteOptions): Write
   }, opts);
 }
 
-/** Remove our entry and any old "agent-switch" table. */
+/** Remove our entry and any old "every-free-api" or "agent-switch" table. */
 export function uninstallCodexServer(opts: WriteOptions): WriteResult {
   return update((prev) => (prev === undefined ? false : null), opts);
 }

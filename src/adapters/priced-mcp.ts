@@ -38,7 +38,7 @@ export class PricedMcpAdapter implements ProviderAdapter {
   capabilities(): ProviderCapabilities {
     return {
       methods: ["listTools", "callTool", "testConnection", ...(this.opts.getBalance ? (["getBalance"] as const) : [])],
-      defaultBilling: { value: "unknown", source: "unknown", note: "set per tool by every-free-api rules" },
+      defaultBilling: { value: "unknown", source: "unknown", note: "set per tool by tt-switch rules" },
     };
   }
 
@@ -58,7 +58,7 @@ export class PricedMcpAdapter implements ProviderAdapter {
   }
 
   async callTool(name: string, args: Record<string, unknown>, opts: CallOptions): Promise<CallResult> {
-    if (!Object.hasOwn(this.opts.rules, name)) return errorResult(`tool "${name}" of ${this.id} is not exposed by Every Free API (account, key or payment tools are hidden)`);
+    if (!Object.hasOwn(this.opts.rules, name)) return errorResult(`tool "${name}" of ${this.id} is not exposed by TT Switch (account, key or payment tools are hidden)`);
     const finalArgs = this.opts.prepareArgs ? this.opts.prepareArgs(name, args, opts) : args;
     return this.opts.upstream.callTool!(name, finalArgs, opts);
   }
@@ -86,7 +86,7 @@ export class PricedMcpAdapter implements ProviderAdapter {
   }
 }
 
-const TR_READ = "every-free-api rule: ToolRouter catalog/account read, no charge documented";
+const TR_READ = "tt-switch rule: ToolRouter catalog/account read, no charge documented";
 const TR_RUN = "runs a catalog skill; price depends on the skill and ToolRouter has no per-call cost ceiling";
 
 /** Allowlist for https://api.toolrouter.com/mcp (tools/list probed 2026-12-09). */

@@ -304,7 +304,7 @@ export function SettingsPage() {
   }
 
   return (
-    <Page title="设置" description="路由策略、预算、配置备份和外观。修改直接写入 Every Free API 的配置文件。">
+    <Page title="设置" description="路由策略、预算、配置备份和外观。修改直接写入 TT Switch 的配置文件。">
       <Card>
         <CardHeader>
           <CardTitle>路由策略</CardTitle>
@@ -391,7 +391,7 @@ export function SettingsPage() {
                   <div className="text-sm font-medium">开发者与诊断信息</div>
                   <p className="text-xs text-muted-foreground">
                     {bridge.data.mode === "standalone"
-                      ? "桌面应用调用随应用附带的 CLI（内置 Node，无需另装），读取和修改配置（every-free-api … --json）。"
+                      ? "桌面应用调用随应用附带的 CLI（内置 Node，无需另装），读取和修改配置（tt-switch … --json）。"
                       : "开发模式：桌面应用通过仓库里的 CLI 读取和修改配置（node dist/cli/index.js … --json）。"}
                   </p>
                   <div className="space-y-1 font-mono text-xs break-all text-muted-foreground">
@@ -400,7 +400,7 @@ export function SettingsPage() {
                       cli: {bridge.data.cli} {bridge.data.cli_exists ? "" : "（不存在，请先在仓库根目录 npm run build）"}
                     </div>
                     {bridge.data.stable_binary ? <div>客户端启动的副本: {bridge.data.stable_binary}</div> : null}
-                    <div>EVERY_FREE_API_HOME: {bridge.data.data_dir ?? "~/.every-free-api（默认）"}</div>
+                    <div>TT_SWITCH_HOME: {bridge.data.data_dir ?? "~/.tt-switch（默认）"}</div>
                     <div>CLAUDE_CONFIG_DIR: {bridge.data.claude_config_dir ?? "~（默认）"}</div>
                     <div>CODEX_HOME: {bridge.data.codex_home ?? "~/.codex（默认）"}</div>
                     <div>PI_CODING_AGENT_DIR: {bridge.data.pi_dir ?? "~/.pi/agent（默认）"}</div>

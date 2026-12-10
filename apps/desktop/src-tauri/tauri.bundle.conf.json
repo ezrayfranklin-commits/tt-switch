@@ -4,7 +4,7 @@
   },
   "bundle": {
     "externalBin": [
-      "binaries/every-free-api"
+      "binaries/tt-switch"
     ],
     "resources": {
       "binaries/NODE-LICENSE.txt": "NODE-LICENSE.txt"

@@ -32,7 +32,7 @@ beforeEach(() => {
   env = {
     PATH: process.env.PATH,
     HOME: home,
-    EVERY_FREE_API_HOME: path.join(home, ".every-free-api"),
+    TT_SWITCH_HOME: path.join(home, ".tt-switch"),
     CLAUDE_CONFIG_DIR: path.join(home, "claude"),
     CODEX_HOME: path.join(home, "codex"),
     PI_CODING_AGENT_DIR: path.join(home, "pi-agent"),
@@ -107,7 +107,7 @@ describe("CLI --json outputs used by the desktop app", () => {
   it("provider add/set/remove with keys from stdin and env (keys never printed)", () => {
     const added = json(["provider", "add", "treg", "--key-stdin", "--endpoint", "http://127.0.0.1:9"], KEY + "\n");
     expect(added.provider).toMatchObject({ id: "treg", kind: "treg", needsKey: true, hasKey: true, keySource: "store", keyHint: "••••7f2a", canBalance: true });
-    const secrets = path.join(home, ".every-free-api", "secrets.json");
+    const secrets = path.join(home, ".tt-switch", "secrets.json");
     expect(fs.statSync(secrets).mode & 0o777).toBe(0o600);
     expect(JSON.parse(fs.readFileSync(secrets, "utf8"))["provider:treg:key"]).toBe(KEY);
 
@@ -149,7 +149,7 @@ describe("CLI --json outputs used by the desktop app", () => {
     // The catalog search fails first on a dead endpoint; the no-key path is covered in tests/unit/treg.test.ts.
     expect(r.status).toBe("network_error");
     const b = run(["provider", "balance", "treg", "--json"]);
-    expect(b.stdout + b.stderr).toContain("every-free-api provider set treg --key-stdin");
+    expect(b.stdout + b.stderr).toContain("tt-switch provider set treg --key-stdin");
   });
 
   it("per-tool switches: provider tools, search, describe and call", () => {
@@ -230,7 +230,7 @@ describe("CLI --json outputs used by the desktop app", () => {
 
 /** A local capability served by Mock's free weather tool, so two Mock providers compete for it offline. */
 function addLookupCapability() {
-  const dir = path.join(env.EVERY_FREE_API_HOME!, "registry", "capabilities");
+  const dir = path.join(env.TT_SWITCH_HOME!, "registry", "capabilities");
   fs.mkdirSync(dir, { recursive: true });
   const both = (tool: string) => ({ tool, verification: "contract", evidence: "test" });
   fs.writeFileSync(
@@ -291,7 +291,7 @@ describe("Settings page: route order, export and import (design 0001 phase 4)", 
         { name: "X-Team", hint: "••••e_42" },
       ],
     });
-    const home = env.EVERY_FREE_API_HOME!;
+    const home = env.TT_SWITCH_HOME!;
     expect(fs.readFileSync(path.join(home, "config.json"), "utf8")).not.toContain(key);
     expect(fs.statSync(path.join(home, "secrets.json")).mode & 0o777).toBe(0o600);
     expect(json(["provider", "status"]).find((p: { id: string }) => p.id === "mock").upstreamHints).toBeNull();
@@ -337,7 +337,7 @@ describe("Settings page: route order, export and import (design 0001 phase 4)", 
     const preview = json(["config", "import", "--stdin", "--dry-run"], text);
     expect(preview).toMatchObject({ changed: true, dryRun: true, backup: null });
     expect(preview.diff).toEqual({ providersAdded: ["mock-c"], providersRemoved: ["mock-b"], providersChanged: ["mock"], routingChanged: true, budgetChanged: false });
-    const backups = path.join(env.EVERY_FREE_API_HOME!, "backups");
+    const backups = path.join(env.TT_SWITCH_HOME!, "backups");
     const count = () => (fs.existsSync(backups) ? fs.readdirSync(backups).filter((f) => f.startsWith("config.json")).length : 0);
     expect(count()).toBe(0);
 

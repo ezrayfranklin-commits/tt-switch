@@ -79,7 +79,7 @@ export const PRESETS: Preset[] = [
     kind: "toolrouter",
     defaultId: "toolrouter",
     name: "ToolRouter",
-    description: "430 tools / 1,800+ skills. Free skills run; paid skills have no listed price, so Every Free API blocks them.",
+    description: "430 tools / 1,800+ skills. Free skills run; paid skills have no listed price, so TT Switch blocks them.",
     endpoint: "https://api.toolrouter.com",
     authMethod: "header Authorization: Bearer tr_live_...",
     keyEnv: "TOOLROUTER_API_KEY",
@@ -102,7 +102,7 @@ export const PRESETS: Preset[] = [
     defaultId: "mcp",
     name: "MCP server",
     description: "Any MCP server (stdio command, Streamable HTTP or SSE URL).",
-    authMethod: "env vars (stdio) or HTTP headers, stored in ~/.every-free-api/secrets.json",
+    authMethod: "env vars (stdio) or HTTP headers, stored in ~/.tt-switch/secrets.json",
     docsUrl: "https://modelcontextprotocol.io",
   },
 ];

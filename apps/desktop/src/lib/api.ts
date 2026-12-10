@@ -1,8 +1,8 @@
 import { invoke, isTauri } from "@tauri-apps/api/core"
 
 /**
- * Data access for the desktop app. Every call runs the Every Free API CLI with `--json`
- * through the Rust `every_free_api` command (src-tauri/src/bridge.rs). No core logic lives here.
+ * Data access for the desktop app. Every call runs the TT Switch CLI with `--json`
+ * through the Rust `tt_switch` command (src-tauri/src/bridge.rs). No core logic lives here.
  * Shapes mirror the CLI output; see tests/integration/cli-json.test.ts in the repo root.
  */
 
@@ -131,7 +131,7 @@ export interface ClientStatus {
   /** null when the config file could not be read; see `error`. */
   installed: boolean | null
   entry: { type: string | null; command: string | null; args: string[] } | null
-  /** Entries under the old name ("agent-switch", before the rename to Every Free API). install replaces them, uninstall removes them. */
+  /** Entries under an old name ("every-free-api" or "agent-switch", from before the renames). install replaces them, uninstall removes them. */
   legacy?: string[]
   /** Number of backups install/uninstall/restore made of this client's config file. */
   backups: number
@@ -145,7 +145,7 @@ export interface ClientWriteResult {
   file: string
   changed: boolean
   backup: string | null
-  /** Old "agent-switch" entries this write removed. */
+  /** Old "every-free-api" / "agent-switch" entries this write removed. */
   removedLegacy?: string[]
 }
 
@@ -358,7 +358,7 @@ export interface BridgeInfo {
   node: string | null
   cli: string
   cli_exists: boolean
-  /** Copy that `install` points MCP clients at (<data dir>/bin/every-free-api). */
+  /** Copy that `install` points MCP clients at (<data dir>/bin/tt-switch). */
   stable_binary: string | null
   data_dir: string | null
   claude_config_dir: string | null
@@ -368,21 +368,21 @@ export interface BridgeInfo {
 
 export class NotInDesktopError extends Error {
   constructor() {
-    super("请在 Every Free API 桌面应用中打开")
+    super("请在 TT Switch 桌面应用中打开")
   }
 }
 
-/** Run `every-free-api <args> --json` and parse the result. */
+/** Run `tt-switch <args> --json` and parse the result. */
 export async function cli<T>(args: string[]): Promise<T> {
   if (!isTauri()) throw new NotInDesktopError()
-  const raw = await invoke<string>("every_free_api", { args })
+  const raw = await invoke<string>("tt_switch", { args })
   return JSON.parse(raw) as T
 }
 
 /** Same, with `stdin` written to the CLI's standard input (keys and other secrets; never in `args`). */
 export async function cliStdin<T>(args: string[], stdin: string): Promise<T> {
   if (!isTauri()) throw new NotInDesktopError()
-  const raw = await invoke<string>("every_free_api_stdin", { args, stdin })
+  const raw = await invoke<string>("tt_switch_stdin", { args, stdin })
   return JSON.parse(raw) as T
 }
 

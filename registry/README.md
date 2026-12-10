@@ -1,6 +1,6 @@
 # Capability registry
 
-Standard capabilities that Every Free API can route across providers. Design: [ADR-0002](../docs/adr/0002-capabilities-and-routing.md).
+Standard capabilities that TT Switch can route across providers. Design: [ADR-0002](../docs/adr/0002-capabilities-and-routing.md).
 
 - `capabilities/<id>.json`: one capability, validated by `schema/capability.schema.json`.
 - `excluded.json`: tools that look similar but were left out, with the reason.

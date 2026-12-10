@@ -3,7 +3,7 @@
 
 Used when the native Tauri window cannot be captured (for example, the Mac screen is locked).
 The page is the production build (apps/desktop/dist). A stand-in for the Tauri IPC answers
-`invoke("every_free_api", {args})` by running `node dist/cli/index.js <args> --json`, the same
+`invoke("tt_switch", {args})` by running `node dist/cli/index.js <args> --json`, the same
 command the Rust bridge runs, against the isolated demo data from scripts/demo-home.sh.
 
   apps/desktop/scripts/demo-home.sh /tmp/as-demo
@@ -90,7 +90,7 @@ replies: list[str] = []
 # Every CLI argument list the page asked for (the key must only ever travel on stdin).
 argvs: list[str] = []
 # Every config location points into the demo dir; the real ~/.claude.json, ~/.codex and ~/.pi are never read.
-env = {**os.environ, "HOME": str(demo / "home"), "EVERY_FREE_API_HOME": str(demo / "as"), "CLAUDE_CONFIG_DIR": str(demo / "claude"),
+env = {**os.environ, "HOME": str(demo / "home"), "TT_SWITCH_HOME": str(demo / "as"), "CLAUDE_CONFIG_DIR": str(demo / "claude"),
        "CODEX_HOME": str(demo / "codex"), "PI_CODING_AGENT_DIR": str(demo / "pi-agent")}
 
 
@@ -106,12 +106,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         cmd, args = body.get("cmd"), body.get("args") or {}
         if cmd == "bridge_info":
             res = {"node": "node", "cli": str(CLI), "cli_exists": CLI.exists(),
-                   "data_dir": env["EVERY_FREE_API_HOME"], "claude_config_dir": env["CLAUDE_CONFIG_DIR"]}
+                   "data_dir": env["TT_SWITCH_HOME"], "claude_config_dir": env["CLAUDE_CONFIG_DIR"]}
             return self.reply(200, json.dumps(res))
         if cmd == "save_config_export":
             # Same as the Rust command: `config export` written to ~/Downloads/<name> (here the demo HOME).
             name = args.get("name", "")
-            if not name.startswith("every-free-api-config-") or "/" in name:
+            if not name.startswith("tt-switch-config-") or "/" in name:
                 return self.reply(400, json.dumps("bad name"))
             p = subprocess.run(["node", str(CLI), "config", "export"], env=env, capture_output=True, text=True, timeout=60)
             replies.append(p.stdout + p.stderr)
@@ -122,9 +122,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         argv = args.get("args", [])
         argvs.append(json.dumps(argv))
         stdin = None
-        if cmd == "every_free_api_stdin" and walk and tuple(argv[:2]) in STDIN_ALLOWED:
+        if cmd == "tt_switch_stdin" and walk and tuple(argv[:2]) in STDIN_ALLOWED:
             stdin = args.get("stdin", "")
-        elif cmd != "every_free_api" or not argv or argv[0] not in allowed or any("stdin" in a for a in argv):
+        elif cmd != "tt_switch" or not argv or argv[0] not in allowed or any("stdin" in a for a in argv):
             return self.reply(400, json.dumps(f"not allowed: {argv}"))
         elif argv[0] == "call" and "--free-only" not in argv:
             return self.reply(400, json.dumps(f"not allowed: {argv}"))
@@ -264,7 +264,7 @@ def phase3(browser):
     ctx = browser.new_context(viewport={"width": 1280, "height": 860}, device_scale_factor=2, color_scheme="light")
     ctx.add_init_script(IPC)
     ctx.add_init_script("localStorage.setItem('theme', 'light')")
-    ctx.add_init_script("localStorage.setItem('every-free-api.guide.dismissed', '1')")
+    ctx.add_init_script("localStorage.setItem('tt-switch.guide.dismissed', '1')")
     page = ctx.new_page()
     page.on("pageerror", lambda e: print("pageerror:", e, file=sys.stderr))
 
@@ -362,7 +362,7 @@ def phase4(browser):
     import datetime
     import sqlite3
     now = datetime.datetime.now(datetime.timezone.utc)
-    db = sqlite3.connect(demo / "as/every-free-api.db")
+    db = sqlite3.connect(demo / "as/tt-switch.db")
     rows = []
     for back, (ok, err, blk, cost) in enumerate([(3, 0, 1, 0.04), (5, 1, 0, 0.08), (2, 0, 2, 0), (4, 1, 1, 0.12), (6, 0, 0, 0.04)], start=1):
         day = now - datetime.timedelta(days=back)
@@ -385,7 +385,7 @@ def phase4(browser):
     ctx = browser.new_context(viewport={"width": 1280, "height": 900}, device_scale_factor=2, color_scheme="light")
     ctx.add_init_script(IPC)
     ctx.add_init_script("localStorage.setItem('theme', 'light')")
-    ctx.add_init_script("localStorage.setItem('every-free-api.guide.dismissed', '1')")
+    ctx.add_init_script("localStorage.setItem('tt-switch.guide.dismissed', '1')")
     page = ctx.new_page()
     page.on("pageerror", lambda e: print("pageerror:", e, file=sys.stderr))
 
@@ -418,7 +418,7 @@ def phase4(browser):
     page.get_by_role("button", name="导出配置").click()
     page.get_by_text("配置已导出").wait_for()
     shot("02-settings-exported")
-    exported = next((demo / "home/Downloads").glob("every-free-api-config-*.json"))
+    exported = next((demo / "home/Downloads").glob("tt-switch-config-*.json"))
     text = exported.read_text()
     if FAKE_KEY in text or "efa-fake" in text:
         sys.exit("exported config contains the fake key")
@@ -482,7 +482,7 @@ def ccstyle(browser):
     ctx = browser.new_context(viewport={"width": 1280, "height": 820}, device_scale_factor=2, color_scheme="light")
     ctx.add_init_script(IPC)
     ctx.add_init_script("localStorage.setItem('theme', 'light')")
-    ctx.add_init_script("localStorage.setItem('every-free-api.guide.dismissed', '1')")
+    ctx.add_init_script("localStorage.setItem('tt-switch.guide.dismissed', '1')")
     page = ctx.new_page()
     page.on("pageerror", lambda e: print("pageerror:", e, file=sys.stderr))
 
@@ -568,7 +568,7 @@ def ccstyle(browser):
         except OSError:
             pass
     draw.text((pad, 24), "CC Switch（参考，main-zh.png）", fill="black", font=font)
-    draw.text((left.width + pad * 2, 24), "Every Free API（本次改版）", fill="black", font=font)
+    draw.text((left.width + pad * 2, 24), "TT Switch（本次改版）", fill="black", font=font)
     path = out / "ccstyle-compare.png"
     canvas.save(path)
     print(path)
@@ -586,7 +586,7 @@ def custom(browser):
     ctx = browser.new_context(viewport={"width": 1280, "height": 1000}, device_scale_factor=2, color_scheme="light")
     ctx.add_init_script(IPC)
     ctx.add_init_script("localStorage.setItem('theme', 'light')")
-    ctx.add_init_script("localStorage.setItem('every-free-api.guide.dismissed', '1')")
+    ctx.add_init_script("localStorage.setItem('tt-switch.guide.dismissed', '1')")
     page = ctx.new_page()
     page.on("pageerror", lambda e: print("pageerror:", e, file=sys.stderr))
 
@@ -809,7 +809,7 @@ with sync_playwright() as pw:
         ctx = browser.new_context(viewport={"width": 1280, "height": 820}, device_scale_factor=2, color_scheme=theme)
         ctx.add_init_script(IPC)
         ctx.add_init_script(f"localStorage.setItem('theme', '{theme}')")
-        ctx.add_init_script("localStorage.setItem('every-free-api.guide.dismissed', '1')")
+        ctx.add_init_script("localStorage.setItem('tt-switch.guide.dismissed', '1')")
         page = ctx.new_page()
         page.on("pageerror", lambda e: print("pageerror:", e, file=sys.stderr))
         for name, route, extra in SHOTS:

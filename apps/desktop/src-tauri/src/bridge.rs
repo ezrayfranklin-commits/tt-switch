@@ -1,4 +1,4 @@
-//! Bridge to the Every Free API core. The desktop app never reimplements core logic: every
+//! Bridge to the TT Switch core. The desktop app never reimplements core logic: every
 //! command runs the CLI with `--json` and returns its stdout. Release builds run the standalone CLI
 //! bundled in the app (a Node single executable application, Tauri sidecar); debug builds prefer the
 //! repo checkout (`node dist/cli/index.js`). See docs/adr/0004-desktop-app.md.
@@ -45,10 +45,10 @@ const ALLOWED: &[&[&str]] = &[
     &["logs"],
 ];
 
-/// Commands that may get stdin through `every_free_api_stdin` (keys, MCP env/headers, a config file).
+/// Commands that may get stdin through `tt_switch_stdin` (keys, MCP env/headers, a config file).
 const STDIN_ALLOWED: &[&[&str]] = &[&["provider", "add"], &["provider", "set"], &["config", "import"]];
 
-/// Flags that make the CLI read stdin. Only `every_free_api_stdin` may pass them.
+/// Flags that make the CLI read stdin. Only `tt_switch_stdin` may pass them.
 const STDIN_FLAGS: &[&str] = &["--key-stdin", "--secrets-stdin", "--stdin"];
 
 /// Flags that would put a secret into argv (visible in `ps`). The app sends secrets on stdin instead.
@@ -92,7 +92,7 @@ fn is_free_only_call(args: &[String]) -> bool {
     free_only == 1
 }
 
-/// Allowed from `every_free_api` (no stdin): a known command, no `--json` (the bridge adds it),
+/// Allowed from `tt_switch` (no stdin): a known command, no `--json` (the bridge adds it),
 /// no stdin flag (the child would read an empty stdin), no secret in argv.
 pub fn is_allowed(args: &[String]) -> bool {
     (has_prefix(args, ALLOWED) || is_free_only_call(args))
@@ -102,7 +102,7 @@ pub fn is_allowed(args: &[String]) -> bool {
         && !uses_flag(args, DENIED_FLAGS)
 }
 
-/// Allowed from `every_free_api_stdin`: one of the stdin commands with exactly one stdin flag.
+/// Allowed from `tt_switch_stdin`: one of the stdin commands with exactly one stdin flag.
 pub fn is_allowed_stdin(args: &[String]) -> bool {
     has_prefix(args, STDIN_ALLOWED)
         && !args.iter().any(|a| a == "--json")
@@ -119,7 +119,7 @@ fn log_name(args: &[String]) -> String {
 /// How the bridge starts the CLI.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Cli {
-    /// Standalone binary with Node built in (the app's sidecar, or any `EVERY_FREE_API_CLI` that is not a .js file).
+    /// Standalone binary with Node built in (the app's sidecar, or any `TT_SWITCH_CLI` that is not a .js file).
     Standalone(PathBuf),
     /// `node <script>`: the repo checkout during development.
     Node { node: PathBuf, script: PathBuf },
@@ -145,10 +145,10 @@ impl Cli {
     }
 }
 
-/// The sidecar Tauri copies next to the app executable (`Every Free API.app/Contents/MacOS/every-free-api`).
+/// The sidecar Tauri copies next to the app executable (`TT Switch.app/Contents/MacOS/tt-switch`).
 pub fn sidecar_path() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
-    Some(exe.parent()?.join("every-free-api"))
+    Some(exe.parent()?.join("tt-switch"))
 }
 
 /// The CLI checkout this app was built from.
@@ -156,12 +156,12 @@ pub fn repo_cli_path() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../dist/cli/index.js")
 }
 
-/// Which CLI to run. `EVERY_FREE_API_CLI` (or the old `AGENT_SWITCH_CLI`) wins (a `.js` file runs with Node, anything else directly).
+/// Which CLI to run. `TT_SWITCH_CLI` (or the old `EVERY_FREE_API_CLI` / `AGENT_SWITCH_CLI`) wins (a `.js` file runs with Node, anything else directly).
 /// Release builds then use the bundled sidecar, so no Node is needed; debug builds use the repo
 /// checkout when it is built, so CLI changes show up without rebuilding the sidecar.
 pub fn resolve_cli() -> Cli {
     pick_cli(
-        env_with_legacy("EVERY_FREE_API_CLI", "AGENT_SWITCH_CLI").map(PathBuf::from),
+        env_setting("CLI").map(PathBuf::from),
         sidecar_path().filter(|p| p.is_file()),
         repo_cli_path(),
         cfg!(debug_assertions),
@@ -179,25 +179,34 @@ fn pick_cli(over: Option<PathBuf>, sidecar: Option<PathBuf>, repo: PathBuf, pref
     }
 }
 
-/// Environment variable under its current name, else under the name from before the rename to
-/// Every Free API (2026-12-10, was Agent Switch). The CLI prints the deprecation notice.
-fn env_with_legacy(name: &str, legacy: &str) -> Option<std::ffi::OsString> {
-    std::env::var_os(name).or_else(|| std::env::var_os(legacy))
+/// Prefixes of the environment variables, current name first, then the names from before the
+/// renames (Every Free API, before that Agent Switch; ADR 0005 and 0006). Same order as `envSetting` in fsutil.ts.
+const ENV_PREFIXES: [&str; 3] = ["TT_SWITCH_", "EVERY_FREE_API_", "AGENT_SWITCH_"];
+
+/// `TT_SWITCH_<suffix>`, else the same variable under an old name. Empty values count as unset.
+/// The CLI prints the deprecation notice.
+fn env_setting(suffix: &str) -> Option<std::ffi::OsString> {
+    env_setting_from(|k| std::env::var_os(k), suffix)
 }
 
-/// Data dir set through the environment, same rule as the CLI: `EVERY_FREE_API_HOME`, else the deprecated `AGENT_SWITCH_HOME`.
+fn env_setting_from(get: impl Fn(&str) -> Option<std::ffi::OsString>, suffix: &str) -> Option<std::ffi::OsString> {
+    ENV_PREFIXES.iter().find_map(|p| get(&format!("{p}{suffix}")).filter(|v| !v.is_empty()))
+}
+
+/// Data dir set through the environment, same rule as the CLI: `TT_SWITCH_HOME`, else the deprecated
+/// `EVERY_FREE_API_HOME`, then `AGENT_SWITCH_HOME`.
 fn data_dir_env() -> Option<PathBuf> {
-    env_with_legacy("EVERY_FREE_API_HOME", "AGENT_SWITCH_HOME").map(PathBuf::from)
+    env_setting("HOME").map(PathBuf::from)
 }
 
-/// Every Free API data dir: the one set through the environment, else `~/.every-free-api`.
+/// TT Switch data dir: the one set through the environment, else `~/.tt-switch`.
 fn data_dir() -> Option<PathBuf> {
-    data_dir_env().or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".every-free-api")))
+    data_dir_env().or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".tt-switch")))
 }
 
 /// The copy MCP clients run (`install` writes this path into their configs; see standalone.ts).
 pub fn stable_binary_path() -> Option<PathBuf> {
-    data_dir().map(|d| d.join("bin").join("every-free-api"))
+    data_dir().map(|d| d.join("bin").join("tt-switch"))
 }
 
 /// Same rule as `syncBinary` in src/clients/standalone.ts: copy when size or mtime (whole seconds) differ, via a temp
@@ -212,7 +221,7 @@ pub fn sync_binary(source: &Path, dest: &Path) -> std::io::Result<bool> {
     }
     let dir = dest.parent().ok_or_else(|| std::io::Error::other("no parent dir"))?;
     fs::create_dir_all(dir)?;
-    let tmp = dir.join(format!(".every-free-api.tmp-{}", std::process::id()));
+    let tmp = dir.join(format!(".tt-switch.tmp-{}", std::process::id()));
     let result = (|| {
         use std::os::unix::fs::PermissionsExt;
         let mut out = fs::File::create(&tmp)?;
@@ -245,7 +254,7 @@ pub fn refresh_stable_binary() {
 
 /// Node binary. Apps started from Finder get a minimal PATH, so check the usual install locations.
 pub fn node_path() -> PathBuf {
-    if let Some(p) = env_with_legacy("EVERY_FREE_API_NODE", "AGENT_SWITCH_NODE") {
+    if let Some(p) = env_setting("NODE") {
         return PathBuf::from(p);
     }
     for c in ["/opt/homebrew/bin/node", "/usr/local/bin/node"] {
@@ -292,7 +301,7 @@ pub fn bridge_info() -> BridgeInfo {
 /// Run one allowed CLI command with `--json` and return stdout. Errors carry the CLI's stderr
 /// (already redacted by the CLI).
 #[tauri::command]
-pub async fn every_free_api(args: Vec<String>) -> Result<String, String> {
+pub async fn tt_switch(args: Vec<String>) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let started = std::time::Instant::now();
         let r = run_cli(&args);
@@ -306,7 +315,7 @@ pub async fn every_free_api(args: Vec<String>) -> Result<String, String> {
 /// Run `provider add`, `provider set` or `config import` with a secret (or a config file) on stdin.
 /// The secret never goes into argv or a log line: stdin is written to the child and closed.
 #[tauri::command]
-pub async fn every_free_api_stdin(args: Vec<String>, stdin: String) -> Result<String, String> {
+pub async fn tt_switch_stdin(args: Vec<String>, stdin: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let started = std::time::Instant::now();
         let r = run_cli_stdin_with(&resolve_cli(), &args, &stdin);
@@ -325,7 +334,7 @@ fn log_result(args: &[String], r: &Result<String, String>, started: std::time::I
     }
 }
 
-/// Open the data dir (`EVERY_FREE_API_HOME`, else `~/.every-free-api`) in Finder. Returns its path.
+/// Open the data dir (`TT_SWITCH_HOME`, else `~/.tt-switch`) in Finder. Returns its path.
 #[tauri::command]
 pub fn open_data_dir(app: tauri::AppHandle) -> Result<String, String> {
     use tauri_plugin_opener::OpenerExt;
@@ -337,10 +346,10 @@ pub fn open_data_dir(app: tauri::AppHandle) -> Result<String, String> {
     Ok(shown)
 }
 
-/// File name the app may give an exported config: `every-free-api-config-<digits and dashes>.json`.
+/// File name the app may give an exported config: `tt-switch-config-<digits and dashes>.json`.
 /// Nothing else, so the name can never point outside the Downloads folder.
 pub fn valid_export_name(name: &str) -> bool {
-    name.strip_prefix("every-free-api-config-")
+    name.strip_prefix("tt-switch-config-")
         .and_then(|r| r.strip_suffix(".json"))
         .is_some_and(|stamp| !stamp.is_empty() && stamp.chars().all(|c| c.is_ascii_digit() || c == '-'))
 }
@@ -381,8 +390,8 @@ pub async fn save_config_export(name: String) -> Result<String, String> {
     .map_err(|e| e.to_string())?
 }
 
-/// Blocking body of `every_free_api`. Inherits the app's environment
-/// (EVERY_FREE_API_HOME, CLAUDE_CONFIG_DIR, CODEX_HOME, PI_CODING_AGENT_DIR).
+/// Blocking body of `tt_switch`. Inherits the app's environment
+/// (TT_SWITCH_HOME, CLAUDE_CONFIG_DIR, CODEX_HOME, PI_CODING_AGENT_DIR).
 pub fn run_cli(args: &[String]) -> Result<String, String> {
     run_cli_with(&resolve_cli(), args)
 }
@@ -399,7 +408,7 @@ pub fn run_cli_with(cli: &Cli, args: &[String]) -> Result<String, String> {
         .env("NO_COLOR", "1")
         .stdin(Stdio::null())
         .output()
-        .map_err(|e| format!("could not start the Every Free API CLI: {e}"))?;
+        .map_err(|e| format!("could not start the TT Switch CLI: {e}"))?;
     finish(out)
 }
 
@@ -417,12 +426,12 @@ pub fn run_cli_stdin_with(cli: &Cli, args: &[String], stdin: &str) -> Result<Str
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("could not start the Every Free API CLI: {e}"))?;
+        .map_err(|e| format!("could not start the TT Switch CLI: {e}"))?;
     // Write from another thread so a child that fills stdout first cannot deadlock us; dropping the pipe closes stdin.
     let mut pipe = child.stdin.take().ok_or("could not open the CLI's stdin")?;
     let input = stdin.as_bytes().to_vec();
     let writer = std::thread::spawn(move || pipe.write_all(&input));
-    let out = child.wait_with_output().map_err(|e| format!("Every Free API CLI failed: {e}"))?;
+    let out = child.wait_with_output().map_err(|e| format!("TT Switch CLI failed: {e}"))?;
     // A child that exits before reading everything gives a broken pipe; its own exit status explains why.
     let _ = writer.join();
     finish(out)
@@ -433,7 +442,7 @@ fn check_cli(cli: &Cli) -> Result<(), String> {
         return Ok(());
     }
     Err(format!(
-        "Every Free API CLI not found at {}. Run `npm run build` in the repo root or set EVERY_FREE_API_CLI.",
+        "TT Switch CLI not found at {}. Run `npm run build` in the repo root or set TT_SWITCH_CLI.",
         cli.path().display()
     ))
 }
@@ -457,16 +466,31 @@ mod tests {
     }
 
     #[test]
+    fn env_settings_fall_back_to_old_names() {
+        use std::collections::HashMap;
+        use std::ffi::OsString;
+        let read = |vars: &[(&str, &str)], suffix: &str| {
+            let m: HashMap<String, OsString> = vars.iter().map(|(k, v)| (k.to_string(), OsString::from(v))).collect();
+            env_setting_from(|k| m.get(k).cloned(), suffix)
+        };
+        assert_eq!(read(&[], "HOME"), None);
+        assert_eq!(read(&[("AGENT_SWITCH_HOME", "/older")], "HOME"), Some("/older".into()));
+        assert_eq!(read(&[("EVERY_FREE_API_HOME", "/old"), ("AGENT_SWITCH_HOME", "/older")], "HOME"), Some("/old".into()));
+        assert_eq!(read(&[("TT_SWITCH_HOME", "/new"), ("EVERY_FREE_API_HOME", "/old")], "HOME"), Some("/new".into()));
+        assert_eq!(read(&[("TT_SWITCH_CLI", ""), ("EVERY_FREE_API_CLI", "/x")], "CLI"), Some("/x".into()));
+    }
+
+    #[test]
     fn export_file_names_and_writes() {
-        assert!(valid_export_name("every-free-api-config-2026-12-11-1530.json"));
-        for bad in ["../x.json", "every-free-api-config-.json", "every-free-api-config-1/../../x.json", "every-free-api-config-1.json.sh", "config.json"] {
+        assert!(valid_export_name("tt-switch-config-2026-12-11-1530.json"));
+        for bad in ["../x.json", "tt-switch-config-.json", "tt-switch-config-1/../../x.json", "tt-switch-config-1.json.sh", "config.json"] {
             assert!(!valid_export_name(bad), "{bad}");
         }
         let dir = std::env::temp_dir().join(format!("efa-export-{}", std::process::id()));
-        let a = write_export(&dir, "every-free-api-config-1.json", "{}").unwrap();
-        let b = write_export(&dir, "every-free-api-config-1.json", "{\"x\":1}").unwrap();
-        assert_eq!(a.file_name().unwrap(), "every-free-api-config-1.json");
-        assert_eq!(b.file_name().unwrap(), "every-free-api-config-1-2.json");
+        let a = write_export(&dir, "tt-switch-config-1.json", "{}").unwrap();
+        let b = write_export(&dir, "tt-switch-config-1.json", "{\"x\":1}").unwrap();
+        assert_eq!(a.file_name().unwrap(), "tt-switch-config-1.json");
+        assert_eq!(b.file_name().unwrap(), "tt-switch-config-1-2.json");
         assert_eq!(fs::read_to_string(&a).unwrap(), "{}");
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(fs::metadata(&b).unwrap().permissions().mode() & 0o777, 0o600);
@@ -495,7 +519,7 @@ mod tests {
         assert!(is_allowed(&v(&["logs", "summary", "--window", "day"])));
         assert!(is_allowed(&v(&["config", "export"])));
         assert!(is_allowed(&v(&["config", "import", "/tmp/cfg.json", "--dry-run"])));
-        // Stdin flags only through every_free_api_stdin; secrets never in argv; no writes outside the data dir.
+        // Stdin flags only through tt_switch_stdin; secrets never in argv; no writes outside the data dir.
         assert!(!is_allowed(&v(&["provider", "set", "treg", "--key-stdin"])));
         assert!(!is_allowed(&v(&["config", "import", "--stdin"])));
         assert!(!is_allowed(&v(&["provider", "add", "mcp", "--url", "https://x", "--header", "Authorization=Bearer abc"])));
@@ -533,7 +557,7 @@ mod tests {
 
     #[test]
     fn errors_never_echo_arguments() {
-        let cli = Cli::Standalone("/nonexistent/every-free-api".into());
+        let cli = Cli::Standalone("/nonexistent/tt-switch".into());
         let e = run_cli_with(&cli, &v(&["provider", "add", "mcp", "--header", "Authorization=Bearer sk-live-secret"])).unwrap_err();
         assert!(e.contains("not allowed") && !e.contains("sk-live-secret"), "{e}");
         let e = run_cli_stdin_with(&cli, &v(&["provider", "status"]), "sk-live-secret").unwrap_err();
@@ -546,7 +570,7 @@ mod tests {
     fn picks_cli() {
         let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"); // any existing file
         let gone = PathBuf::from("/nonexistent/index.js");
-        let side = Some(PathBuf::from("/App/Contents/MacOS/every-free-api"));
+        let side = Some(PathBuf::from("/App/Contents/MacOS/tt-switch"));
         // Release: the bundled sidecar wins even when a repo checkout exists.
         assert_eq!(pick_cli(None, side.clone(), repo.clone(), false), Cli::Standalone(side.clone().unwrap()));
         // Debug: the repo checkout wins when built; otherwise the sidecar.
@@ -554,9 +578,9 @@ mod tests {
         assert_eq!(pick_cli(None, side.clone(), gone.clone(), true), Cli::Standalone(side.clone().unwrap()));
         // No sidecar (e.g. `tauri dev` before build-sidecar): repo checkout.
         assert!(matches!(pick_cli(None, None, gone.clone(), false), Cli::Node { .. }));
-        // EVERY_FREE_API_CLI: .js runs with Node, anything else directly.
+        // TT_SWITCH_CLI: .js runs with Node, anything else directly.
         assert!(matches!(pick_cli(Some("/x/index.js".into()), side.clone(), repo.clone(), false), Cli::Node { .. }));
-        assert_eq!(pick_cli(Some("/x/every-free-api".into()), None, repo, true), Cli::Standalone("/x/every-free-api".into()));
+        assert_eq!(pick_cli(Some("/x/tt-switch".into()), None, repo, true), Cli::Standalone("/x/tt-switch".into()));
     }
 
     #[test]
@@ -565,7 +589,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let src = dir.join("src");
-        let dest = dir.join("bin").join("every-free-api");
+        let dest = dir.join("bin").join("tt-switch");
         fs::write(&src, b"v1").unwrap();
         assert!(sync_binary(&src, &dest).unwrap());
         assert!(!sync_binary(&src, &dest).unwrap(), "same size and mtime: no copy");
@@ -579,13 +603,13 @@ mod tests {
 
     /// The sidecar built by scripts/build-sidecar.mjs (Apple silicon only, ADR 0004), if present.
     fn built_sidecar() -> Option<PathBuf> {
-        let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("binaries").join("every-free-api-aarch64-apple-darwin");
+        let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("binaries").join("tt-switch-aarch64-apple-darwin");
         p.is_file().then_some(p)
     }
 
     /// Runs the real CLI through the bridge against throwaway dirs (Mock provider, offline), once with
     /// the repo checkout (`node dist/cli/index.js`) and once with the standalone sidecar, each skipped
-    /// when not built. HOME, EVERY_FREE_API_HOME, CLAUDE_CONFIG_DIR, CODEX_HOME and PI_CODING_AGENT_DIR all
+    /// when not built. HOME, TT_SWITCH_HOME, CLAUDE_CONFIG_DIR, CODEX_HOME and PI_CODING_AGENT_DIR all
     /// point into a temp folder, so the real ~/.claude.json, ~/.codex and ~/.pi are never touched.
     #[test]
     fn runs_real_cli_with_mock() {
@@ -613,7 +637,7 @@ mod tests {
         // SAFETY: the only test that changes the environment; set before its child processes start.
         unsafe {
             std::env::set_var("HOME", &home);
-            std::env::set_var("EVERY_FREE_API_HOME", home.join("as"));
+            std::env::set_var("TT_SWITCH_HOME", home.join("as"));
             std::env::set_var("CLAUDE_CONFIG_DIR", home.join("claude"));
             std::env::set_var("CODEX_HOME", home.join("codex"));
             std::env::set_var("PI_CODING_AGENT_DIR", home.join("pi-agent"));
@@ -637,7 +661,7 @@ mod tests {
             assert_eq!(installed["changed"], true);
             if let Cli::Standalone(_) = cli {
                 // Clients run the fixed copy in the data dir, not the app bundle or a Node.
-                let stable = home.join("as").join("bin").join("every-free-api");
+                let stable = home.join("as").join("bin").join("tt-switch");
                 assert_eq!(installed["entry"]["command"], stable.to_str().unwrap());
                 assert_eq!(installed["entry"]["args"], serde_json::json!(["serve"]));
                 assert!(stable.is_file());

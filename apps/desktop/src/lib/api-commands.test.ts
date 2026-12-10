@@ -15,7 +15,7 @@ const argsOf = () => invoke.mock.calls[0][1].args as string[]
 describe("phase 3 CLI commands", () => {
   it("trial run always carries --free-only and the args as JSON", async () => {
     await api.tryTool("mock/echo", { text: "hi" })
-    expect(invoke).toHaveBeenCalledWith("every_free_api", { args: ["call", "mock/echo", "--free-only", "--args", '{"text":"hi"}'] })
+    expect(invoke).toHaveBeenCalledWith("tt_switch", { args: ["call", "mock/echo", "--free-only", "--args", '{"text":"hi"}'] })
   })
 
   it("switches one tool with the = form, so a name starting with - stays an argument", async () => {
@@ -29,7 +29,7 @@ describe("phase 3 CLI commands", () => {
   it("sends a key from the fix dialog over stdin only", async () => {
     await api.setKey("treg", "sk-secret-9999")
     const [cmd, payload] = invoke.mock.calls[0]
-    expect(cmd).toBe("every_free_api_stdin")
+    expect(cmd).toBe("tt_switch_stdin")
     expect(payload.args.join(" ")).not.toContain("sk-secret")
     expect(payload.stdin).toBe("sk-secret-9999")
   })
@@ -69,7 +69,7 @@ describe("phase 4 CLI commands", () => {
     const text = '{"version":1,"providers":[]}'
     await api.configImport(text, true)
     const [cmd, payload] = invoke.mock.calls[0]
-    expect(cmd).toBe("every_free_api_stdin")
+    expect(cmd).toBe("tt_switch_stdin")
     expect(payload.args).toEqual(["config", "import", "--stdin", "--dry-run"])
     expect(payload.stdin).toBe(text)
     invoke.mockClear()
@@ -78,9 +78,9 @@ describe("phase 4 CLI commands", () => {
   })
 
   it("exports through the dedicated command, never with --out", async () => {
-    invoke.mockResolvedValueOnce("/Users/x/Downloads/every-free-api-config-2026-12-11-1530.json")
-    const path = await api.saveConfigExport("every-free-api-config-2026-12-11-1530.json")
-    expect(invoke).toHaveBeenCalledWith("save_config_export", { name: "every-free-api-config-2026-12-11-1530.json" })
+    invoke.mockResolvedValueOnce("/Users/x/Downloads/tt-switch-config-2026-12-11-1530.json")
+    const path = await api.saveConfigExport("tt-switch-config-2026-12-11-1530.json")
+    expect(invoke).toHaveBeenCalledWith("save_config_export", { name: "tt-switch-config-2026-12-11-1530.json" })
     expect(path).toContain("Downloads")
   })
 })

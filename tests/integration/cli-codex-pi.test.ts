@@ -22,7 +22,7 @@ let home: string;
 let env: NodeJS.ProcessEnv;
 const codexFile = () => path.join(home, "codex", "config.toml");
 const piFile = () => path.join(home, "pi-agent", "mcp.json");
-const asDir = () => path.join(home, ".every-free-api");
+const asDir = () => path.join(home, ".tt-switch");
 const serve = { command: "/usr/bin/node", args: ["/opt/as/cli.js", "serve"], env: {} };
 
 function cli(args: string[]) {
@@ -38,7 +38,7 @@ beforeEach(() => {
   env = {
     PATH: process.env.PATH,
     HOME: home,
-    EVERY_FREE_API_HOME: asDir(),
+    TT_SWITCH_HOME: asDir(),
     CODEX_HOME: path.join(home, "codex"),
     PI_CODING_AGENT_DIR: path.join(home, "pi-agent"),
   };
@@ -92,10 +92,10 @@ describe("Codex config.toml writer", () => {
     expect(r.changed).toBe(true);
     const text = fs.readFileSync(codexFile(), "utf8");
     expect(text.startsWith(CODEX_TOML.trimEnd())).toBe(true);
-    expect(text).toContain('[mcp_servers.every-free-api]\ncommand = "/usr/bin/node"');
+    expect(text).toContain('[mcp_servers.tt-switch]\ncommand = "/usr/bin/node"');
     const data = parse(text);
-    expect(data.mcp_servers["every-free-api"]).toEqual({ command: "/usr/bin/node", args: ["/opt/as/cli.js", "serve"] });
-    expect(Object.keys(data.mcp_servers)).toEqual(["fixture", "remote", "envauth", "off", "every-free-api"]);
+    expect(data.mcp_servers["tt-switch"]).toEqual({ command: "/usr/bin/node", args: ["/opt/as/cli.js", "serve"] });
+    expect(Object.keys(data.mcp_servers)).toEqual(["fixture", "remote", "envauth", "off", "tt-switch"]);
     expect(fs.readFileSync(r.backup!, "utf8")).toBe(CODEX_TOML);
     expect(path.basename(r.backup!)).toMatch(/^codex-config\.toml\..+\.bak$/);
     expect(fs.statSync(codexFile()).mode & 0o777).toBe(0o644); // keeps the user's mode
@@ -108,16 +108,16 @@ describe("Codex config.toml writer", () => {
     expect(installCodexServer(serve, { file: codexFile(), backupDir }).changed).toBe(false);
     // The user tunes our entry by hand.
     fs.appendFileSync(codexFile(), "tool_timeout_sec = 120 # mine\n");
-    const moved = { ...serve, args: ["/new/cli.js", "serve"], env: { EVERY_FREE_API_HOME: "/data" } };
+    const moved = { ...serve, args: ["/new/cli.js", "serve"], env: { TT_SWITCH_HOME: "/data" } };
     expect(installCodexServer(moved, { file: codexFile(), backupDir }).changed).toBe(true);
     const text = fs.readFileSync(codexFile(), "utf8");
     expect(text).toContain("tool_timeout_sec = 120 # mine");
-    expect(text.split("[mcp_servers.every-free-api]").length).toBe(2);
-    expect(parse(text).mcp_servers["every-free-api"]).toEqual({
+    expect(text.split("[mcp_servers.tt-switch]").length).toBe(2);
+    expect(parse(text).mcp_servers["tt-switch"]).toEqual({
       command: "/usr/bin/node",
       args: ["/new/cli.js", "serve"],
       tool_timeout_sec: 120,
-      env: { EVERY_FREE_API_HOME: "/data" },
+      env: { TT_SWITCH_HOME: "/data" },
     });
     expect(text.startsWith(CODEX_TOML.trimEnd())).toBe(true);
   });
@@ -125,7 +125,7 @@ describe("Codex config.toml writer", () => {
   it("uninstall restores the original text exactly", () => {
     fs.writeFileSync(codexFile(), CODEX_TOML);
     const backupDir = path.join(home, "b");
-    installCodexServer({ ...serve, env: { EVERY_FREE_API_HOME: "/d" } }, { file: codexFile(), backupDir });
+    installCodexServer({ ...serve, env: { TT_SWITCH_HOME: "/d" } }, { file: codexFile(), backupDir });
     expect(uninstallCodexServer({ file: codexFile(), backupDir }).changed).toBe(true);
     expect(fs.readFileSync(codexFile(), "utf8").trimEnd()).toBe(CODEX_TOML.trimEnd());
     expect(uninstallCodexServer({ file: codexFile(), backupDir }).changed).toBe(false);
@@ -136,7 +136,7 @@ describe("Codex config.toml writer", () => {
     for (const src of ["", 'model = "x"\n', 'mcp_servers = { a = { command = "x" } }\n', 'mcp_servers.a.command = "x"\n[other]\nk = 1\n']) {
       const next = editCodexToml(src, entry);
       const before = src ? parse(src) : {};
-      expect(parse(next)).toEqual({ ...before, mcp_servers: { ...(before.mcp_servers ?? {}), "every-free-api": entry } });
+      expect(parse(next)).toEqual({ ...before, mcp_servers: { ...(before.mcp_servers ?? {}), "tt-switch": entry } });
     }
     fs.writeFileSync(codexFile(), "[mcp_servers.a\ncommand = ");
     expect(() => installCodexServer(serve, { file: codexFile(), backupDir: path.join(home, "b") })).toThrow(/Cannot parse/);
@@ -180,21 +180,21 @@ describe("Pi mcp.json writer", () => {
     expect(data.customTop).toBe(1);
     expect(data.autoEnableCodemode).toBe(true);
     expect(data.mcpServers.fixture).toEqual(PI_JSON.mcpServers.fixture);
-    expect(data.mcpServers["every-free-api"]).toEqual({ command: "/usr/bin/node", args: ["/opt/as/cli.js", "serve"] });
+    expect(data.mcpServers["tt-switch"]).toEqual({ command: "/usr/bin/node", args: ["/opt/as/cli.js", "serve"] });
     expect(fs.statSync(piFile()).mode & 0o777).toBe(0o644);
     expect(installPiServer(serve, { file: piFile(), backupDir }).changed).toBe(false);
     // User sets exposure on our entry; reinstall with a new path keeps it.
-    data.mcpServers["every-free-api"].exposure = "direct";
+    data.mcpServers["tt-switch"].exposure = "direct";
     fs.writeFileSync(piFile(), JSON.stringify(data, null, 4));
-    installPiServer({ ...serve, env: { EVERY_FREE_API_HOME: "/d" } }, { file: piFile(), backupDir });
-    expect(JSON.parse(fs.readFileSync(piFile(), "utf8")).mcpServers["every-free-api"]).toMatchObject({ exposure: "direct", env: { EVERY_FREE_API_HOME: "/d" } });
+    installPiServer({ ...serve, env: { TT_SWITCH_HOME: "/d" } }, { file: piFile(), backupDir });
+    expect(JSON.parse(fs.readFileSync(piFile(), "utf8")).mcpServers["tt-switch"]).toMatchObject({ exposure: "direct", env: { TT_SWITCH_HOME: "/d" } });
     expect(uninstallPiServer({ file: piFile(), backupDir }).changed).toBe(true);
     expect(fs.readFileSync(piFile(), "utf8")).toBe(original);
   });
 
   it("creates mcp.json when missing, refuses invalid JSON or a missing folder", () => {
     installPiServer(serve, { file: piFile(), backupDir: path.join(home, "b") });
-    expect(JSON.parse(fs.readFileSync(piFile(), "utf8")).mcpServers["every-free-api"].command).toBe("/usr/bin/node");
+    expect(JSON.parse(fs.readFileSync(piFile(), "utf8")).mcpServers["tt-switch"].command).toBe("/usr/bin/node");
     fs.writeFileSync(piFile(), "{ nope");
     expect(() => installPiServer(serve, { file: piFile(), backupDir: path.join(home, "b") })).toThrow(/Cannot parse/);
     expect(fs.readFileSync(piFile(), "utf8")).toBe("{ nope");
@@ -206,7 +206,7 @@ describe("Pi mcp.json writer", () => {
     }
   });
 
-  it("reads servers and flags what Every Free API cannot reproduce", () => {
+  it("reads servers and flags what TT Switch cannot reproduce", () => {
     fs.writeFileSync(piFile(), JSON.stringify(PI_JSON));
     const found = readPiServers({ file: piFile() });
     expect(found.map((f) => f.name)).toEqual(["fixture", "remote", "expanded", "oauthOne"]);
@@ -251,18 +251,18 @@ describe("CLI codex / pi (built dist, temp HOME)", () => {
       expect(fs.readFileSync(file(), "utf8")).toBe(original());
       const r = cli(["install", client]);
       expect(r.code).toBe(0);
-      expect(r.out).toMatch(new RegExp(`Installed "every-free-api" .*check with: ${client} mcp list`));
+      expect(r.out).toMatch(new RegExp(`Installed "tt-switch" .*check with: ${client} mcp list`));
       const servers = client === "codex" ? parse(fs.readFileSync(file(), "utf8")).mcp_servers : JSON.parse(fs.readFileSync(file(), "utf8")).mcpServers;
-      expect(servers["every-free-api"]).toMatchObject({ command: stableNodePath(), args: [CLI, "serve"], env: { EVERY_FREE_API_HOME: asDir() } });
+      expect(servers["tt-switch"]).toMatchObject({ command: stableNodePath(), args: [CLI, "serve"], env: { TT_SWITCH_HOME: asDir() } });
       expect(servers.fixture).toBeDefined();
       expect(cli(["install", client]).out).toMatch(/Already installed/);
       expect(cli(["uninstall", client]).out).toMatch(/Removed/);
       expect(cli(["uninstall", client]).out).toMatch(/Not installed/);
       const backups = cli(["restore", client, "--list"]).out.trim().split("\n");
       expect(backups).toHaveLength(2);
-      // Newest backup is the state with every-free-api installed: restore brings it back.
+      // Newest backup is the state with tt-switch installed: restore brings it back.
       expect(cli(["restore", client]).out).toMatch(/Restored/);
-      expect(fs.readFileSync(file(), "utf8")).toContain("every-free-api");
+      expect(fs.readFileSync(file(), "utf8")).toContain("tt-switch");
       // Restore the oldest backup: the user's original file.
       const oldest = backups[backups.length - 1];
       expect(cli(["restore", client, "--from", oldest]).code).toBe(0);
@@ -275,9 +275,9 @@ describe("CLI codex / pi (built dist, temp HOME)", () => {
     env.CLAUDE_CONFIG_DIR = path.join(home, "claude");
     fs.mkdirSync(env.CLAUDE_CONFIG_DIR);
     const read = {
-      claude: () => JSON.parse(fs.readFileSync(path.join(home, "claude", ".claude.json"), "utf8")).mcpServers["every-free-api"],
-      codex: () => parse(fs.readFileSync(codexFile(), "utf8")).mcp_servers["every-free-api"],
-      pi: () => JSON.parse(fs.readFileSync(piFile(), "utf8")).mcpServers["every-free-api"],
+      claude: () => JSON.parse(fs.readFileSync(path.join(home, "claude", ".claude.json"), "utf8")).mcpServers["tt-switch"],
+      codex: () => parse(fs.readFileSync(codexFile(), "utf8")).mcp_servers["tt-switch"],
+      pi: () => JSON.parse(fs.readFileSync(piFile(), "utf8")).mcpServers["tt-switch"],
     };
     const stable = stableNodePath();
     // On Homebrew this is <prefix>/bin/node or <prefix>/opt/<formula>/bin/node, never a versioned Cellar folder.

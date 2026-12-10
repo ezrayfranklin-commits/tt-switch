@@ -19,7 +19,7 @@ export function isStandalone(): boolean {
 }
 
 /**
- * Where `install` puts the standalone binary for MCP clients: `<data dir>/bin/every-free-api`.
+ * Where `install` puts the standalone binary for MCP clients: `<data dir>/bin/tt-switch`.
  * Moving, renaming or deleting the app does not break client configs that point here.
  */
 export function stableBinaryPath(): string {

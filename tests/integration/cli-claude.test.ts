@@ -29,7 +29,7 @@ beforeEach(() => {
   env = {
     PATH: process.env.PATH,
     HOME: home,
-    EVERY_FREE_API_HOME: path.join(home, ".every-free-api"),
+    TT_SWITCH_HOME: path.join(home, ".tt-switch"),
     CLAUDE_CONFIG_DIR: path.join(home, "claude"),
   };
 });
@@ -60,11 +60,11 @@ describe("Claude Code config writer", () => {
       expect(after.numStartups).toBe(42);
       expect(after.projects).toEqual(EXISTING.projects);
       expect(after.mcpServers.fixture).toEqual(EXISTING.mcpServers.fixture);
-      expect(after.mcpServers["every-free-api"]).toEqual(entry);
+      expect(after.mcpServers["tt-switch"]).toEqual(entry);
       expect(fs.statSync(claudeFile()).mode & 0o777).toBe(0o600);
       expect(installServer(entry, { backupDir }).changed).toBe(false);
       expect(uninstallServer({ backupDir }).changed).toBe(true);
-      expect(JSON.parse(fs.readFileSync(claudeFile(), "utf8")).mcpServers["every-free-api"]).toBeUndefined();
+      expect(JSON.parse(fs.readFileSync(claudeFile(), "utf8")).mcpServers["tt-switch"]).toBeUndefined();
       expect(fs.readdirSync(backupDir).length).toBe(2);
     } finally {
       delete process.env.CLAUDE_CONFIG_DIR;
@@ -74,7 +74,7 @@ describe("Claude Code config writer", () => {
   it("creates the file if missing and refuses to touch invalid JSON", () => {
     const file = claudeFile();
     installServer({ command: "x" }, { file, backupDir: path.join(home, "b") });
-    expect(JSON.parse(fs.readFileSync(file, "utf8")).mcpServers["every-free-api"]).toEqual({ command: "x" });
+    expect(JSON.parse(fs.readFileSync(file, "utf8")).mcpServers["tt-switch"]).toEqual({ command: "x" });
     fs.writeFileSync(file, "{ not json");
     expect(() => installServer({ command: "y" }, { file, backupDir: path.join(home, "b") })).toThrow(/Cannot parse/);
     expect(fs.readFileSync(file, "utf8")).toBe("{ not json");
@@ -95,7 +95,7 @@ describe("CLI (built dist, temp HOME)", () => {
     expect(r.code).toBe(0);
     expect(r.out).toMatch(/Imported 2 MCP server/);
     expect(r.out).toMatch(/wsOne: transport "ws" not supported/);
-    const dir = path.join(home, ".every-free-api");
+    const dir = path.join(home, ".tt-switch");
     const config = fs.readFileSync(path.join(dir, "config.json"), "utf8");
     expect(config).not.toContain("imported-secret-abc123");
     expect(config).not.toContain("remote-secret-xyz789");
@@ -117,12 +117,12 @@ describe("CLI (built dist, temp HOME)", () => {
     expect(cli(["install", "claude", "--dry-run"]).out).toMatch(/Would write/);
     expect(JSON.parse(fs.readFileSync(claudeFile(), "utf8")).mcpServers).toBeUndefined();
     const r = cli(["install", "claude"]);
-    expect(r.out).toMatch(/Installed "every-free-api"/);
+    expect(r.out).toMatch(/Installed "tt-switch"/);
     const cfg = JSON.parse(fs.readFileSync(claudeFile(), "utf8"));
     expect(cfg.keep).toBe(true);
-    expect(cfg.mcpServers["every-free-api"]).toMatchObject({ type: "stdio", command: stableNodePath(), args: [CLI, "serve"] });
+    expect(cfg.mcpServers["tt-switch"]).toMatchObject({ type: "stdio", command: stableNodePath(), args: [CLI, "serve"] });
     expect(cli(["install", "claude"]).out).toMatch(/Already installed/);
-    expect(fs.readdirSync(path.join(home, ".every-free-api", "backups")).length).toBe(1);
+    expect(fs.readdirSync(path.join(home, ".tt-switch", "backups")).length).toBe(1);
     expect(cli(["uninstall", "claude"]).out).toMatch(/Removed/);
     expect(cli(["restore", "claude", "--list"]).out.trim().split("\n")).toHaveLength(2);
     const oldest = cli(["restore", "claude", "--list"]).out.trim().split("\n").pop()!;
@@ -141,7 +141,7 @@ describe("CLI (built dist, temp HOME)", () => {
     expect(cli(["provider", "set", "treg", "--no-allow-paid"]).out).toMatch(/paid blocked/);
     expect(cli(["provider", "add", "treg"]).err).toMatch(/already exists/);
     expect(cli(["provider", "remove", "treg"]).out).toMatch(/Removed/);
-    expect(fs.readFileSync(path.join(home, ".every-free-api", "secrets.json"), "utf8")).not.toContain(key);
+    expect(fs.readFileSync(path.join(home, ".tt-switch", "secrets.json"), "utf8")).not.toContain(key);
   });
 
   it("provider add mcp + test + call through policy", () => {
