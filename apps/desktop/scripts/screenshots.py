@@ -24,6 +24,14 @@ The trial run goes through `call --free-only` only. Same key leak check as above
 
   python3 apps/desktop/scripts/screenshots.py --phase3 "$(mktemp -d)" docs/design/assets
 
+Phase 4 mode builds the demo data (demo-home.sh) plus Treg with a fake key, adds a few older demo log rows so
+the chart has several days, then clicks through settings and logs: reorder providers under manual order and
+check `route` follows it, export the config to the temp Downloads folder (must not contain the fake key),
+import an edited copy with the diff preview (must create a backup), and open the logs overview, cost chart,
+filters and the details sheet of a blocked call. Same key leak check as above.
+
+  python3 apps/desktop/scripts/screenshots.py --phase4 "$(mktemp -d)" docs/design/assets
+
 Needs Python Playwright and a local Chrome (channel="chrome", throwaway profile).
 """
 
@@ -45,13 +53,13 @@ CLI = ROOT / "dist/cli/index.js"
 ALLOWED = {"provider", "clients", "restore", "search", "capabilities", "route", "strategy", "budget", "logs"}
 # Writes used by the walkthrough; they only touch the temp dir passed on the command line.
 WALK_ALLOWED = ALLOWED | {"import", "install"}
-STDIN_ALLOWED = {("provider", "add"), ("provider", "set")}
+STDIN_ALLOWED = {("provider", "add"), ("provider", "set"), ("config", "import")}
 
-mode = sys.argv[1] if sys.argv[1] in ("--walkthrough", "--phase3") else None
+mode = sys.argv[1] if sys.argv[1] in ("--walkthrough", "--phase3", "--phase4") else None
 walk = mode is not None
 if walk:
     sys.argv.pop(1)
-    allowed = WALK_ALLOWED | {"describe", "call"}
+    allowed = WALK_ALLOWED | {"describe", "call", "config"}
 else:
     allowed = ALLOWED
 demo, out = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
@@ -76,6 +84,17 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             res = {"node": "node", "cli": str(CLI), "cli_exists": CLI.exists(),
                    "data_dir": env["EVERY_FREE_API_HOME"], "claude_config_dir": env["CLAUDE_CONFIG_DIR"]}
             return self.reply(200, json.dumps(res))
+        if cmd == "save_config_export":
+            # Same as the Rust command: `config export` written to ~/Downloads/<name> (here the demo HOME).
+            name = args.get("name", "")
+            if not name.startswith("every-free-api-config-") or "/" in name:
+                return self.reply(400, json.dumps("bad name"))
+            p = subprocess.run(["node", str(CLI), "config", "export"], env=env, capture_output=True, text=True, timeout=60)
+            replies.append(p.stdout + p.stderr)
+            dest = demo / "home/Downloads" / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(p.stdout)
+            return self.reply(200, json.dumps(str(dest)))
         argv = args.get("args", [])
         stdin = None
         if cmd == "every_free_api_stdin" and walk and tuple(argv[:2]) in STDIN_ALLOWED:
@@ -304,15 +323,135 @@ def phase3(browser):
         sys.exit("fake key leaked or a trial run cost money")
 
 
+def phase4(browser):
+    """Phase 4 settings and logs, clicked through in the UI. Saves phase4-*.png; fails on a key leak or a wrong order."""
+    subprocess.run([str(ROOT / "apps/desktop/scripts/demo-home.sh"), str(demo)], check=True, capture_output=True)
+    cli("provider", "add", "treg")
+    cli("provider", "set", "treg", "--key-stdin", stdin=FAKE_KEY)
+    # Blocked capability call: Treg has a (fake) key but paid calls are off, so nothing is sent.
+    subprocess.run(["node", str(CLI), "call", "reddit.search", "--args", '{"query":"mcp"}', "--json"], env=env, capture_output=True, timeout=60)
+    # Older demo rows so the chart shows several days of this month (UTC). Marked as demo data in args.
+    import datetime
+    import sqlite3
+    now = datetime.datetime.now(datetime.timezone.utc)
+    db = sqlite3.connect(demo / "as/every-free-api.db")
+    rows = []
+    for back, (ok, err, blk, cost) in enumerate([(3, 0, 1, 0.04), (5, 1, 0, 0.08), (2, 0, 2, 0), (4, 1, 1, 0.12), (6, 0, 0, 0.04)], start=1):
+        day = now - datetime.timedelta(days=back)
+        if day.month != now.month:
+            break
+        ts = day.replace(hour=9).isoformat().replace("+00:00", "Z")
+        for i in range(ok):
+            paid = cost if i == 0 else 0
+            rows.append((ts, "mock-paid" if paid else "mock", "image.generate" if paid else "weather.lookup", "ok", None, paid, "manual", 8, '{"demo":true}', None, 1, None))
+        rows += [(ts, "mock", "echo", "error", "demo error", None, None, 3, '{"demo":true}', None, None, None)] * err
+        rows += [(ts, "mock", "image.generate", "blocked", "demo block", None, None, None, '{"demo":true}', None, None, "paid_not_authorized")] * blk
+    # The log lists rows by id, so the older demo rows go in first and today's real rows after them.
+    cols = "ts, provider, tool, status, reason, cost_usd, cost_source, duration_ms, args, request_id, attempt, code"
+    recent = db.execute(f"SELECT {cols} FROM calls ORDER BY id").fetchall()
+    db.execute("DELETE FROM calls")
+    db.executemany(f"INSERT INTO calls ({cols}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", rows + recent)
+    db.commit()
+    db.close()
+
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, device_scale_factor=2, color_scheme="light")
+    ctx.add_init_script(IPC)
+    ctx.add_init_script("localStorage.setItem('theme', 'light')")
+    ctx.add_init_script("localStorage.setItem('every-free-api.guide.dismissed', '1')")
+    page = ctx.new_page()
+    page.on("pageerror", lambda e: print("pageerror:", e, file=sys.stderr))
+
+    def shot(name):
+        page.wait_for_timeout(1500)
+        path = out / f"phase4-{name}.png"
+        page.screenshot(path=str(path))
+        print(path)
+
+    # Settings: manual order, Mock (paid allowed) moved to the top, 5 attempts.
+    page.goto(f"{base}#settings")
+    order = page.get_by_role("region", name="供应商顺序")
+    order.get_by_text("Mock (paid allowed)").wait_for()
+    page.get_by_role("radio", name="手动顺序").click()
+    order.get_by_role("button", name="上移 Mock (paid allowed)").click()
+    page.get_by_label("一次调用最多尝试").click()
+    page.get_by_role("option", name="5 个供应商").click()
+    shot("01-settings-order")
+    page.get_by_role("button", name="保存路由设置").click()
+    page.get_by_text("路由设置已保存").wait_for()
+    route = json.loads(cli("route", "demo.lookup"))
+    chosen = route["chosen"].split("/")[0]
+    print(f"route demo.lookup chose {chosen}; order {route['order']}")
+    if chosen != "mock-paid":
+        sys.exit(f"route did not follow the saved order: {chosen}")
+
+    # Export: the file lands in the temp Downloads folder, without the fake key.
+    page.get_by_role("button", name="导出配置").click()
+    page.get_by_text("配置已导出").wait_for()
+    shot("02-settings-exported")
+    exported = next((demo / "home/Downloads").glob("every-free-api-config-*.json"))
+    text = exported.read_text()
+    if FAKE_KEY in text or "efa-fake" in text:
+        sys.exit("exported config contains the fake key")
+
+    # Import an edited copy: Monid removed is not possible here, so drop Mock (paid allowed) and change the budget.
+    cfg = json.loads(text)
+    cfg["providers"] = [p for p in cfg["providers"] if p["id"] != "mock-paid"]
+    cfg["budget"] = {"maxTotalUsd": 3, "window": "month"}
+    edited = demo / "home/Downloads/edited-config.json"
+    edited.write_text(json.dumps(cfg, indent=2))
+    page.get_by_label("选择配置文件").set_input_files(str(edited))
+    page.get_by_text("替换当前配置？").wait_for()
+    shot("03-settings-import-preview")
+    page.get_by_role("button", name="导入", exact=True).click()
+    page.get_by_text("配置已导入").wait_for()
+    backups = list((demo / "as/backups").glob("config.json.*"))
+    print(f"backups after import: {len(backups)}")
+    if not backups:
+        sys.exit("import did not create a backup")
+    page.get_by_role("button", name="清空所有上限").click()
+    page.get_by_role("alertdialog").wait_for()
+    shot("04-settings-clear-confirm")
+    page.keyboard.press("Escape")
+    page.get_by_role("button", name="展开").click()
+    page.get_by_role("button", name="在访达中打开数据目录").scroll_into_view_if_needed()
+    shot("05-settings-diagnostics")
+
+    # Logs: overview, chart, filters, details sheet.
+    page.goto(f"{base}#logs")
+    page.reload()
+    page.get_by_text("各供应商花费").wait_for()
+    page.wait_for_load_state("networkidle")
+    page.wait_for_timeout(1500)  # NumberTicker
+    shot("06-logs-overview")
+    page.get_by_role("radio", name="按每日花费（USD）").click()
+    shot("07-logs-cost-chart")
+    page.get_by_role("combobox", name="按结果筛选").click()
+    page.get_by_role("option", name="已拦截").click()
+    page.get_by_label("搜索日志").fill("treg")
+    page.get_by_role("row", name="查看 treg/").first.wait_for()
+    shot("08-logs-filtered")
+    page.get_by_role("row", name="查看 treg/").first.click()
+    sheet = page.get_by_role("dialog")
+    sheet.get_by_text("调用详情").wait_for()
+    shot("09-logs-sheet-blocked")
+
+    text = page.content()
+    ctx.close()
+    leaks = [r for r in replies if FAKE_KEY in r] + (["page"] if FAKE_KEY in text else [])
+    print(f"IPC replies checked: {len(replies)}; leaks: {len(leaks)}")
+    if leaks:
+        sys.exit("fake key leaked")
+
+
 with sync_playwright() as pw:
     browser = pw.chromium.launch(channel="chrome", headless=True)
-    if mode == "--phase3":
+    if mode in ("--phase3", "--phase4"):
         try:
-            phase3(browser)
+            (phase3 if mode == "--phase3" else phase4)(browser)
         except Exception:
             for c in browser.contexts:
                 for pg in c.pages:
-                    pg.screenshot(path="/tmp/efa-phase3-fail.png")
+                    pg.screenshot(path="/tmp/efa-phase-fail.png")
             print("\n".join(r[:300] for r in replies[-4:]), file=sys.stderr)
             raise
         browser.close()
