@@ -176,3 +176,25 @@ export function validateImportedConfig(raw: unknown): AppConfig {
   if (errs.length) throw new Error(`Invalid config:\n  - ${errs.join("\n  - ")}`);
   return raw as unknown as AppConfig;
 }
+
+export interface ConfigDiff {
+  providersAdded: string[];
+  providersRemoved: string[];
+  providersChanged: string[];
+  routingChanged: boolean;
+  budgetChanged: boolean;
+}
+
+/** What `config import` would change, by provider id plus the routing and budget sections (for the app's preview). */
+export function configDiff(before: AppConfig | null, next: AppConfig): ConfigDiff {
+  const old = new Map((before?.providers ?? []).map((p) => [p.id, JSON.stringify(p)]));
+  const now = new Map(next.providers.map((p) => [p.id, JSON.stringify(p)]));
+  const same = (a: unknown, b: unknown) => JSON.stringify(a ?? {}) === JSON.stringify(b ?? {});
+  return {
+    providersAdded: [...now.keys()].filter((id) => !old.has(id)),
+    providersRemoved: [...old.keys()].filter((id) => !now.has(id)),
+    providersChanged: [...now.keys()].filter((id) => old.has(id) && old.get(id) !== now.get(id)),
+    routingChanged: !same(before?.routing, next.routing),
+    budgetChanged: !same(before?.budget, next.budget),
+  };
+}

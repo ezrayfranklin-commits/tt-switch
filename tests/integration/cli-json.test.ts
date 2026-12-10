@@ -98,7 +98,10 @@ describe("CLI --json outputs used by the desktop app", () => {
     expect(json(["budget"])).toMatchObject({ maxTotalUsd: null, window: "month", spentUsd: 0 });
     spawnSync(process.execPath, [CLI, "call", "mock/echo", "--args", '{"text":"hi"}'], { env });
     const logs = json(["logs"]);
-    expect(logs[0]).toMatchObject({ provider: "mock", tool: "echo", status: "ok" });
+    expect(logs[0]).toMatchObject({ provider: "mock", tool: "echo", status: "ok", code: null });
+    // Blocked rows carry the policy code, so the app can offer the matching fix.
+    run(["call", "mock/image.generate", "--args", '{"prompt":"x"}']);
+    expect(json(["logs", "--limit", "1"])[0]).toMatchObject({ tool: "image.generate", status: "blocked", code: "paid_not_authorized" });
   });
 
   it("provider add/set/remove with keys from stdin and env (keys never printed)", () => {
@@ -217,3 +220,100 @@ describe("CLI --json outputs used by the desktop app", () => {
     expect(json(["provider", "status"])).toHaveLength(2);
   });
 });
+
+/** A local capability served by Mock's free weather tool, so two Mock providers compete for it offline. */
+function addLookupCapability() {
+  const dir = path.join(env.EVERY_FREE_API_HOME!, "registry", "capabilities");
+  fs.mkdirSync(dir, { recursive: true });
+  const both = (tool: string) => ({ tool, verification: "contract", evidence: "test" });
+  fs.writeFileSync(
+    path.join(dir, "test.lookup.json"),
+    JSON.stringify({
+      id: "test.lookup",
+      version: 1,
+      title: "Test lookup",
+      description: "Mock weather, for route-order tests.",
+      keywords: ["test"],
+      sideEffect: false,
+      safeRetry: true,
+      cacheable: false,
+      input: { type: "object", properties: { city: { type: "string" } }, required: ["city"] },
+      output: { type: "object", properties: { text: { type: "string" } } },
+      implementations: [
+        { id: "weather", upstream: "mock weather.lookup", params: { city: "city" }, output: { text: "text" }, providers: { mock: both("weather.lookup"), o11: both("x") } },
+      ],
+    }),
+  );
+}
+
+describe("Settings page: route order, export and import (design 0001 phase 4)", () => {
+  it("route order follows the provider order set on the settings page", () => {
+    json(["provider", "add", "mock", "--id", "mock-b", "--name", "Mock B"]);
+    addLookupCapability();
+    const order = () => json(["route", "test.lookup"]).order.map((t: string) => t.split("/")[0]);
+
+    // The settings page saves the order with `strategy manual --order …` and maxAttempts with --max-attempts.
+    expect(json(["strategy", "manual", "--order", "mock-b,mock", "--max-attempts", "2"])).toMatchObject({
+      strategy: "manual",
+      providerOrder: ["mock-b", "mock"],
+      maxAttempts: 2,
+    });
+    expect(order()).toEqual(["mock-b", "mock"]);
+    expect(json(["call", "test.lookup", "--args", '{"city":"Hangzhou"}'])).toMatchObject({ ok: true });
+    expect(json(["logs", "--limit", "1"])[0]).toMatchObject({ provider: "mock-b", tool: "weather.lookup", status: "ok" });
+
+    json(["strategy", "--order", "mock,mock-b"]);
+    expect(order()).toEqual(["mock", "mock-b"]);
+    // free-first uses the same order to break ties between equally free tools.
+    json(["strategy", "free-first", "--order", "mock-b,mock"]);
+    expect(order()).toEqual(["mock-b", "mock"]);
+    // Clearing the order falls back to the config order.
+    expect(json(["strategy", "--order", ""]).providerOrder).toEqual([]);
+    expect(order()).toEqual(["mock", "mock-b"]);
+    expect(run(["strategy", "--order", "nope", "--json"]).status).not.toBe(0);
+    expect(run(["strategy", "--max-attempts", "11", "--json"]).status).not.toBe(0);
+  });
+
+  it("exported config has no fake key, from the key store or from MCP secrets", () => {
+    json(["provider", "add", "treg", "--key-stdin"], KEY);
+    const header = "mcp_fake_header_9f8e7d6c5b4a";
+    json(["provider", "add", "mcp", "--id", "web", "--url", "http://127.0.0.1:9/mcp", "--secrets-stdin"], JSON.stringify({ env: {}, headers: { Authorization: `Bearer ${header}` } }));
+    const exported = run(["config", "export", "--json"]);
+    expect(exported.status).toBe(0);
+    const text = exported.stdout;
+    expect(JSON.parse(text).providers.map((p: { id: string }) => p.id)).toEqual(["mock", "treg", "web"]);
+    for (const secret of [KEY, header, "fake_0123456789", "9f8e7d6c5b4a"]) expect(text).not.toContain(secret);
+  });
+
+  it("import backs up the current config under backups/ first, keeps 10, and previews the change", () => {
+    json(["provider", "add", "mock", "--id", "mock-b"]);
+    const cfg = JSON.parse(run(["config", "export"]).stdout);
+    cfg.providers = cfg.providers.filter((p: { id: string }) => p.id !== "mock-b");
+    cfg.providers.push({ ...cfg.providers[0], id: "mock-c", name: "Mock C" });
+    cfg.providers[0].enabled = false;
+    cfg.routing = { strategy: "manual", providerOrder: ["mock-c", "mock"] };
+    const text = JSON.stringify(cfg);
+
+    const preview = json(["config", "import", "--stdin", "--dry-run"], text);
+    expect(preview).toMatchObject({ changed: true, dryRun: true, backup: null });
+    expect(preview.diff).toEqual({ providersAdded: ["mock-c"], providersRemoved: ["mock-b"], providersChanged: ["mock"], routingChanged: true, budgetChanged: false });
+    const backups = path.join(env.EVERY_FREE_API_HOME!, "backups");
+    const count = () => (fs.existsSync(backups) ? fs.readdirSync(backups).filter((f) => f.startsWith("config.json")).length : 0);
+    expect(count()).toBe(0);
+
+    const r = json(["config", "import", "--stdin"], text);
+    expect(path.dirname(r.backup)).toBe(backups);
+    expect(count()).toBe(1);
+    expect(JSON.parse(fs.readFileSync(r.backup, "utf8")).providers.map((p: { id: string }) => p.id)).toEqual(["mock", "mock-b"]);
+    expect(fs.statSync(r.backup).mode & 0o777).toBe(0o600);
+    expect(json(["strategy"])).toMatchObject({ strategy: "manual", providerOrder: ["mock-c", "mock"] });
+
+    // Each real change adds a backup; only the newest 10 are kept.
+    for (let i = 0; i < 11; i++) {
+      cfg.providers[0].name = `Mock ${i}`;
+      json(["config", "import", "--stdin"], JSON.stringify(cfg));
+    }
+    expect(count()).toBe(10);
+  });
+});
+

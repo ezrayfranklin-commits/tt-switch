@@ -84,6 +84,8 @@ export class Storage {
     const cols = (this.db.prepare("PRAGMA table_info(calls)").all() as Array<{ name: string }>).map((c) => c.name);
     if (!cols.includes("request_id")) this.db.exec("ALTER TABLE calls ADD COLUMN request_id TEXT");
     if (!cols.includes("attempt")) this.db.exec("ALTER TABLE calls ADD COLUMN attempt INTEGER");
+    // Machine-readable reason for blocked calls (policy or candidate status code), so the app can offer a fix.
+    if (!cols.includes("code")) this.db.exec("ALTER TABLE calls ADD COLUMN code TEXT");
   }
 
   close(): void {
@@ -200,10 +202,12 @@ export class Storage {
     args?: unknown;
     requestId?: string;
     attempt?: number;
+    /** Why it was blocked, e.g. needs_key, paid_not_authorized, over_cap (see policy.ts and routing.ts). */
+    code?: string;
   }): void {
     this.db
       .prepare(
-        "INSERT INTO calls (ts, provider, tool, status, reason, cost_usd, cost_source, duration_ms, args, request_id, attempt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO calls (ts, provider, tool, status, reason, cost_usd, cost_source, duration_ms, args, request_id, attempt, code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
       .run(
         new Date().toISOString(),
@@ -217,6 +221,7 @@ export class Storage {
         e.args === undefined ? null : JSON.stringify(redact(e.args)),
         e.requestId ?? null,
         e.attempt ?? null,
+        e.code ?? null,
       );
   }
 

@@ -387,7 +387,7 @@ export class Router {
     // Switched-off tools are refused before anything is fetched or sent.
     const off = toolDisabledReason(p.config, name);
     if (off) {
-      this.storage.logCall({ provider, tool: name, status: "blocked", reason: off, args, requestId });
+      this.storage.logCall({ provider, tool: name, status: "blocked", reason: off, args, requestId, code: "disabled_by_user" });
       this.log(`blocked ${id}: disabled by user`);
       return { ok: false, blocked: true, code: "disabled_by_user", requestId, error: off, content: [{ type: "text", text: off }] };
     }
@@ -397,13 +397,13 @@ export class Router {
     const { tool } = await this.describe(id);
     const decision = decide(p.config, tool, this.budgetState());
     if (!decision.allowed) {
-      this.storage.logCall({ provider, tool: name, status: "blocked", reason: decision.reason, args, requestId });
+      this.storage.logCall({ provider, tool: name, status: "blocked", reason: decision.reason, args, requestId, code: decision.code });
       this.log(`blocked ${id}: ${decision.reason}`);
       return { ok: false, blocked: true, code: decision.code, requestId, error: decision.reason, content: [{ type: "text", text: decision.reason }] };
     }
     if (opts.freeOnly && decision.billing !== "free") {
       const reason = `Blocked: ${id} is not a free tool (billing: ${decision.billing}). Free-only calls never run paid or unknown-price tools.`;
-      this.storage.logCall({ provider, tool: name, status: "blocked", reason, args, requestId });
+      this.storage.logCall({ provider, tool: name, status: "blocked", reason, args, requestId, code: "not_free" });
       this.log(`blocked ${id}: not free`);
       return { ok: false, blocked: true, code: "not_free", requestId, error: reason, content: [{ type: "text", text: reason }] };
     }
@@ -539,7 +539,7 @@ export class Router {
       const lines = cmp.candidates.map((c) => `- ${c.toolId} [${c.status}] ${c.reason}`);
       route.reason = `No callable provider for ${cap.id} under strategy ${strategy}.`;
       const msg = `${route.reason}\n${lines.join("\n") || "- no configured provider offers this capability"}`;
-      for (const c of cmp.candidates) this.storage.logCall({ provider: c.provider, tool: c.tool, status: "blocked", reason: `${cap.id}: ${c.status}: ${c.reason}`, args: input, requestId });
+      for (const c of cmp.candidates) this.storage.logCall({ provider: c.provider, tool: c.tool, status: "blocked", reason: `${cap.id}: ${c.status}: ${c.reason}`, args: input, requestId, code: c.status });
       const res = fail(msg, { blocked: true, route });
       this.storage.finishRequest(requestId, "failed", attempt - 1, res);
       return res;
@@ -561,7 +561,7 @@ export class Router {
       const d = info.info ? decide(p.config, info.info, this.budgetState()) : null;
       if (!d || !d.allowed) {
         route.attempts.push({ attempt, toolId: cand.toolId, implementation: impl.id, ok: false, state: "not_sent", error: d?.reason ?? info.error, next: "skipped before sending" });
-        this.storage.logCall({ provider: p.config.id, tool: cand.tool, status: "blocked", reason: `${cap.id}: ${d?.reason ?? info.error}`, args, requestId, attempt });
+        this.storage.logCall({ provider: p.config.id, tool: cand.tool, status: "blocked", reason: `${cap.id}: ${d?.reason ?? info.error}`, args, requestId, attempt, code: d?.code ?? "unavailable" });
         attempt++;
         continue;
       }

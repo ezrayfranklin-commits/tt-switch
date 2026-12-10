@@ -42,6 +42,7 @@ import {
   toolRow,
   validateEnvName,
   validateImportedConfig,
+  configDiff,
 } from "./provider-ops.js";
 import { logErr, openRuntime } from "./runtime.js";
 
@@ -994,8 +995,8 @@ export async function main(argv: string[]): Promise<void> {
         throw new Error("Config is not valid JSON");
       }
       const next = validateImportedConfig(raw);
-      const before = fs.existsSync(configPath()) ? JSON.stringify(loadConfig()) : null;
-      const changed = before !== JSON.stringify(next);
+      const current = fs.existsSync(configPath()) ? loadConfig() : null;
+      const changed = JSON.stringify(current) !== JSON.stringify(next);
       let backup: string | null = null;
       if (changed && !o.dryRun) {
         ensureDir(dataDir());
@@ -1003,7 +1004,7 @@ export async function main(argv: string[]): Promise<void> {
         saveConfig(next);
       }
       const missingKeys = next.providers.filter((p) => p.auth?.type === "store" && !getSecretHint(p.auth)).map((p) => p.id);
-      if (o.json) return printJson({ changed, dryRun: Boolean(o.dryRun), backup, providersCount: next.providers.length, missingKeys });
+      if (o.json) return printJson({ changed, dryRun: Boolean(o.dryRun), backup, providersCount: next.providers.length, missingKeys, diff: configDiff(current, next) });
       out(
         !changed
           ? "No change."
