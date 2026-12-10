@@ -131,7 +131,11 @@ Then ask Claude Code something like "find a tool that searches Reddit and get th
 
 ## Desktop app (macOS, preview)
 
-`apps/desktop` is a Tauri 2 + React + shadcn/ui app. Everyday setup works in the app without a terminal:
+`apps/desktop` is a Tauri 2 + React + shadcn/ui app. Everyday setup works in the app without a terminal.
+
+![Home screen](docs/screenshots/01-home.png)
+
+*Home screen: pick a platform (Treg, Monid, o11, ToolRouter or any other MCP server), connect Claude Code, Codex or Pi at the top, or import MCP servers you already have.*
 
 - **Providers:** add a provider (Treg, Monid or your own MCP server, or import MCP servers already set up in Claude Code, Codex or Pi), enter or replace its key, test the connection, check the balance, turn on paid calls with a per-call cap, disable or remove it. A saved key only shows its last characters.
 - **Tools & capabilities:** search tools, compare prices per standard capability, see which provider the strategy picks and why, switch single tools on or off, and try free tools.
@@ -141,7 +145,13 @@ Then ask Claude Code something like "find a tool that searches Reddit and get th
 
 It runs the CLI with `--json` and adds no logic of its own.
 
+![Add a provider](docs/screenshots/02-add-provider.png)
+
+*Adding a provider: fill in the MCP address and API Key, then choose free or paid with a per-call cap.*
+
 ![Tools & capabilities](docs/screenshots/02-tools-compare.png)
+
+*Tools & capabilities: compare prices per standard capability and see which provider the strategy picks.*
 
 ### Install the app
 

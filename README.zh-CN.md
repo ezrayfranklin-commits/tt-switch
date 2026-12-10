@@ -131,7 +131,11 @@ tt-switch budget                                   # 查看上限和当前周期
 
 ## 桌面应用（macOS，预览版）
 
-`apps/desktop` 是 Tauri 2 + React + shadcn/ui 做的桌面应用，日常操作都能在界面里完成，不需要打开终端：
+`apps/desktop` 是 Tauri 2 + React + shadcn/ui 做的桌面应用，日常操作都能在界面里完成，不需要打开终端。
+
+![首页](docs/screenshots/01-home.png)
+
+*首页：选一个平台（Treg、Monid、o11、ToolRouter 或其他 MCP 服务器），在顶部接入 Claude Code、Codex 或 Pi，也可以导入已有的 MCP。*
 
 - **供应商：** 添加供应商（Treg、Monid 或自己的 MCP 服务器，也可以从 Claude Code、Codex、Pi 已有的 MCP 配置导入），填写或更换 Key，测试连接，查看余额，开启付费授权和单次上限，停用或删除供应商。保存过的 Key 只显示末几位。
 - **工具与能力：** 搜索工具，按标准能力比价，查看当前策略选了哪家和原因，单独开关某个工具，免费工具可以直接试运行。
@@ -141,7 +145,13 @@ tt-switch budget                                   # 查看上限和当前周期
 
 界面通过命令行的 `--json` 输出工作，不另写业务逻辑。
 
+![添加供应商](docs/screenshots/02-add-provider.png)
+
+*添加供应商：填 MCP 地址和 API Key，再选免费还是付费（付费要设单次上限）。*
+
 ![工具与能力](docs/screenshots/02-tools-compare.png)
+
+*工具与能力：按标准能力比价，看当前策略选了哪家。*
 
 ### 安装应用
 
