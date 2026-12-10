@@ -52,6 +52,23 @@ Ezra 定名 **Every Free API**。英文标语 “Every API, free first. One entr
 - 截图：`docs/screenshots/` 重拍（供应商页换成新表格）；第一次使用流程 `docs/design/assets/phase2-01-empty.png` 到 `phase2-06-providers.png`。
 - `apps/desktop/scripts/screenshots.py --walkthrough <临时目录> <输出目录>`：在空数据目录里用无头 Chrome 点完整流程（选 Monid 预设、填假 Key、开单次上限 $0.05、保存并测试、导入 Claude Code 里的 2 个 MCP、一键安装到临时 Claude Code），之后检查假 Key 没有出现在任何 IPC 返回和页面里（23 次 IPC，0 次泄露）。
 
+## 人用体验改造第三阶段（2026-12-10）
+
+按设计 0001 第 8 节第三阶段，工具页改成按工具开关、试运行和在比价表里直接修复。没有加新的 shadcn 组件。
+
+- 后端：
+  - `router.call` 新增 `freeOnly`：实际计费不是免费的工具一律拦下（`code: "not_free"`，记一条 blocked 日志），在付费策略之后检查，所以付费且未授权的仍报 `paid_not_authorized`。所有被拦的调用都带 `code`（`disabled_by_user`、`paid_not_authorized`、`billing_unknown` 等），MCP `call_tool` 放在 `meta.code`。
+  - CLI `call <provider>/<tool> --free-only --args <JSON 对象> --json`，输出 `{ok, blocked, code, requestId, content, error, costUsd}`，被拦也退出 0；`--free-only` 不能用于能力 ID。
+  - Rust 桥接只放行 `call <provider>/<tool> --free-only [--args <json>]` 这一种 `call`，其他 `call` 仍拒绝。
+  - SQLite 加 `busy_timeout` 和 `BEGIN IMMEDIATE`：桌面 App 同时起多个 CLI 进程时会报 “database is locked”（截图流程里偶发，`tests/integration/concurrent-cli.test.ts` 24 个并行进程改前 3/3 失败，改后通过）。
+- 工具页（`pages/tools.tsx`），三个标签：
+  - 工具浏览与开关：默认列出本地已索引工具，搜索时带 `--include-disabled`。供应商筛选、「只看免费」「显示已关闭」、英文关键词提示和示例按钮（reddit、weather、scrape、youtube）。每行一个 `Switch`，写 `--disable-tool=<名称>`/`--enable-tool=<名称>`，提示里可撤销。Treg、Monid 这类远程目录在页脚说明只列出搜过的工具。
+  - 工具详情抽屉（`components/tool-details-sheet.tsx`）：计费、单价和来源、开关、参数表（字段名、类型、必填、说明）、原始参数定义。试运行只对已启用的免费工具开放，付费、计费未知、已关闭、不可用的按钮置灰并写明原因；后端再用 `--free-only` 兜底。
+  - 能力比价：状态和说明全部中文，按 `status` 和价格生成，不显示 CLI 的英文原因。行尾按钮：缺 Key →「去填 Key」，未开付费 →「开启付费授权」（没有单价的不给按钮，开了也不会调用），超上限/超预算 →「调整上限」。对话框（`components/route-fix-dialog.tsx`）只改这一项，Key 经 `every_free_api_stdin` 传入，保存后原地重新比价并高亮该供应商。能力下拉框加宽，不再截断。
+  - 已禁用（N）：按供应商列出关掉的工具，可单个恢复、整个供应商恢复，白名单模式可恢复为全部启用。
+- 截图：`docs/design/assets/phase3-01-browse.png` 到 `phase3-09-disabled.png`（`screenshots.py --phase3 <空目录> <输出目录>`：Mock + Treg + Monid 不填 Key，关掉 echo、抽屉里试运行天气工具、付费工具按钮置灰、Reddit 搜索比价两行缺 Key、在 Treg 行填假 Key 后同一页变成「未开付费」、再开 $0.01 上限变成「可调用」、已禁用页全部恢复；25 次 IPC 0 次泄露，试运行 1 次，花费 0）。`docs/screenshots/` 重拍。
+- 测试基础：集成测试原来各自在 `beforeAll` 跑 `tsc`，负载高时一个文件重写 `dist` 会撞上另一个文件正在跑 CLI（`cli-json` 偶发拿到空的供应商列表），改成 vitest `globalSetup` 只构建一次。
+
 ## 已完成
 
 - CC Switch 发展史调研见 [docs/research/cc-switch-history.md](docs/research/cc-switch-history.md)，技术栈决策见 [ADR 0001](docs/adr/0001-tech-stack.md)。
@@ -104,6 +121,8 @@ Ezra 定名 **Every Free API**。英文标语 “Every API, free first. One entr
   - 截图：`docs/screenshots/`，Mock 演示数据（`apps/desktop/scripts/demo-home.sh`），无密钥。
 
 ## 测试结果
+
+2026-12-10 第三阶段后：`npm test` 共 205 项通过，20 项真实测试默认跳过（新增 `tests/integration/tool-switch.test.ts` 2 项：关掉的工具 MCP `search_tools` 搜不到、`call_tool` 返回 `disabled_by_user` 并记日志，`--free-only` 不会调用付费工具；`tests/integration/concurrent-cli.test.ts` 1 项）。连续跑 4 次（其中 1 次与 App 打包同时进行）都通过。桌面端 Vitest 41 项（工具页 9 项、`lib/labels.test.ts` 5 项、`lib/api-commands.test.ts` 4 项）、`tsc -b`、ESLint 无报错；Rust `cargo test --lib` 6 项（桥接白名单加了只放行 `call --free-only`）。重建 sidecar 和 arm64 `.app`。
 
 2026-12-10 第一阶段后：`npm test` 共 202 项通过，20 项真实测试默认跳过（新增 `tests/unit/provider-ops.test.ts` 6 项，`cli-json` 从 5 项增到 11 项，`core`、`routing`、`treg`、各适配器单元测试补了按工具开关、结构化状态和 Treg 余额）。桌面端 Vitest 12 项、`tsc --noEmit`、ESLint 无报错；Rust `cargo test --lib` 6 项（新增 stdin 白名单、报错不回显参数，`runs_real_cli_with_mock` 加了 Key 经 stdin 写入、尾号、导出再导入），重建 sidecar 后 Node 和自带 CLI 两种方式都跑通。
 
@@ -224,7 +243,7 @@ Ezra 定名 **Every Free API**。英文标语 “Every API, free first. One entr
 1. Ezra 授权 Treg token 和单次付费上限后，补做一次付费调用的真实测试。
 2. Ezra 提供 Monid、o11、ToolRouter 密钥后，先做免费的真实调用（Monid `sft`、ToolRouter 免费技能）和余额查询，再用有密钥的 o11 MCP 核对 `O11_MCP_RULES` 的工具名。
 3. 拿到 Treg token 后用 `provider test treg`、`provider balance treg` 核对余额字段名（只用免费接口）；需要时支持 `X-Treg-Org`。
-4. 人用体验改造第三阶段（设计 0001 第 8 节）：工具页按工具开关、日志花费汇总、设置页整理。第二阶段的「在访达中打开数据目录」还没在打包 App 里点过：App 窗口开在别的桌面空间，后台截图是白屏，需要 Ezra 同意切到前台或亲自点一次。
+4. 人用体验改造后续阶段（设计 0001 第 8 节）：日志花费汇总、设置页整理。第二阶段的「在访达中打开数据目录」还没在打包 App 里点过：App 窗口开在别的桌面空间，后台截图是白屏，需要 Ezra 同意切到前台或亲自点一次。第三阶段的界面只在无头 Chrome 加真实 CLI 里走过，没有在打包 App 窗口里点过。
 5. 补写 Provider Adapter 开发文档、Issue 和 PR 模板、贡献指南。
 6. 有账号后，用最便宜的只读能力（如 Treg perplexity-fast `web.search`，$0.001）各做一次真实调用，确认输出映射、`outputRoot` 和幂等键去重。
 7. 支持更多客户端（Gemini CLI 等），桌面客户端页按 `clients --json` 自动列出。
