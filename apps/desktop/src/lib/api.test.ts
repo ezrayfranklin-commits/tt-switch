@@ -81,7 +81,7 @@ describe("providerArgs", () => {
 
 describe("shortPath", () => {
   it("shortens home folders only", () => {
-    expect(shortPath("/Users/ezra/.claude.json")).toBe("~/.claude.json")
+    expect(shortPath("/Users/alice/.claude.json")).toBe("~/.claude.json")
     expect(shortPath("/home/ezra/.codex/config.toml")).toBe("~/.codex/config.toml")
     expect(shortPath("C:\\Users\\ezra\\.claude.json")).toBe("~\\.claude.json")
     expect(shortPath("/tmp/claude/.claude.json")).toBe("/tmp/claude/.claude.json")

@@ -155,7 +155,7 @@ The app carries the CLI and its own Node runtime, so you need neither Node nor t
      ```
      This removes the quarantine flag the browser put on the download. Then open the app normally.
 
-Why: the app is not signed with an Apple Developer ID or notarized by Apple yet (like CC Switch in its early releases). Gatekeeper only lets downloaded apps through without asking when they are, so macOS asks you to decide. Only do this for a copy you got from this project. Background in [ADR 0004](docs/adr/0004-desktop-app.md), section 4.6.
+Why: the app is not signed with an Apple Developer ID or notarized by Apple yet. Gatekeeper only lets downloaded apps through without asking when they are, so macOS asks you to decide. Only do this for a copy you got from this project. Background in [ADR 0004](docs/adr/0004-desktop-app.md), section 4.6.
 
 When you install Claude Code, Codex or Pi from the app, it copies its CLI to `~/.every-free-api/bin/every-free-api` and points the client there, so moving or deleting the app does not break the clients. Opening a newer app updates that copy. To remove everything, uninstall the clients in the app first, then delete the app and `~/.every-free-api/bin`. If you used the earlier `Agent Switch.app`, delete it: the new app is a separate app (`dev.everyfreeapi.desktop`), so the theme setting has to be chosen again, and clients still pointing at `~/.agent-switch/bin/agent-switch` move to the new copy when you install them again.
 

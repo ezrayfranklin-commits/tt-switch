@@ -516,7 +516,7 @@ npx shadcn@4.24.1 add checkbox collapsible popover
 
 ## 附录：走查口径与参考资料
 
-- 走查日期：2026-12-10，仓库 `/Users/ezra/agent-switch`（本地 `main` 分支，CLI v0.1.0，桌面端 `apps/desktop` 生产构建）。
+- 走查日期：2026-12-10，仓库 `~/agent-switch`（本地 `main` 分支，CLI v0.1.0，桌面端 `apps/desktop` 生产构建）。
 - 走查环境：隔离临时目录 `/tmp/efa-ux-*`，未访问本机 `~/.every-free-api`、`~/.agent-switch`、`~/.claude.json`、`~/.codex`、`~/.pi` 及任何已有密钥，未产生付费调用。
 - 参考源码：`references/cc-switch`（只读克隆，HEAD `4dc4bdc63`），查阅范围涵盖 `v1.0.0`（`e0a9c1ab4`）至 `v3.5.0` 标签及当前 `src/components/providers/`、`SECURITY.md`。
 - 项目既有文档：`AGENTS.md`、`docs/PROJECT_BRIEF.md`、`PROJECT_STATUS.md`、`README.zh-CN.md`、`docs/adr/0004-desktop-app.md`、`docs/adr/0005-rename-every-free-api.md`、`docs/research/cc-switch-history.md`。

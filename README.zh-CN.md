@@ -155,7 +155,7 @@ every-free-api budget                                   # 查看上限和当前�
      ```
      这条命令去掉浏览器给下载文件加的隔离属性（quarantine），之后正常双击打开。
 
-原因：应用目前没有用 Apple 开发者证书签名，也没有经过 Apple 公证（CC Switch 早期也是这样）。Gatekeeper 只对签名并公证过的下载应用直接放行，其余的要你自己决定。请只对从本项目拿到的安装包这样做。背景见 [ADR 0004](docs/adr/0004-desktop-app.md) 第 4.6 节。
+原因：应用目前没有用 Apple 开发者证书签名，也没有经过 Apple 公证。Gatekeeper 只对签名并公证过的下载应用直接放行，其余的要你自己决定。请只对从本项目拿到的安装包这样做。背景见 [ADR 0004](docs/adr/0004-desktop-app.md) 第 4.6 节。
 
 在应用里给 Claude Code、Codex 或 Pi 安装时，应用会把自带的命令行复制到 `~/.every-free-api/bin/every-free-api`，客户端配置指向这个副本，所以挪动或删除应用不会让客户端失效。打开新版应用时会顺带更新这个副本。要彻底移除，先在应用里卸载各客户端，再删除应用和 `~/.every-free-api/bin`。用过早先的 `Agent Switch.app` 的话可以把它删掉：新应用在 macOS 看来是另一个应用（`dev.everyfreeapi.desktop`），深浅色设置要重选一次；仍指向 `~/.agent-switch/bin/agent-switch` 的客户端，重新安装一次就会改用新副本。
 

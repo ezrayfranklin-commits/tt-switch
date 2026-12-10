@@ -11,7 +11,7 @@ Ezra 定名 **Every Free API**。英文标语 “Every API, free first. One entr
 - 迁移（`src/core/fsutil.ts` 的 `prepareDataDir`，CLI 启动时运行）：没设数据目录变量、`~/.agent-switch` 存在且 `~/.every-free-api` 不存在时，复制旧目录（不复制 `bin/`，`agent-switch.db*` 改名为 `every-free-api.db*`，先复制到临时目录再改名），stderr 打一行提示，旧目录不动。只设 `AGENT_SWITCH_HOME` 时照用并提示已弃用，两个都设时用新的并提示旧的被忽略。指定目录里只有旧名日志库时继续用旧库。
 - 客户端：`install` 写 `every-free-api` 条目时删除旧的 `agent-switch` 条目（写前备份，Codex、Pi 保留旧条目里用户加的键），`uninstall` 新旧都删，`clients` 和桌面客户端页提示仍有旧条目的客户端，`import` 不会把旧名条目当成上游导入。
 - 文档：README（中英文，含标语和“从 Agent Switch 升级”）、`apps/desktop/README.md`、`AGENTS.md`、截图已重拍；ADR 0001–0004、`docs/research/`、`docs/testing/`、`docs/PROJECT_BRIEF.md` 正文不改，开头加了改名说明。
-- 仓库文件夹仍是 `/Users/ezra/agent-switch`：Orca 按这个路径登记了项目，改了会让调度找不到仓库。
+- 仓库文件夹仍是 `~/agent-switch`：Orca 按这个路径登记了项目，改了会让调度找不到仓库。
 - 本机旧数据（只查看，未改动）：`~/.agent-switch/` 里有 `agent-switch.db`（2026-12-09）；旧 App 留下的 `~/Library/Caches|Logs|WebKit/dev.agentswitch.desktop`。真实 HOME 里还没有 `~/.every-free-api`，Ezra 下次运行 CLI 时会自动复制。
 
 ## 人用体验改造第一阶段（2026-12-10）

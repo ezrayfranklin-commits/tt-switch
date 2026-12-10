@@ -65,7 +65,7 @@ bundle identifier 选 `dev.everyfreeapi.desktop`：沿用旧的 `dev.<名称>.de
 
 ### 3. 不改的
 
-- 仓库所在文件夹 `/Users/ezra/agent-switch` 不改名：Orca 按这个路径登记了项目，改名会让正在运行的调度找不到仓库。发布时新建的 GitHub 仓库直接叫 `every-free-api`。
+- 仓库所在文件夹 `~/agent-switch` 不改名：Orca 按这个路径登记了项目，改名会让正在运行的调度找不到仓库。发布时新建的 GitHub 仓库直接叫 `every-free-api`。
 - `docs/research/` 和 ADR 0001–0004 是当时的记录，正文保持原样，只在开头加一行改名说明。
 - `references/` 和所有 CC Switch 相关内容不动。
 
