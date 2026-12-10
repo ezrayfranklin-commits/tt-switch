@@ -1,5 +1,7 @@
 # ADR-0001：v0.1 技术选型
 
+> 改名说明：项目已于 2026-12-10 改名为 **Every Free API**（命令 `every-free-api` / `efapi`，数据目录 `~/.every-free-api`，环境变量 `EVERY_FREE_API_HOME`，MCP 服务名 `every-free-api`）。本文是改名前的记录，正文中的 Agent Switch、`agent-switch`、`~/.agent-switch`、`AGENT_SWITCH_HOME` 等保持原样。新旧名称对照和迁移方式见 [ADR-0005](0005-rename-every-free-api.md)。
+
 - 状态：已采纳
 - 日期：2026-12-09
 - 决策范围：v0.1（只接 Claude Code，CLI + stdio MCP，无 GUI）

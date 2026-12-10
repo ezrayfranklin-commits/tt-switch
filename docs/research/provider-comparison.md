@@ -1,5 +1,7 @@
 # Tool platform comparison: Treg, Monid, o11, ToolRouter
 
+> Renamed: on 2026-12-10 the project was renamed to **Every Free API** (commands `every-free-api` / `efapi`, data folder `~/.every-free-api`, `EVERY_FREE_API_HOME`, MCP server name `every-free-api`). This document predates the rename and keeps the old name (Agent Switch, `agent-switch`) as written. Old and new names and the migration: [ADR-0005](../adr/0005-rename-every-free-api.md).
+
 Investigated on 2026-12-09 by reading each platform's public docs, OpenAPI files and terms, and by
 calling only free, no-account endpoints (public catalogs and the unauthenticated MCP `tools/list`).
 No account was created, no OAuth login was done, nothing was paid. `UNKNOWN` means the item was

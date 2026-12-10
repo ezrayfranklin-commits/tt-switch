@@ -1,5 +1,7 @@
 # ADR-0003：支持 Codex 和 Pi 客户端
 
+> 改名说明：项目已于 2026-12-10 改名为 **Every Free API**（命令 `every-free-api` / `efapi`，数据目录 `~/.every-free-api`，环境变量 `EVERY_FREE_API_HOME`，MCP 服务名 `every-free-api`）。本文是改名前的记录，正文中的 Agent Switch、`agent-switch`、`~/.agent-switch`、`AGENT_SWITCH_HOME` 等保持原样。新旧名称对照和迁移方式见 [ADR-0005](0005-rename-every-free-api.md)。
+
 - 状态：已采纳
 - 日期：2026-12-09
 - 决策范围：`import`、`install`、`uninstall`、`restore` 支持 `codex` 和 `pi`；三个客户端安装条目里的 Node 路径

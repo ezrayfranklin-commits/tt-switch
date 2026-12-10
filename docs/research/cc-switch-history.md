@@ -1,5 +1,7 @@
 # CC Switch 发展历史调查
 
+> 改名说明：项目已于 2026-12-10 改名为 **Every Free API**（命令 `every-free-api` / `efapi`，数据目录 `~/.every-free-api`，环境变量 `EVERY_FREE_API_HOME`，MCP 服务名 `every-free-api`）。本文是改名前的记录，正文中的 Agent Switch、`agent-switch`、`~/.agent-switch`、`AGENT_SWITCH_HOME` 等保持原样。新旧名称对照和迁移方式见 [ADR-0005](../adr/0005-rename-every-free-api.md)。
+
 - 调查日期：2026-12-09
 - 调查对象：<https://github.com/farion1231/cc-switch>
 - 本地参考克隆：`references/cc-switch`（不进入本仓库，见 `.gitignore`），HEAD 为 `4dc4bdc63`（2026-12-07），共 4280 个提交。

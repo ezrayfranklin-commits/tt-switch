@@ -1,5 +1,7 @@
 # ADR-0004：macOS 桌面界面（Tauri 2 + React + shadcn/ui）
 
+> 改名说明：项目已于 2026-12-10 改名为 **Every Free API**（命令 `every-free-api` / `efapi`，数据目录 `~/.every-free-api`，环境变量 `EVERY_FREE_API_HOME`，MCP 服务名 `every-free-api`）。本文是改名前的记录，正文中的 Agent Switch、`agent-switch`、`~/.agent-switch`、`AGENT_SWITCH_HOME` 等保持原样。新旧名称对照和迁移方式见 [ADR-0005](0005-rename-every-free-api.md)。
+
 - 状态：已采纳（第一版；第 4 节在同日改为把 CLI 和 Node 打进 `.app`）
 - 日期：2026-12-09
 - 决策范围：`apps/desktop` 的技术栈、界面怎么连到核心、打包方式、未签名 App 怎么打开
