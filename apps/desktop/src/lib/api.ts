@@ -161,12 +161,76 @@ export interface SearchHit {
   priceUsd: number | null
   priceSource?: string
   priceModel?: string
+  /** False when the user switched the tool off (only listed with includeDisabled). */
+  enabled?: boolean
 }
 
 export interface SearchResult {
   query: string
   hits: SearchHit[]
   errors: Record<string, string>
+}
+
+/** One row of `provider tools <id>` (the local tool index of a provider). */
+export interface ProviderTool {
+  id: string
+  name: string
+  title: string | null
+  description?: string
+  billing: Billing
+  billingSource?: string
+  priceUsd: number | null
+  priceSource?: string
+  enabled: boolean
+  unavailable?: string | null
+}
+
+export interface ProviderTools {
+  provider: string
+  /** "remote-search-only": the provider searches a remote catalog; only tools seen in earlier searches are listed. */
+  source: "local-index" | "remote-search-only"
+  total: number
+  toolPolicy: { mode: ToolPolicyMode; tools: string[] }
+  tools: ProviderTool[]
+  error: string | null
+}
+
+/** `describe <toolId>`: schema, billing, price and on/off state of one tool. */
+export interface ToolDetail {
+  id: string
+  provider: string
+  name: string
+  title: string | null
+  description?: string
+  billing: Billing
+  billingSource?: string
+  priceUsd: number | null
+  priceSource: string
+  priceModel: string | null
+  inputSchema?: JsonSchema
+  enabled: boolean
+  unavailable: string | null
+}
+
+export interface JsonSchema {
+  type?: string | string[]
+  description?: string
+  properties?: Record<string, JsonSchema>
+  required?: string[]
+  items?: JsonSchema
+  enum?: unknown[]
+  default?: unknown
+  [k: string]: unknown
+}
+
+/** `call <id> --free-only`: the trial run. `blocked` with `code` when it was refused before reaching the provider. */
+export interface TrialResult {
+  ok: boolean
+  blocked: boolean
+  code: string | null
+  requestId: string
+  content: Array<{ type: string; text?: string; [k: string]: unknown }>
+  error: string | null
 }
 
 export interface CapabilityInfo {
@@ -332,7 +396,31 @@ export const api = {
   uninstall: (client: ClientId) => cli<ClientWriteResult>(["uninstall", client]),
   backups: (client: ClientId) => cli<BackupList>(["restore", client, "--list"]),
   restore: (client: ClientId, from?: string) => cli<RestoreResult>(["restore", client, ...(from ? ["--from", from] : [])]),
-  search: (query: string) => cli<SearchResult>(["search", ...query.split(/\s+/).filter(Boolean)]),
+  search: (query: string, o: { provider?: string; includeDisabled?: boolean; limit?: number } = {}) =>
+    cli<SearchResult>([
+      "search",
+      ...query.split(/\s+/).filter(Boolean),
+      ...(o.provider ? ["--provider", o.provider] : []),
+      ...(o.includeDisabled ? ["--include-disabled"] : []),
+      ...(o.limit ? ["--limit", String(o.limit)] : []),
+    ]),
+  providerTools: (id: string) => cli<ProviderTools>(["provider", "tools", id]),
+  /** Per-tool switch (the provider's tool policy). The `=` form keeps a tool name that starts with "-" an argument. */
+  setToolEnabled: (provider: string, tool: string, enabled: boolean) =>
+    cli<{ provider: ProviderStatus }>(["provider", "set", provider, `${enabled ? "--enable-tool" : "--disable-tool"}=${tool}`]).then((r) => r.provider),
+  /** Turn every tool of a provider back on (tool policy back to "all"). */
+  clearToolRules: (provider: string) =>
+    cli<{ provider: ProviderStatus }>(["provider", "set", provider, "--clear-tool-rules"]).then((r) => r.provider),
+  describe: (toolId: string) => cli<ToolDetail>(["describe", toolId]),
+  /** Trial run. The CLI refuses anything that is not a free tool (`--free-only`), so it never costs money. */
+  tryTool: (toolId: string, args: Record<string, unknown>) =>
+    cli<TrialResult>(["call", toolId, "--free-only", "--args", JSON.stringify(args)]),
+  /** Save only the key (over stdin), leaving every other setting as it is. */
+  setKey: (provider: string, key: string) =>
+    cliStdin<{ provider: ProviderStatus }>(["provider", "set", provider, "--key-stdin"], key).then((r) => r.provider),
+  /** Allow paid calls for a provider with this per-call ceiling (USD). */
+  allowPaid: (provider: string, maxCostUsd: number) =>
+    cli<{ provider: ProviderStatus }>(["provider", "set", provider, "--allow-paid", "--max-cost-usd", String(maxCostUsd)]).then((r) => r.provider),
   capabilities: () => cli<CapabilityInfo[]>(["capabilities"]),
   route: (capability: string, strategy?: Strategy) =>
     cli<RouteResult>(["route", capability, ...(strategy ? ["--strategy", strategy] : [])]),
