@@ -24,6 +24,18 @@ The desktop app is assembled from these open-source projects. Licenses were chec
 | next-themes 0.4.6 | https://github.com/pacocoursey/next-themes | MIT | Theme hook read by shadcn's sonner wrapper |
 | cn 0.5.2 | npm `cn` | MIT | Class-name merging (template default) |
 | class-variance-authority | npm | Apache-2.0 | Component variants |
+| dnd-kit (`@dnd-kit/core` 6.3.1, `@dnd-kit/sortable` 10.0.0, `@dnd-kit/utilities` 3.2.2) | https://dndkit.com | MIT | Drag-to-reorder provider cards, same library as CC Switch |
+
+## Provider brand icons
+
+Each platform's own favicon, downloaded once on 2026-12-10 and stored unmodified in `src/assets/providers/`. The files were checked to contain no scripts, event handlers or external references. They are the platforms' trademarks and are used only to identify each platform. A provider without an icon (or one that fails to load) shows the first letter of its name.
+
+| File | Source |
+|---|---|
+| `treg.svg` | https://treg.to/favicon.svg |
+| `monid.svg` | https://monid.ai/favicon.svg |
+| `o11.svg` | https://o11.ai/favicon/favicon.svg (also used for o11 官方 MCP) |
+| `toolrouter.svg` | https://toolrouter.com/icon.svg (also used for ToolRouter 官方 MCP) |
 
 ## Data and runtime
 
@@ -41,4 +53,36 @@ Vitest (MIT), Testing Library (MIT), jsdom (MIT). Screenshots: Playwright for Py
 
 ## Reference
 
-CC Switch (https://github.com/farion1231/cc-switch, MIT) was used as the reference for the stack and page set. No CC Switch code is copied into this app.
+CC Switch (https://github.com/farion1231/cc-switch, MIT, Copyright (c) 2025 Jason Young) was the reference for the stack and page set. Since 2026-12-10 its layout is ported into these files, each with a source header. The code was rewritten for this app's data, without i18n and CC Switch's own hooks:
+
+| Our file | Ported from (CC Switch `src/`) | What was taken |
+|---|---|---|
+| `src/App.tsx` | `App.tsx` | Top bar: blue title + gear on the left, icon buttons with hover tips and an orange round "+" on the right, back arrow on sub pages |
+| `src/pages/providers.tsx` | `components/providers/ProviderList.tsx`, `ProviderCard.tsx`, `ProviderCardActions.tsx`, `ProviderEmptyState.tsx` | Large provider cards with drag handle, icon box, name and blue website link, usage block (已用 / 剩余 / 刚刚 / refresh), hover actions, dnd-kit sortable setup with the vertical-only modifier, empty state |
+| `src/components/provider-editor.tsx` | `components/providers/AddProviderDialog.tsx`, `forms/BasicFormFields.tsx`, `forms/ApiKeyInput.tsx` | Full-page add form: preset pills, "只需填写 API Key，请求地址已预设" hint, big icon, name + 备注 row, 官网链接, API Key with eye toggle and 「获取 API Key」 link, bottom-right 取消 / + 添加 |
+
+CC Switch's MIT license text:
+
+```
+MIT License
+
+Copyright (c) 2025 Jason Young
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
