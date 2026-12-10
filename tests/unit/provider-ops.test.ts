@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyToolRules, redactStrings, validateEnvName, validateImportedConfig } from "../../src/cli/provider-ops.js";
+import { applyToolRules, parseNotes, parseWebsite, redactStrings, validateEnvName, validateImportedConfig } from "../../src/cli/provider-ops.js";
 import { registerSecret } from "../../src/core/redact.js";
 
 describe("applyToolRules", () => {
@@ -56,5 +56,17 @@ describe("misc", () => {
     expect(() => validateEnvName("A-B")).toThrow();
     registerSecret("supersecretvalue123");
     expect(redactStrings({ token: { type: "env" }, args: ["--k", "supersecretvalue123"] })).toEqual({ token: { type: "env" }, args: ["--k", "***"] });
+  });
+});
+
+describe("parseWebsite and parseNotes", () => {
+  it("accepts http(s) URLs and trimmed notes; empty clears", () => {
+    expect(parseWebsite(" https://treg.to ")).toBe("https://treg.to");
+    expect(parseWebsite("")).toBeUndefined();
+    expect(() => parseWebsite("javascript:alert(1)")).toThrow(/http\(s\) URL/);
+    expect(() => parseWebsite("not a url")).toThrow(/http\(s\) URL/);
+    expect(parseNotes("  公司账号 ")).toBe("公司账号");
+    expect(parseNotes(" ")).toBeUndefined();
+    expect(() => parseNotes("x".repeat(201))).toThrow(/200/);
   });
 });

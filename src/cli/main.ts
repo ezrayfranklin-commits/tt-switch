@@ -36,6 +36,8 @@ import { createGatewayServer } from "../gateway/server.js";
 import {
   applyToolRules,
   keySecretName,
+  parseNotes,
+  parseWebsite,
   providerStatus,
   redactStrings,
   registerProviderSecrets,
@@ -249,6 +251,8 @@ export async function main(argv: string[]): Promise<void> {
     .description(`Add a provider from a preset: ${PRESETS.map((x) => x.kind).join(" | ")}`)
     .option("--id <id>", "provider id (default: preset name)")
     .option("--name <name>", "display name")
+    .option("--notes <text>", "free-text note shown in the desktop app")
+    .option("--website <url>", "website link shown in the desktop app (default: the preset's homepage)")
     .option("--endpoint <url>", "override the preset endpoint")
     .option("--key-env <VAR>", "read the key from this environment variable at runtime")
     .option("--key-stdin", "read the key from stdin and store it in ~/.every-free-api/secrets.json (0600)")
@@ -277,6 +281,8 @@ export async function main(argv: string[]): Promise<void> {
       if (o.allowPaid && o.maxCostUsd === undefined) throw new Error("--allow-paid needs --max-cost-usd <usd>");
       if (preset.kind === "mcp" && !o.command && !o.url) throw new Error("mcp preset needs --command or --url");
       if (o.endpoint) new URL(o.endpoint); // throws on a malformed URL
+      const notes = o.notes !== undefined ? parseNotes(String(o.notes)) : undefined;
+      const website = o.website !== undefined ? parseWebsite(String(o.website)) : undefined;
       let auth: SecretRef = { type: "none" };
       if (o.keyStdin) {
         const key = await readKeyStdin();
@@ -294,6 +300,8 @@ export async function main(argv: string[]): Promise<void> {
         authorization: { allowPaid: Boolean(o.allowPaid), ...(o.maxCostUsd !== undefined ? { maxCostPerCallUsd: o.maxCostUsd } : {}) },
         auth,
         endpoint: o.endpoint ?? preset.endpoint,
+        ...(notes ? { notes } : {}),
+        ...(website ? { website } : {}),
         createdAt: new Date().toISOString(),
       };
       if (preset.kind === "mcp") {
@@ -363,6 +371,8 @@ export async function main(argv: string[]): Promise<void> {
     .command("set <id>")
     .description("Change a provider: name, endpoint, key, billing, paid-call authorization, enabled state, per-tool switches")
     .option("--name <name>", "display name")
+    .option("--notes <text>", 'free-text note shown in the desktop app ("" clears it)')
+    .option("--website <url>", 'website link shown in the desktop app ("" goes back to the preset homepage)')
     .option("--endpoint <url>", "API endpoint (not for mcp providers)")
     .option("--key-stdin", "replace the key: read it from stdin and store it in ~/.every-free-api/secrets.json (0600)")
     .option("--key-env <VAR>", "read the key from this environment variable at runtime (removes a stored key)")
@@ -396,6 +406,8 @@ export async function main(argv: string[]): Promise<void> {
       }
       if (o.name !== undefined && !String(o.name).trim()) throw new Error("--name must not be empty");
       if (o.enable && o.disable) throw new Error("Use either --enable or --disable");
+      const notes = o.notes !== undefined ? parseNotes(String(o.notes)) : undefined;
+      const website = o.website !== undefined ? parseWebsite(String(o.website)) : undefined;
       // Validate the tool switches before anything is written.
       const toolPolicy =
         o.clearToolRules || o.toolMode !== undefined || o.disableTool || o.enableTool
@@ -435,6 +447,14 @@ export async function main(argv: string[]): Promise<void> {
       }
       if (o.name !== undefined) p.name = String(o.name).trim();
       if (o.endpoint !== undefined) p.endpoint = o.endpoint;
+      if (o.notes !== undefined) {
+        if (notes) p.notes = notes;
+        else delete p.notes;
+      }
+      if (o.website !== undefined) {
+        if (website) p.website = website;
+        else delete p.website;
+      }
       if (o.billing) p.billing = o.billing === "default" ? undefined : (o.billing as Billing);
       if (o.maxCostUsd !== undefined) p.authorization.maxCostPerCallUsd = o.maxCostUsd;
       if (o.allowPaid === true) p.authorization.allowPaid = true;

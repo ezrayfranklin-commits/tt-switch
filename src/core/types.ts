@@ -189,6 +189,10 @@ export interface ProviderConfig {
   importedFrom?: string;
   /** Per-tool on/off rules. Missing = every tool on. */
   toolPolicy?: ToolPolicy;
+  /** Free-text note shown under the name in the desktop app (e.g. "company account"). */
+  notes?: string;
+  /** Website link shown on the provider card. Missing = the preset's homepage. */
+  website?: string;
   createdAt: string;
 }
 

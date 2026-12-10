@@ -131,6 +131,13 @@ describe("CLI --json outputs used by the desktop app", () => {
     expect(run(["provider", "set", "treg", "--key-env", "1BAD"]).stderr).toMatch(/Invalid environment variable name/);
     expect(run(["provider", "set", "mock", "--key-stdin"], KEY).stderr).toMatch(/does not take an API key/);
 
+    // Notes and website link (shown on the desktop card); "" clears them.
+    expect(json(["provider", "set", "treg", "--notes", "公司账号", "--website", "https://treg.to/"]).provider).toMatchObject({ notes: "公司账号", website: "https://treg.to/" });
+    expect(json(["provider", "set", "treg", "--notes", "", "--website", ""]).provider).toMatchObject({ notes: null, website: null });
+    expect(run(["provider", "set", "treg", "--website", "file:///etc/passwd"]).stderr).toMatch(/http\(s\) URL/);
+    expect(json(["provider", "add", "mock", "--id", "mock-n", "--notes", "测试", "--website", "https://example.com"]).provider).toMatchObject({ notes: "测试", website: "https://example.com" });
+    json(["provider", "remove", "mock-n"]);
+
     for (const args of [["provider", "status", "--json"], ["config", "export"]]) expect(run(args).stdout).not.toContain(KEY);
     expect(json(["provider", "remove", "treg"])).toEqual({ id: "treg", removed: true, secretsDeleted: false });
     expect(json(["provider", "status"]).map((p: { id: string }) => p.id)).toEqual(["mock"]);

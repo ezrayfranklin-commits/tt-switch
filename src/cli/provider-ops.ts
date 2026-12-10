@@ -15,6 +15,27 @@ export function validateEnvName(name: string): void {
   if (!ENV_NAME_RE.test(name)) throw new Error(`Invalid environment variable name "${name}". Use letters, digits and _, not starting with a digit.`);
 }
 
+/** `--website`: an http(s) URL, or "" to clear. Returns undefined for "". */
+export function parseWebsite(raw: string): string | undefined {
+  const s = raw.trim();
+  if (!s) return undefined;
+  let u: URL;
+  try {
+    u = new URL(s);
+  } catch {
+    throw new Error(`--website must be an http(s) URL (got "${s}")`);
+  }
+  if (u.protocol !== "http:" && u.protocol !== "https:") throw new Error(`--website must be an http(s) URL (got "${s}")`);
+  return s;
+}
+
+/** `--notes`: trimmed, at most 200 characters, or "" to clear. Returns undefined for "". */
+export function parseNotes(raw: string): string | undefined {
+  const s = raw.trim();
+  if (s.length > 200) throw new Error("--notes must be at most 200 characters");
+  return s || undefined;
+}
+
 /** Store key under which `--key-stdin` saves a provider's main key. */
 export const keySecretName = (id: string) => `provider:${id}:key`;
 
@@ -61,6 +82,8 @@ export function providerStatus(p: ProviderConfig, storage?: Storage) {
     canBalance: methods.includes("getBalance"),
     methods,
     importedFrom: p.importedFrom ?? null,
+    notes: p.notes ?? null,
+    website: p.website ?? null,
     error,
   };
 }
