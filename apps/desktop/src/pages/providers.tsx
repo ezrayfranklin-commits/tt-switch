@@ -454,12 +454,23 @@ function BalanceBlock({
           </TooltipTrigger>
           <TooltipContent>本月经 Every Free API 调用花掉的金额</TooltipContent>
         </Tooltip>
-        <span className="text-muted-foreground">
-          剩余：
-          <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-            {balance ? (balance.usd == null ? "未知" : balance.usd.toFixed(2)) : "—"}
+        {balance?.error ? (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span className="text-muted-foreground">
+                剩余：<span className="text-destructive">读取失败</span>
+              </span>
+            </TooltipTrigger>
+            <TooltipContent className="max-w-80">{balance.error}</TooltipContent>
+          </Tooltip>
+        ) : (
+          <span className="text-muted-foreground">
+            剩余：
+            <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+              {balance ? (balance.usd == null ? "未知" : balance.usd.toFixed(2)) : "—"}
+            </span>
           </span>
-        </span>
+        )}
         <span className="text-muted-foreground">USD</span>
       </div>
     </div>

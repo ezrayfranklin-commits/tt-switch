@@ -7,7 +7,7 @@ import { api, type ProviderStatus, type TestResult } from "@/lib/api"
  * Connection-test results and balances for this app session.
  * Kept outside the providers page so they survive switching to the add/edit page and back.
  */
-export type Balance = { usd: number | null; at: Date; note?: string | null }
+export type Balance = { usd: number | null; at: Date; note?: string | null; error?: string }
 
 type State = { tests: Record<string, TestResult>; balances: Record<string, Balance>; busy: ReadonlySet<string>; asked: ReadonlySet<string> }
 
@@ -90,7 +90,9 @@ export async function queryBalance(p: ProviderStatus, quiet = false) {
       const r = await api.balance(p.id)
       set({ balances: { ...state.balances, [p.id]: { usd: r.usd ?? null, at: new Date(), note: r.note } } })
     } catch (e) {
-      if (!quiet) toast.error(`${p.name} 余额读取失败`, { description: e instanceof Error ? e.message : String(e) })
+      const error = e instanceof Error ? e.message : String(e)
+      set({ balances: { ...state.balances, [p.id]: { usd: null, at: new Date(), error } } })
+      if (!quiet) toast.error(`${p.name} 余额读取失败`, { description: error })
     }
   })
 }

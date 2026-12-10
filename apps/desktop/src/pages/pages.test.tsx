@@ -175,6 +175,17 @@ describe("Providers", () => {
     await waitFor(() => expect(api.removeProvider).toHaveBeenCalledWith("treg"))
   })
 
+  it("a failed balance read shows 读取失败 without a toast; refresh retries", async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.balance).mockRejectedValueOnce(new Error("HTTP 401"))
+    renderProviders()
+    const monid = await card("monid")
+    expect(await within(monid).findByText("读取失败")).toBeInTheDocument()
+    expect(screen.queryByText("Monid 余额读取失败")).not.toBeInTheDocument()
+    await user.click(within(monid).getByRole("button", { name: "刷新 Monid 余额" }))
+    expect(await within(monid).findByText("12.50")).toBeInTheDocument()
+  })
+
   it("follows the saved route order and shows drag handles", async () => {
     vi.mocked(api.strategy).mockResolvedValue({ ...strategy, providerOrder: ["monid", "treg"] })
     renderProviders()
