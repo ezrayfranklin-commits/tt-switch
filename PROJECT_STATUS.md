@@ -1,6 +1,6 @@
 # Every Free API 项目状态
 
-更新于 2026-12-10（项目从 Agent Switch 改名为 Every Free API，见下方“改名”和 [ADR 0005](docs/adr/0005-rename-every-free-api.md)）。v0.1 已能在本地运行，代码已提交到本地 Git，未推送，也没有远端。
+更新于 2026-12-10（桌面界面改成 CC Switch 样式，见下方同名一节；项目从 Agent Switch 改名为 Every Free API，见下方“改名”和 [ADR 0005](docs/adr/0005-rename-every-free-api.md)）。v0.1 已能在本地运行，代码已提交到本地 Git，未推送，也没有远端。
 
 ## 改名（2026-12-10）
 
@@ -90,6 +90,21 @@ Ezra 定名 **Every Free API**。英文标语 “Every API, free first. One entr
 - 原生 App 窗口里手动点击第二到第四阶段的界面（包括「在访达中打开数据目录」和导出到真实「下载」文件夹）：按规定不把 App 切到前台，后台窗口截图是白屏；界面只在无头 Chrome 加真实 CLI 和组件测试里走过，需要 Ezra 亲自点一遍。
 - Treg、Monid、o11、ToolRouter 的真实 Key 验证、余额和付费调用：没有 Key，按规定不读本机密钥、不注册、不付款。日志页的花费数据只用 Mock 验证过。
 
+## 桌面界面改成 CC Switch 样式（2026-12-10）
+
+Ezra 不要侧栏、表格和统计卡，要“像 CC Switch 一样，直接就是填 API 的地方，要有加号”。布局参照 CC Switch（MIT，Copyright (c) 2025 Jason Young），移植过来的文件开头注明出处，`apps/desktop/CREDITS.md` 有对照表和 MIT 原文。基础组件仍是 shadcn。
+
+- 外框（`App.tsx`）：去掉侧栏。左上角蓝色大字「Every Free API」和齿轮（设置）；右上角搜索（⌘K）、工具与能力、客户端、日志与花费三个图标（中文提示），最右橙色圆形「+」。默认是供应商列表，子页面左上角有返回箭头，标题由外框显示（`InShellContext` 让 `Page` 不再重复标题）。原来的 `#tools`、`#clients`、`#logs`、`#settings` 链接不变。
+- 供应商列表（`pages/providers.tsx`）：每个供应商一张大卡片，拖动把手、图标、名称、蓝色官网链接、备注；标签 已启用 / 已关闭 / 缺 Key（点了直接去填）/ 付费 ≤ $x/次 / 计费未知 / 测试结果。右侧余额（已用取本月日志，剩余查余额接口，刷新按钮和「刚刚」之类的时间；不支持余额的不显示；读取失败显示「读取失败」，原因在悬停提示里，后台查询不弹提示）。悬停出现启用开关、编辑、测试、更多（复制、删除确认）。拖动排序（dnd-kit）保存为路由的供应商顺序；手动顺序策略下只重排已保存的那些。点卡片进编辑页。
+- 添加/编辑页（`components/provider-editor.tsx`，替换原 `provider-dialog.tsx`）：整页，返回箭头、「预设供应商」药丸（Treg、Monid、o11、ToolRouter……Mock 放最后，另有导入已有 MCP）、提示「只需填写 API Key，请求地址已预设」、大图标、名称、备注、官网链接、API Key（眼睛按钮、「获取 API Key」链接）、付费上限（默认关）、右下角 取消 和「+ 添加」。编辑页用同一个表单，已保存的 Key 只在占位符里显示尾号。
+- 空状态：Treg、Monid、o11、ToolRouter 四张大卡片和「添加其他」，以及导入已有 MCP。首次启动仍不自动加 Mock。
+- 图标：Treg、Monid、o11、ToolRouter 官方图标放在 `src/assets/providers/`（来源见 CREDITS.md），其他供应商显示首字母。
+- 获取 Key 链接：Monid、o11、ToolRouter 指向各自创建 Key 的页面；Treg 没有找到单独的 Key 页面，链接到首页 `https://treg.to`。
+- CLI：`provider add|set` 新增 `--notes`、`--website`，存进配置；没填官网时界面用预设的官网。
+- 顺带修的存储竞争（`src/core/storage.ts`）：全新数据目录里列表页同时发出的几条 CLI 命令会报 `database is locked` 或 `duplicate column name`。现在切 WAL 遇忙重试，建表和补列放进 `BEGIN IMMEDIATE` 事务。`tests/integration/concurrent-cli.test.ts` 新增“全新目录并发首读”（5 轮，每轮 9 个进程），修前约三分之一失败，修后连续 6 次通过。
+- 客户端页恢复备份对话框：路径太长时撑出对话框，改成换行。
+- 截图：`docs/design/assets/ccstyle-01-list.png`（4 个供应商）、`ccstyle-02-empty.png`、`ccstyle-03-add-treg.png`、`ccstyle-04-edit-masked-key.png`、`ccstyle-05-hover-actions.png`，以及左边 CC Switch `main-zh.png`、右边我们同尺寸窗口的 `ccstyle-compare.png`。`screenshots.py --ccstyle <空目录> <输出目录>`：在界面里从空状态选 Treg、填假 Key、添加，CLI 补 Monid（备注）、o11、Mock（关闭），检查编辑页只显示尾号；20 次 IPC，0 次泄露。列表里余额显示「读取失败」，因为都是假 Key。`docs/screenshots/` 全部重拍；`--walkthrough`、`--phase3`、`--phase4` 已改成适配新界面并重新跑通（34、28、17 次 IPC，都是 0 次泄露），这三组旧截图没有覆盖。
+
 ## 已完成
 
 - CC Switch 发展史调研见 [docs/research/cc-switch-history.md](docs/research/cc-switch-history.md)，技术栈决策见 [ADR 0001](docs/adr/0001-tech-stack.md)。
@@ -142,6 +157,8 @@ Ezra 定名 **Every Free API**。英文标语 “Every API, free first. One entr
   - 截图：`docs/screenshots/`，Mock 演示数据（`apps/desktop/scripts/demo-home.sh`），无密钥。
 
 ## 测试结果
+
+2026-12-10 CC Switch 样式改版后：`npm test` 共 210 项通过，20 项真实测试默认跳过（新增 CLI `--notes`/`--website` 1 项、全新目录并发首读 1 项）。桌面端 Vitest 70 项（外框和顶栏、卡片列表、拖动顺序 `droppedOrder`、悬停操作、空状态、添加/编辑页、Key 只显示尾号、余额读取失败）、`tsc -b`、ESLint 无报错；Rust `cargo test --lib` 7 项。重建 sidecar 和 arm64 `.app`（145 MB），`open -g` 后台启动（只给 `PATH=/usr/bin:/bin`，临时 HOME 和数据目录）：日志显示 `Standalone(.../Contents/MacOS/every-free-api)`、`main webview finished loading`，全新数据目录下列表页并发的 `strategy`、`logs summary`、`provider status`、`clients` 都成功，没有切到前台。界面只在无头 Chrome 加真实 CLI 和组件测试里走过，没有在原生窗口里点。
 
 2026-12-10 第四阶段后：`npm test` 共 208 项通过，20 项真实测试默认跳过（`tests/integration/cli-json.test.ts` 新增 3 项：设置的顺序决定 `route` 的选择顺序；`config export` 不含假 Key；`config import` 自动备份、0600、只留 10 份）。桌面端 Vitest 60 项（设置页 8 项、日志页 4 项、图表和筛选 2 项、`labels` 第四阶段 3 项、`api-commands` 第四阶段 4 项）、`tsc -b`、ESLint 无报错；Rust `cargo test --lib` 7 项（新增 `save_config_export` 的文件名校验、0600 写入和不覆盖）。重建 sidecar 和 arm64 `.app`（145 MB）：自带 CLI 在 `env -i PATH=/usr/bin:/bin` 和临时 HOME 下跑通 `--version`、`init`、`strategy manual --order=mock --max-attempts=2`、`logs summary`；`open -g` 后台启动 App（临时 HOME 和数据目录），日志显示 `Standalone(.../Contents/MacOS/every-free-api)`、`main webview finished loading`，`provider status`、`clients`、`strategy` 都成功，没有切到前台。
 
@@ -266,7 +283,7 @@ Ezra 定名 **Every Free API**。英文标语 “Every API, free first. One entr
 1. Ezra 授权 Treg token 和单次付费上限后，补做一次付费调用的真实测试。
 2. Ezra 提供 Monid、o11、ToolRouter 密钥后，先做免费的真实调用（Monid `sft`、ToolRouter 免费技能）和余额查询，再用有密钥的 o11 MCP 核对 `O11_MCP_RULES` 的工具名。
 3. 拿到 Treg token 后用 `provider test treg`、`provider balance treg` 核对余额字段名（只用免费接口）；需要时支持 `X-Treg-Org`。
-4. 人用体验改造四个阶段已完成。剩下的是 Ezra 在打包 App 窗口里亲自点一遍第二到第四阶段的界面（「在访达中打开数据目录」、导出到「下载」、导入配置、日志详情抽屉），这些只在无头 Chrome 加真实 CLI 里走过：App 窗口开在别的桌面空间，后台截图是白屏，按规定不切到前台。
+4. CC Switch 样式改版后，请 Ezra 在打包 App 里看一遍新界面（拖动排序、悬停操作、添加/编辑页），有不顺手的地方再改。人用体验改造四个阶段已完成。剩下的是 Ezra 在打包 App 窗口里亲自点一遍第二到第四阶段的界面（「在访达中打开数据目录」、导出到「下载」、导入配置、日志详情抽屉），这些只在无头 Chrome 加真实 CLI 里走过：App 窗口开在别的桌面空间，后台截图是白屏，按规定不切到前台。
 5. 补写 Provider Adapter 开发文档、Issue 和 PR 模板、贡献指南。
 6. 有账号后，用最便宜的只读能力（如 Treg perplexity-fast `web.search`，$0.001）各做一次真实调用，确认输出映射、`outputRoot` 和幂等键去重。
 7. 支持更多客户端（Gemini CLI 等），桌面客户端页按 `clients --json` 自动列出。
