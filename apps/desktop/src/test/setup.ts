@@ -1,7 +1,11 @@
 import "@testing-library/jest-dom/vitest"
 import { cleanup } from "@testing-library/react"
-import { afterEach, vi } from "vitest"
+import { afterEach, beforeEach, vi } from "vitest"
 
+import { setLanguagePreference } from "@/i18n"
+
+// The existing assertions are written against the Chinese UI; jsdom reports en-US, so pin Chinese for every test.
+beforeEach(() => setLanguagePreference("zh"))
 afterEach(() => cleanup())
 
 // jsdom lacks these browser APIs used by Radix, motion and recharts.

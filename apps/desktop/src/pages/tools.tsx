@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent, type KeyboardEvent } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { BanIcon, EyeOffIcon, InfoIcon, PlusIcon, RotateCcwIcon, RouteIcon, ScaleIcon, SearchIcon, SparklesIcon, WrenchIcon } from "lucide-react"
+import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 
 import { Page, QueryState, ReloadButton } from "@/components/page"
@@ -21,6 +22,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Toggle } from "@/components/ui/toggle"
 import { errorText, useCli } from "@/hooks/use-cli"
+import i18n from "@/i18n"
 import { api, usd, type Billing, type Candidate, type ProviderStatus, type RouteResult, type Strategy } from "@/lib/api"
 import {
   BILLING_INFO,
@@ -78,12 +80,12 @@ function useToolSwitch() {
     try {
       await api.setToolEnabled(providerOf(toolId), toolName(toolId), enabled)
       await refresh()
-      toast.success(enabled ? `已打开 ${toolId}` : `已关闭 ${toolId}`, {
-        description: enabled ? "Agent 可以搜到并调用它了。" : "Agent 搜不到它，直接调用也会被拦下。",
-        action: undo ? { label: "撤销", onClick: () => void toggle(toolId, !enabled, false) } : undefined,
+      toast.success(enabled ? i18n.t("tools.toast.on", { id: toolId }) : i18n.t("tools.toast.off", { id: toolId }), {
+        description: enabled ? i18n.t("tools.toast.onHint") : i18n.t("tools.toast.offHint"),
+        action: undo ? { label: i18n.t("tools.toast.undo"), onClick: () => void toggle(toolId, !enabled, false) } : undefined,
       })
     } catch (err) {
-      toast.error("开关没有保存", { description: errorText(err) })
+      toast.error(i18n.t("tools.toast.failed"), { description: errorText(err) })
     } finally {
       setPending((p) => p.filter((x) => x !== toolId))
     }
@@ -92,20 +94,21 @@ function useToolSwitch() {
 }
 
 function NoProviders() {
+  const { t } = useTranslation()
   return (
     <Empty className="border">
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <WrenchIcon />
         </EmptyMedia>
-        <EmptyTitle>还没有供应商</EmptyTitle>
-        <EmptyDescription>添加一个工具平台或 MCP 服务器后，这里会列出它们的工具，并可以逐个开关。</EmptyDescription>
+        <EmptyTitle>{t("tools.noProviders.title")}</EmptyTitle>
+        <EmptyDescription>{t("tools.noProviders.description")}</EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
         <Button asChild>
           <a href="#providers">
             <PlusIcon />
-            前往添加供应商
+            {t("tools.noProviders.add")}
           </a>
         </Button>
       </EmptyContent>
@@ -114,6 +117,7 @@ function NoProviders() {
 }
 
 export function ToolBrowser({ providers, initialQuery = "" }: { providers: ProviderStatus[]; initialQuery?: string }) {
+  const { t } = useTranslation()
   const [query, setQuery] = useState(initialQuery)
   const [submitted, setSubmitted] = useState(initialQuery.trim())
   const [provider, setProvider] = useState("all")
@@ -164,8 +168,8 @@ export function ToolBrowser({ providers, initialQuery = "" }: { providers: Provi
             <SearchIcon />
           </InputGroupAddon>
           <InputGroupInput
-            aria-label="搜索工具"
-            placeholder="英文关键词，例如 reddit、weather"
+            aria-label={t("tools.browse.searchAria")}
+            placeholder={t("tools.browse.placeholder")}
             value={query}
             onChange={(e) => {
               setQuery(e.target.value)
@@ -175,14 +179,14 @@ export function ToolBrowser({ providers, initialQuery = "" }: { providers: Provi
         </InputGroup>
         <Button type="submit" disabled={q.loading || !query.trim()}>
           {q.loading && submitted ? <Spinner /> : <SearchIcon />}
-          搜索
+          {t("tools.browse.search")}
         </Button>
         <Select value={provider} onValueChange={setProvider}>
-          <SelectTrigger className="w-44" aria-label="按供应商筛选">
+          <SelectTrigger className="w-44" aria-label={t("tools.browse.filterAria")}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">全部供应商</SelectItem>
+            <SelectItem value="all">{t("tools.browse.allProviders")}</SelectItem>
             {active.map((p) => (
               <SelectItem key={p.id} value={p.id}>
                 {p.name}
@@ -190,18 +194,18 @@ export function ToolBrowser({ providers, initialQuery = "" }: { providers: Provi
             ))}
           </SelectContent>
         </Select>
-        <Toggle variant="outline" pressed={freeOnly} onPressedChange={setFreeOnly} aria-label="只看免费">
-          只看免费
+        <Toggle variant="outline" pressed={freeOnly} onPressedChange={setFreeOnly} aria-label={t("tools.browse.freeOnly")}>
+          {t("tools.browse.freeOnly")}
         </Toggle>
-        <Toggle variant="outline" pressed={showDisabled} onPressedChange={setShowDisabled} aria-label="显示已关闭">
+        <Toggle variant="outline" pressed={showDisabled} onPressedChange={setShowDisabled} aria-label={t("tools.browse.showOff")}>
           <EyeOffIcon />
-          显示已关闭
+          {t("tools.browse.showOff")}
         </Toggle>
       </form>
       <Alert>
         <InfoIcon />
         <AlertDescription className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span>Treg、Monid、o11、ToolRouter 目录目前仅支持英文关键词（如 reddit、weather、scrape）。试试：</span>
+          <span>{t("tools.browse.englishOnly")}</span>
           {EXAMPLE_KEYWORDS.map((k) => (
             <Button key={k} type="button" variant="outline" size="xs" onClick={() => example(k)}>
               {k}
@@ -215,11 +219,11 @@ export function ToolBrowser({ providers, initialQuery = "" }: { providers: Provi
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className="w-16">开关</TableHead>
-                <TableHead>工具</TableHead>
-                <TableHead>供应商</TableHead>
-                <TableHead>计费</TableHead>
-                <TableHead className="text-right">单次价格</TableHead>
+                <TableHead className="w-16">{t("tools.col.switch")}</TableHead>
+                <TableHead>{t("tools.col.tool")}</TableHead>
+                <TableHead>{t("tools.col.provider")}</TableHead>
+                <TableHead>{t("tools.col.billing")}</TableHead>
+                <TableHead className="text-right">{t("tools.col.price")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -227,10 +231,10 @@ export function ToolBrowser({ providers, initialQuery = "" }: { providers: Provi
                 <TableRow>
                   <TableCell colSpan={5} className="h-20 text-center whitespace-normal text-muted-foreground">
                     {submitted
-                      ? `没有找到和 “${submitted}” 相关的工具${freeOnly ? "（只看免费）" : ""}`
+                      ? t(freeOnly ? "tools.browse.noMatchFree" : "tools.browse.noMatch", { query: submitted })
                       : ids.length === 0
-                        ? "所有供应商都已停用，到供应商页启用后再来。"
-                        : "本地还没有工具索引。输入英文关键词搜索远程目录。"}
+                        ? t("tools.browse.allOff")
+                        : t("tools.browse.noIndex")}
                   </TableCell>
                 </TableRow>
               ) : null}
@@ -239,7 +243,7 @@ export function ToolBrowser({ providers, initialQuery = "" }: { providers: Provi
                   key={r.id}
                   className="cursor-pointer"
                   tabIndex={0}
-                  aria-label={`查看 ${r.id}`}
+                  aria-label={t("tools.browse.view", { id: r.id })}
                   onClick={() => setOpenTool(r.id)}
                   onKeyDown={openOnKey(r.id)}
                   data-state={r.enabled ? undefined : "disabled"}
@@ -249,7 +253,7 @@ export function ToolBrowser({ providers, initialQuery = "" }: { providers: Provi
                       checked={r.enabled}
                       disabled={sw.pending.includes(r.id)}
                       onCheckedChange={(on) => void sw.toggle(r.id, on)}
-                      aria-label={`开关 ${r.id}`}
+                      aria-label={t("tools.browse.toggle", { id: r.id })}
                     />
                   </TableCell>
                   <TableCell className="max-w-md whitespace-normal">
@@ -272,16 +276,16 @@ export function ToolBrowser({ providers, initialQuery = "" }: { providers: Provi
             </TableBody>
           </Table>
           {listing && (hiddenOff > 0 && !showDisabled) ? (
-            <div className="border-t px-4 py-2 text-xs text-muted-foreground">另有 {hiddenOff} 个已关闭的工具没有显示，打开「显示已关闭」可以看到。</div>
+            <div className="border-t px-4 py-2 text-xs text-muted-foreground">{t("tools.browse.hiddenOff", { count: hiddenOff })}</div>
           ) : null}
           {listing && !submitted && listing.remoteOnly.length ? (
             <div className="border-t px-4 py-2 text-xs text-muted-foreground">
-              {listing.remoteOnly.map(name).join("、")} 的目录在远程，只列出搜索时见过的工具；用上方英文关键词搜索可以看到更多。
+              {t("tools.browse.remoteOnly", { names: listing.remoteOnly.map(name).join(t("common.listSep")) })}
             </div>
           ) : null}
           {listing && Object.keys(listing.errors).length ? (
             <div className="border-t px-4 py-2 text-xs text-destructive">
-              {Object.keys(listing.errors).map(name).join("、")} 暂时没有返回结果，可能是缺 Key 或网络不通，可到供应商页做连接测试。
+              {t("tools.browse.errors", { names: Object.keys(listing.errors).map(name).join(t("common.listSep")) })}
             </div>
           ) : null}
         </Card>
@@ -303,6 +307,7 @@ export function RouteView({
   onEnableTool?: (c: Candidate) => void
   highlight?: string | null
 }) {
+  const { t } = useTranslation()
   const chosen = route.candidates.find((c) => c.toolId === route.chosen)
   const actions = onFix != null || onEnableTool != null
   return (
@@ -311,10 +316,10 @@ export function RouteView({
         <CardHeader>
           <CardDescription className="flex items-center gap-2">
             <RouteIcon className="size-4" />
-            「{STRATEGY_INFO[route.strategy]?.label ?? route.strategy}」策略会选
+            {t("tools.route.picks", { strategy: STRATEGY_INFO[route.strategy]?.label ?? route.strategy })}
           </CardDescription>
           <CardTitle className="font-mono text-xl" data-testid="chosen">
-            {route.chosen ?? "没有可调用的供应商"}
+            {route.chosen ?? t("tools.route.none")}
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-2 text-sm">
@@ -334,20 +339,20 @@ export function RouteView({
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead className="w-12">顺序</TableHead>
-              <TableHead>供应商 / 工具</TableHead>
-              <TableHead>计费</TableHead>
-              <TableHead className="text-right">单次价格</TableHead>
-              <TableHead>状态</TableHead>
-              <TableHead>说明</TableHead>
-              {actions ? <TableHead className="text-right">操作</TableHead> : null}
+              <TableHead className="w-12">{t("tools.col.rank")}</TableHead>
+              <TableHead>{t("tools.col.providerTool")}</TableHead>
+              <TableHead>{t("tools.col.billing")}</TableHead>
+              <TableHead className="text-right">{t("tools.col.price")}</TableHead>
+              <TableHead>{t("tools.col.status")}</TableHead>
+              <TableHead>{t("tools.col.note")}</TableHead>
+              {actions ? <TableHead className="text-right">{t("tools.col.action")}</TableHead> : null}
             </TableRow>
           </TableHeader>
           <TableBody>
             {route.candidates.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={actions ? 7 : 6} className="h-20 text-center text-muted-foreground">
-                  当前配置的供应商都不提供这个能力
+                  {t("tools.route.noCandidates")}
                 </TableCell>
               </TableRow>
             ) : null}
@@ -390,7 +395,7 @@ export function RouteView({
                         </Button>
                       ) : c.status === "disabled_by_user" && onEnableTool ? (
                         <Button size="xs" variant="outline" onClick={() => onEnableTool(c)}>
-                          重新打开
+                          {t("tools.route.reopen")}
                         </Button>
                       ) : null}
                       {lit ? <BorderBeam size={80} duration={4} /> : null}
@@ -407,6 +412,7 @@ export function RouteView({
 }
 
 function CapabilityCompare({ providers }: { providers: ProviderStatus[] }) {
+  const { t } = useTranslation()
   const caps = useCli(["capabilities"], api.capabilities)
   const budget = useCli(["budget"], api.budget)
   const qc = useQueryClient()
@@ -420,8 +426,8 @@ function CapabilityCompare({ providers }: { providers: ProviderStatus[] }) {
 
   useEffect(() => {
     if (!highlight) return
-    const t = setTimeout(() => setHighlight(null), 6000)
-    return () => clearTimeout(t)
+    const timer = setTimeout(() => setHighlight(null), 6000)
+    return () => clearTimeout(timer)
   }, [highlight])
 
   async function saved(providerId: string) {
@@ -433,13 +439,13 @@ function CapabilityCompare({ providers }: { providers: ProviderStatus[] }) {
   const cap = caps.data?.find((c) => c.id === capId)
   return (
     <div className="space-y-4">
-      <p className="text-sm text-muted-foreground">选一件常见的事（比如搜网页），看开着的几家里谁能做、各要多少钱，以及 Agent 调用时会选哪家。</p>
+      <p className="text-sm text-muted-foreground">{t("tools.compare.intro")}</p>
       <div className="flex flex-wrap items-end gap-4">
         <div className="min-w-0 space-y-2">
-          <Label>要做的事</Label>
+          <Label>{t("tools.compare.task")}</Label>
           <Select value={capId} onValueChange={setCapId}>
-            <SelectTrigger className="w-[26rem] max-w-full" aria-label="标准能力">
-              <SelectValue placeholder="选择能力" />
+            <SelectTrigger className="w-[26rem] max-w-full" aria-label={t("tools.compare.capAria")}>
+              <SelectValue placeholder={t("tools.compare.pick")} />
             </SelectTrigger>
             <SelectContent>
               {(caps.data ?? []).map((c) => (
@@ -452,13 +458,13 @@ function CapabilityCompare({ providers }: { providers: ProviderStatus[] }) {
           </Select>
         </div>
         <div className="space-y-2">
-          <Label>按哪种策略选</Label>
+          <Label>{t("tools.compare.strategy")}</Label>
           <Select value={strategy} onValueChange={(v) => setStrategy(v as Strategy | "default")}>
-            <SelectTrigger className="w-40" aria-label="路由策略">
+            <SelectTrigger className="w-40" aria-label={t("tools.compare.strategyAria")}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="default">使用默认策略</SelectItem>
+              <SelectItem value="default">{t("tools.compare.default")}</SelectItem>
               {(Object.keys(STRATEGY_INFO) as Strategy[]).map((s) => (
                 <SelectItem key={s} value={s}>
                   {STRATEGY_INFO[s].label}
@@ -487,7 +493,7 @@ function CapabilityCompare({ providers }: { providers: ProviderStatus[] }) {
               <EmptyMedia variant="icon">
                 <SparklesIcon />
               </EmptyMedia>
-              <EmptyTitle>还没有标准能力</EmptyTitle>
+              <EmptyTitle>{t("tools.compare.empty")}</EmptyTitle>
             </EmptyHeader>
           </Empty>
         )}
@@ -503,6 +509,7 @@ export function disabledCount(providers: ProviderStatus[]): number {
 }
 
 function DisabledTools({ providers }: { providers: ProviderStatus[] }) {
+  const { t } = useTranslation()
   const sw = useToolSwitch()
   const [clearing, setClearing] = useState<string | null>(null)
   const ruled = providers.filter((p) => p.toolPolicy && p.toolPolicy.mode !== "all")
@@ -512,9 +519,9 @@ function DisabledTools({ providers }: { providers: ProviderStatus[] }) {
     try {
       await api.clearToolRules(p.id)
       await sw.refresh()
-      toast.success(`${p.name} 的工具已全部打开`)
+      toast.success(t("tools.disabled.cleared", { name: p.name }))
     } catch (err) {
-      toast.error("没有保存", { description: errorText(err) })
+      toast.error(t("tools.disabled.failed"), { description: errorText(err) })
     } finally {
       setClearing(null)
     }
@@ -527,8 +534,8 @@ function DisabledTools({ providers }: { providers: ProviderStatus[] }) {
           <EmptyMedia variant="icon">
             <BanIcon />
           </EmptyMedia>
-          <EmptyTitle>没有关闭的工具</EmptyTitle>
-          <EmptyDescription>在「工具浏览与开关」里关掉的工具会出现在这里，可以随时恢复。</EmptyDescription>
+          <EmptyTitle>{t("tools.disabled.emptyTitle")}</EmptyTitle>
+          <EmptyDescription>{t("tools.disabled.emptyDescription")}</EmptyDescription>
         </EmptyHeader>
       </Empty>
     )
@@ -544,30 +551,30 @@ function DisabledTools({ providers }: { providers: ProviderStatus[] }) {
               <CardTitle>{p.name}</CardTitle>
               <CardDescription>
                 {allow
-                  ? `白名单模式：只启用下面 ${pol.tools.length} 个工具，其余全部关闭。`
-                  : `关闭了 ${pol.tools.length} 个工具，Agent 搜不到，也调不了。`}
+                  ? t("tools.disabled.allowlist", { count: pol.tools.length })
+                  : t("tools.disabled.denylist", { count: pol.tools.length })}
               </CardDescription>
               <CardAction>
                 <Button size="sm" variant="outline" disabled={clearing === p.id} onClick={() => void clearAll(p)}>
                   {clearing === p.id ? <Spinner /> : <RotateCcwIcon />}
-                  {allow ? "恢复为全部启用" : "全部恢复"}
+                  {allow ? t("tools.disabled.enableAll") : t("tools.disabled.restoreAll")}
                 </Button>
               </CardAction>
             </CardHeader>
             <CardContent>
               <Table>
                 <TableBody>
-                  {pol.tools.map((t) => {
-                    const id = `${p.id}/${t}`
+                  {pol.tools.map((tool) => {
+                    const id = `${p.id}/${tool}`
                     return (
-                      <TableRow key={t}>
+                      <TableRow key={tool}>
                         <TableCell className="font-mono text-xs">{id}</TableCell>
                         <TableCell className="text-right">
                           {allow ? (
-                            <Badge variant="secondary">已启用</Badge>
+                            <Badge variant="secondary">{t("providers.card.enabled")}</Badge>
                           ) : (
                             <Button size="xs" variant="outline" disabled={sw.pending.includes(id)} onClick={() => void sw.toggle(id, true, false)}>
-                              恢复
+                              {t("tools.disabled.restore")}
                             </Button>
                           )}
                         </TableCell>
@@ -585,22 +592,23 @@ function DisabledTools({ providers }: { providers: ProviderStatus[] }) {
 }
 
 export function ToolsPage({ initialQuery }: { initialQuery?: string }) {
+  const { t } = useTranslation()
   const providers = useCli(["providers"], api.providers)
   const list = providers.data ?? []
   const none = providers.data != null && list.length === 0
   const off = disabledCount(list)
   return (
-    <Page title="工具与能力" description="开着的供应商的工具都在这里，关掉的工具 Agent 就看不到。">
+    <Page title={t("nav.tools.title")} description={t("tools.description")}>
       <Tabs defaultValue="browse">
         <div className="flex items-center justify-between gap-2">
           <TabsList variant="line">
-            <TabsTrigger value="browse">全部工具</TabsTrigger>
-            <TabsTrigger value="disabled">已关闭 ({off})</TabsTrigger>
+            <TabsTrigger value="browse">{t("tools.tabs.all")}</TabsTrigger>
+            <TabsTrigger value="disabled">{t("tools.tabs.off", { count: off })}</TabsTrigger>
           </TabsList>
-          <TabsList variant="line" aria-label="比价">
+          <TabsList variant="line" aria-label={t("tools.tabs.compareAria")}>
             <TabsTrigger value="compare" className="text-xs">
               <ScaleIcon />
-              同一件事谁家便宜
+              {t("tools.tabs.compare")}
             </TabsTrigger>
           </TabsList>
         </div>

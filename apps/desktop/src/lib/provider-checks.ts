@@ -1,6 +1,8 @@
 import { useSyncExternalStore } from "react"
 import { toast } from "sonner"
 
+import i18n from "@/i18n"
+
 import { api, type ProviderStatus, type TestResult } from "@/lib/api"
 import { effectiveBilling } from "@/lib/labels"
 import { ALL_PAID_KINDS } from "@/lib/provider-meta"
@@ -12,6 +14,8 @@ import { ALL_PAID_KINDS } from "@/lib/provider-meta"
 export type Balance = { usd: number | null; at: Date; note?: string | null; error?: string }
 
 type State = { tests: Record<string, TestResult>; balances: Record<string, Balance>; busy: ReadonlySet<string>; asked: ReadonlySet<string> }
+
+const t = (key: string, opts?: Record<string, unknown>): string => i18n.t(key, opts ?? {})
 
 const empty = (): State => ({ tests: {}, balances: {}, busy: new Set(), asked: new Set() })
 let state: State = empty()
@@ -80,28 +84,28 @@ export function providerIssue(p: ProviderStatus): ProviderIssue | null {
 /** A provider counts once it is enabled and nothing blocks its calls. The offline Mock does not count. */
 export const usableProvider = (p: ProviderStatus) => p.enabled && p.kind !== "mock" && !p.error && providerIssue(p) == null
 
-/** Run the free connection test and toast the result. `onFixKey` adds a 「立即填 Key」 action. */
+/** Run the free connection test and toast the result. `onFixKey` adds an "Add key now" action. */
 export async function testProvider(p: ProviderStatus, onFixKey?: () => void) {
   await withBusy(`test:${p.id}`, async () => {
     let r: TestResult
     try {
       r = await api.testProvider(p.id)
     } catch (e) {
-      toast.error(`${p.name} 测试失败`, { description: e instanceof Error ? e.message : String(e) })
+      toast.error(t("checks.testFailed", { name: p.name }), { description: e instanceof Error ? e.message : String(e) })
       return
     }
     set({ tests: { ...state.tests, [p.id]: r } })
     if (r.balanceUsd !== undefined) set({ balances: { ...state.balances, [p.id]: { usd: r.balanceUsd ?? null, at: new Date() } } })
-    const fix = onFixKey ? { label: "立即填 Key", onClick: onFixKey } : undefined
-    if (!r.supported) toast.info(`${p.name} 不支持连接测试`)
-    else if (r.status === "ok") toast.success(`${p.name} 连接正常`, { description: r.keyChecked ? `Key 有效。${r.message}` : r.message })
-    else if (r.status === "warning_no_key") toast.warning(`${p.name} 可以连上，但还没填 API Key，暂时不能调用工具`, { action: fix })
+    const fix = onFixKey ? { label: t("checks.addKeyNow"), onClick: onFixKey } : undefined
+    if (!r.supported) toast.info(t("checks.unsupported", { name: p.name }))
+    else if (r.status === "ok") toast.success(t("checks.ok", { name: p.name }), { description: r.keyChecked ? t("checks.keyValid", { message: r.message }) : r.message })
+    else if (r.status === "warning_no_key") toast.warning(t("checks.noKey", { name: p.name }), { action: fix })
     else if (r.status === "auth_failed")
-      toast.error(`${p.name} 的 API Key 无效或已过期`, {
-        description: "请检查是否复制完整、有没有多余空格。",
-        action: onFixKey ? { label: "重新填写", onClick: onFixKey } : undefined,
+      toast.error(t("checks.authFailed", { name: p.name }), {
+        description: t("checks.authFailedHint"),
+        action: onFixKey ? { label: t("checks.reenter"), onClick: onFixKey } : undefined,
       })
-    else toast.error(`连不上 ${p.name}`, { description: r.message })
+    else toast.error(t("checks.unreachable", { name: p.name }), { description: r.message })
   })
 }
 
@@ -115,7 +119,7 @@ export async function queryBalance(p: ProviderStatus, quiet = false) {
     } catch (e) {
       const error = e instanceof Error ? e.message : String(e)
       set({ balances: { ...state.balances, [p.id]: { usd: null, at: new Date(), error } } })
-      if (!quiet) toast.error(`${p.name} 余额读取失败`, { description: error })
+      if (!quiet) toast.error(t("checks.balanceFailed", { name: p.name }), { description: error })
     }
   })
 }

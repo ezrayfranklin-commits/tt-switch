@@ -1,5 +1,7 @@
 import { toast } from "sonner"
 
+import i18n from "@/i18n"
+
 /** Show a home-dir path as `~/…` (macOS /Users/x, Linux /home/x, Windows C:\Users\x). Other paths stay as they are. */
 export function shortPath(p: string): string {
   return p.replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/, "~").replace(/^[A-Za-z]:\\Users\\[^\\]+(?=\\|$)/, "~")
@@ -9,8 +11,8 @@ export function shortPath(p: string): string {
 export async function copyText(text: string, what: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(text)
-    toast.success(`已复制${what}`, { description: text })
+    toast.success(i18n.t("common.copied", { what }), { description: text })
   } catch {
-    toast.error(`没能复制${what}`, { description: "请手动选中文字复制。" })
+    toast.error(i18n.t("common.copyFailed", { what }), { description: i18n.t("common.copyManually") })
   }
 }

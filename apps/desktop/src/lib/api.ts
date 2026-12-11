@@ -1,5 +1,8 @@
 import { invoke, isTauri } from "@tauri-apps/api/core"
 
+import i18n from "@/i18n"
+import { formatUsd } from "./format"
+
 /**
  * Data access for the desktop app. Every call runs the TT Switch CLI with `--json`
  * through the Rust `tt_switch` command (src-tauri/src/bridge.rs). No core logic lives here.
@@ -368,7 +371,7 @@ export interface BridgeInfo {
 
 export class NotInDesktopError extends Error {
   constructor() {
-    super("请在 TT Switch 桌面应用中打开")
+    super(i18n.t("common.notInDesktop"))
   }
 }
 
@@ -512,7 +515,7 @@ export const api = {
 }
 
 export function usd(v: number | null | undefined, digits = 4): string {
-  if (v == null) return "未知"
-  if (v === 0) return "免费"
-  return `$${v.toFixed(digits).replace(/0+$/, "").replace(/\.$/, "")}`
+  if (v == null) return i18n.t("common.unknown")
+  if (v === 0) return i18n.t("billing.free")
+  return formatUsd(v, digits)
 }

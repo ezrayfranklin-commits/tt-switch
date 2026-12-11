@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { CheckIcon, CopyIcon, HistoryIcon, ImportIcon, PlusIcon, Trash2Icon } from "lucide-react"
+import { Trans, useTranslation } from "react-i18next"
 import { toast } from "sonner"
 
 import { ImportMcpDialog } from "@/components/import-mcp-dialog"
@@ -8,6 +9,7 @@ import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitle, PopoverTrigger } from "@/components/ui/popover"
 import { Spinner } from "@/components/ui/spinner"
 import { errorText, useCli } from "@/hooks/use-cli"
+import i18n from "@/i18n"
 import { api, type ClientStatus } from "@/lib/api"
 import { copyText, shortPath } from "@/lib/paths"
 import { cn } from "@/lib/utils"
@@ -22,7 +24,7 @@ function stateOf(c: ClientStatus): CapsuleState {
 }
 
 /** What to tell the user once TT Switch is in a client. */
-export const connectedText = (label: string) => `已接入 ${label}，重启 ${label} 后直接让它搜/调用工具即可。`
+export const connectedText = (label: string) => i18n.t("capsules.connected", { client: label })
 
 const parentDir = (file: string) => shortPath(file.replace(/[\\/][^\\/]*$/, "") || file)
 
@@ -34,11 +36,12 @@ const parentDir = (file: string) => shortPath(file.replace(/[\\/][^\\/]*$/, "") 
  * Not found: greyed out; the popover says which config folder is missing.
  */
 export function ClientCapsules() {
+  const { t } = useTranslation()
   const q = useCli(["clients"], api.clients)
   if (!q.data) return null
   return (
-    <div role="group" aria-label="接入 AI 客户端" className="flex items-center gap-1.5">
-      <span className="mr-0.5 text-xs text-muted-foreground">接入</span>
+    <div role="group" aria-label={t("capsules.groupAria")} className="flex items-center gap-1.5">
+      <span className="mr-0.5 text-xs text-muted-foreground">{t("capsules.label")}</span>
       {q.data.map((c) => (
         <Capsule key={c.id} client={c} />
       ))}
@@ -47,6 +50,7 @@ export function ClientCapsules() {
 }
 
 function Capsule({ client }: { client: ClientStatus }) {
+  const { t } = useTranslation()
   const qc = useQueryClient()
   const state = stateOf(client)
   const [open, setOpen] = useState(false)
@@ -59,14 +63,14 @@ function Capsule({ client }: { client: ClientStatus }) {
     setBusy(true)
     try {
       const r = await api.install(client.id)
-      if (!r.changed) toast.info(`${client.label} 已经接入过了`)
+      if (!r.changed) toast.info(t("capsules.already", { client: client.label }))
       else
         toast.success(connectedText(client.label), {
-          description: r.backup ? `修改前已备份 ${shortPath(r.file)}（${baseName(r.backup)}）。` : shortPath(r.file),
+          description: r.backup ? t("capsules.backedUp", { file: shortPath(r.file), backup: baseName(r.backup) }) : shortPath(r.file),
         })
       await refresh()
     } catch (e) {
-      toast.error(`没能接入 ${client.label}`, { description: errorText(e) })
+      toast.error(t("capsules.installFailed", { client: client.label }), { description: errorText(e) })
     } finally {
       setBusy(false)
     }
@@ -76,13 +80,13 @@ function Capsule({ client }: { client: ClientStatus }) {
     setBusy(true)
     try {
       const r = await api.uninstall(client.id)
-      toast.success(`已从 ${client.label} 移除`, {
-        description: `${r.backup ? `修改前已备份（${baseName(r.backup)}），可在这里恢复。` : ""}重启 ${client.label} 后生效。`,
+      toast.success(t("capsules.removed", { client: client.label }), {
+        description: `${r.backup ? t("capsules.removedBackup", { backup: baseName(r.backup) }) : ""}${t("capsules.restart", { client: client.label })}`,
       })
       setOpen(false)
       await refresh()
     } catch (e) {
-      toast.error("移除失败", { description: errorText(e) })
+      toast.error(t("capsules.removeFailed"), { description: errorText(e) })
     } finally {
       setBusy(false)
       setConfirmUninstall(false)
@@ -91,12 +95,12 @@ function Capsule({ client }: { client: ClientStatus }) {
 
   const aria =
     state === "installed"
-      ? `${client.label}：已接入`
+      ? t("capsules.aria.installed", { client: client.label })
       : state === "detected"
-        ? `接入 ${client.label}`
+        ? t("capsules.aria.detected", { client: client.label })
         : state === "missing"
-          ? `${client.label}：未检测到`
-          : `${client.label}：读取失败`
+          ? t("capsules.aria.missing", { client: client.label })
+          : t("capsules.aria.error", { client: client.label })
 
   return (
     <>
@@ -111,7 +115,7 @@ function Capsule({ client }: { client: ClientStatus }) {
           <button
             type="button"
             aria-label={aria}
-            title={state === "detected" ? `点击接入 ${client.label}（自动备份配置）` : undefined}
+            title={state === "detected" ? t("capsules.clickToConnect", { client: client.label }) : undefined}
             disabled={busy}
             onClick={(e) => {
               // A detected client installs on click; the popover is only for the other states.
@@ -140,25 +144,25 @@ function Capsule({ client }: { client: ClientStatus }) {
               <span aria-hidden className={cn("size-2 rounded-full", state === "error" ? "bg-amber-500" : "bg-muted-foreground/30")} />
             )}
             {client.label}
-            {state === "missing" ? <span className="text-xs font-normal">未检测到</span> : null}
+            {state === "missing" ? <span className="text-xs font-normal">{t("capsules.notFound")}</span> : null}
           </button>
         </PopoverTrigger>
-        <PopoverContent align="center" className="w-80" aria-label={`${client.label} 接入状态`}>
+        <PopoverContent align="center" className="w-80" aria-label={t("capsules.statusAria", { client: client.label })}>
           {state === "installed" ? (
             <>
               <PopoverHeader>
                 <PopoverTitle className="flex items-center gap-2">
                   <span aria-hidden className="size-2 rounded-full bg-emerald-500" />
-                  已接入 {client.label}
+                  {t("capsules.installedTitle", { client: client.label })}
                 </PopoverTitle>
-                <PopoverDescription className="text-xs">重启 {client.label} 后生效，之后直接让它搜工具或调用 API。</PopoverDescription>
+                <PopoverDescription className="text-xs">{t("capsules.installedHint", { client: client.label })}</PopoverDescription>
               </PopoverHeader>
               <div className="flex min-w-0 items-center gap-1 rounded-md bg-muted/50 px-2 py-1 text-xs text-muted-foreground">
-                <span className="shrink-0">配置</span>
+                <span className="shrink-0">{t("capsules.config")}</span>
                 <span className="min-w-0 flex-1 truncate font-mono" title={client.file}>
                   {shortPath(client.file)}
                 </span>
-                <Button variant="ghost" size="icon-xs" aria-label="复制配置文件路径" onClick={() => copyText(client.file, "配置文件路径")}>
+                <Button variant="ghost" size="icon-xs" aria-label={t("clients.copy", { what: t("clients.configPath") })} onClick={() => copyText(client.file, t("clients.configPath"))}>
                   <CopyIcon />
                 </Button>
               </div>
@@ -172,7 +176,7 @@ function Capsule({ client }: { client: ClientStatus }) {
                   }}
                 >
                   <ImportIcon />
-                  导入 MCP
+                  {t("capsules.import")}
                 </Button>
                 <Button
                   size="sm"
@@ -184,7 +188,7 @@ function Capsule({ client }: { client: ClientStatus }) {
                   }}
                 >
                   <HistoryIcon />
-                  恢复备份
+                  {t("clients.restore.button")}
                 </Button>
                 <Button
                   size="sm"
@@ -194,27 +198,31 @@ function Capsule({ client }: { client: ClientStatus }) {
                   onClick={() => (confirmUninstall ? void uninstall() : setConfirmUninstall(true))}
                 >
                   {busy ? <Spinner /> : <Trash2Icon />}
-                  {confirmUninstall ? "确认移除" : "移除"}
+                  {confirmUninstall ? t("capsules.confirmRemove") : t("capsules.remove")}
                 </Button>
               </div>
               {confirmUninstall ? (
-                <p className="text-xs text-muted-foreground">只删除 {client.label} 配置里的 tt-switch 这一项，修改前自动备份。</p>
+                <p className="text-xs text-muted-foreground">{t("capsules.removeHint", { client: client.label })}</p>
               ) : null}
             </>
           ) : state === "missing" ? (
             <PopoverHeader>
-              <PopoverTitle>未检测到 {client.label}</PopoverTitle>
+              <PopoverTitle>{t("capsules.missingTitle", { client: client.label })}</PopoverTitle>
               <PopoverDescription className="text-xs">
-                没找到它的配置目录 <span className="font-mono break-all">{parentDir(client.file)}</span>。装好 {client.label} 并打开一次后，这里就能一键接入。
+                <Trans
+                  i18nKey="capsules.missingHint"
+                  values={{ dir: parentDir(client.file), client: client.label }}
+                  components={{ path: <span className="font-mono break-all" /> }}
+                />
               </PopoverDescription>
             </PopoverHeader>
           ) : (
             <PopoverHeader>
-              <PopoverTitle>读不了 {client.label} 的配置</PopoverTitle>
+              <PopoverTitle>{t("capsules.errorTitle", { client: client.label })}</PopoverTitle>
               <PopoverDescription className="text-xs break-all">{client.error ?? shortPath(client.file)}</PopoverDescription>
               <Button size="sm" variant="outline" className="mt-2 self-start" asChild>
                 <a href="#clients" onClick={() => setOpen(false)}>
-                  查看详情
+                  {t("capsules.details")}
                 </a>
               </Button>
             </PopoverHeader>

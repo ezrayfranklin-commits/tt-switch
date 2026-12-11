@@ -1,5 +1,6 @@
 import { createContext, useContext, type ReactNode } from "react"
 import { AlertCircleIcon, RefreshCwIcon } from "lucide-react"
+import { useTranslation } from "react-i18next"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { BlurFade } from "@/components/ui/blur-fade"
@@ -39,10 +40,11 @@ export function Page({
 }
 
 export function ReloadButton({ onClick, loading }: { onClick: () => void; loading?: boolean }) {
+  const { t } = useTranslation()
   return (
     <Button variant="outline" size="sm" onClick={onClick} disabled={loading}>
       <RefreshCwIcon className={loading ? "animate-spin" : undefined} />
-      刷新
+      {t("common.refresh")}
     </Button>
   )
 }
@@ -59,11 +61,12 @@ export function QueryState({
   hasData: boolean
   children: ReactNode
 }) {
+  const { t } = useTranslation()
   if (error)
     return (
       <Alert variant="destructive">
         <AlertCircleIcon />
-        <AlertTitle>读取失败</AlertTitle>
+        <AlertTitle>{t("common.loadFailed")}</AlertTitle>
         <AlertDescription>{error}</AlertDescription>
       </Alert>
     )

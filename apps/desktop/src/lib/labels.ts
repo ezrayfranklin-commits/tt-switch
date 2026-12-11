@@ -1,17 +1,31 @@
+import i18n from "@/i18n"
+
 import type { Billing, Strategy } from "./api"
+import { money } from "./format"
 
-export const STRATEGY_INFO: Record<Strategy, { label: string; description: string }> = {
-  "free-only": { label: "只用免费", description: "只调用免费工具，付费工具一律跳过。" },
-  "free-first": { label: "免费优先", description: "先用免费工具，没有可用的免费工具时再按授权使用付费工具。默认策略。" },
-  "lowest-cost": { label: "最低价", description: "在已知价格且已授权的工具里选最便宜的。" },
-  manual: { label: "手动顺序", description: "按设置里的供应商顺序依次尝试。" },
+const t = (key: string, opts?: Record<string, unknown>): string => i18n.t(key, opts ?? {})
+
+/**
+ * A record whose values are built when read, so every label follows the language picked in Settings.
+ * `Object.keys` and `record[id]?.label` work as on a plain object.
+ */
+function live<K extends string, V>(keys: readonly K[], make: (k: K) => V): Record<K, V> {
+  const o = {} as Record<K, V>
+  for (const k of keys) Object.defineProperty(o, k, { get: () => make(k), enumerable: true })
+  return o
 }
 
-export const BILLING_INFO: Record<Billing, { label: string; variant: "secondary" | "outline" | "destructive" }> = {
-  free: { label: "免费", variant: "secondary" },
-  paid: { label: "付费", variant: "outline" },
-  unknown: { label: "计费未知", variant: "destructive" },
-}
+const STRATEGIES = ["free-only", "free-first", "lowest-cost", "manual"] as const satisfies readonly Strategy[]
+export const STRATEGY_INFO: Record<Strategy, { label: string; description: string }> = live(STRATEGIES, (s) => ({
+  label: t(`strategy.${s}.label`),
+  description: t(`strategy.${s}.description`),
+}))
+
+const BILLING_VARIANT = { free: "secondary", paid: "outline", unknown: "destructive" } as const
+export const BILLING_INFO: Record<Billing, { label: string; variant: "secondary" | "outline" | "destructive" }> = live(
+  Object.keys(BILLING_VARIANT) as Billing[],
+  (b) => ({ label: t(`billing.${b}`), variant: BILLING_VARIANT[b] }),
+)
 
 export const STATUS_VARIANT: Record<string, "default" | "secondary" | "outline" | "destructive"> = {
   callable: "default",
@@ -27,39 +41,31 @@ export const STATUS_VARIANT: Record<string, "default" | "secondary" | "outline" 
   over_budget: "secondary",
 }
 
-export const WINDOW_LABEL = { day: "每天", month: "每月", all: "累计" } as const
+export const WINDOW_LABEL: Record<"day" | "month" | "all", string> = live(["day", "month", "all"], (w) => t(`budgetWindow.${w}`))
 
 /** Connection test result as the provider list shows it (phase-1 `TestResult.status`). */
-export const TEST_STATUS_INFO: Record<
-  "ok" | "warning_no_key" | "auth_failed" | "network_error",
-  { label: string; variant: "default" | "secondary" | "outline" | "destructive" }
-> = {
-  ok: { label: "连接正常", variant: "default" },
-  warning_no_key: { label: "可连接·缺 Key", variant: "secondary" },
-  auth_failed: { label: "Key 无效", variant: "destructive" },
-  network_error: { label: "连不上", variant: "destructive" },
-}
+type TestStatus = "ok" | "warning_no_key" | "auth_failed" | "network_error"
+const TEST_STATUS_VARIANT = { ok: "default", warning_no_key: "secondary", auth_failed: "destructive", network_error: "destructive" } as const
+export const TEST_STATUS_INFO: Record<TestStatus, { label: string; variant: "default" | "secondary" | "outline" | "destructive" }> = live(
+  Object.keys(TEST_STATUS_VARIANT) as TestStatus[],
+  (s) => ({ label: t(`testStatus.${s}`), variant: TEST_STATUS_VARIANT[s] }),
+)
 
-/** Preset pills on the add page: the four platforms, then 其他 (any MCP address). */
+/** Preset pills on the add page: the four platforms, then Other (any MCP address). */
 export const PRESET_PILLS: string[] = ["treg", "monid", "o11", "toolrouter", "mcp"]
 
-/** Low-key presets under 「更多预设 / 测试」: the platforms' official MCP endpoints and the offline Mock. */
+/** Low-key presets under "More presets / testing": the platforms' official MCP endpoints and the offline Mock. */
 export const MORE_PRESETS: string[] = ["o11-mcp", "toolrouter-mcp", "mock"]
 
 /** Short pill text where it differs from the preset label. */
-export const PILL_LABEL: Record<string, string> = { mcp: "其他" }
+export const PILL_LABEL: Record<string, string> = live(["mcp"], (k) => t(`presets.${k}.pill`))
 
-/** Chinese one-liners for the presets (the CLI's own descriptions are English). */
-export const PRESET_INFO: Record<string, { label: string; description: string }> = {
-  treg: { label: "Treg", description: "工具网关，一个 Token 用上千个付费数据接口，可查余额。" },
-  monid: { label: "Monid", description: "4,400+ 数据接口，按接口标价，含免费 sft 工具；不填 Key 也能搜索，可查余额。" },
-  o11: { label: "o11", description: "8,000+ 工具，从带额度的卡里扣费；搜索使用公开目录，可查余额。" },
-  toolrouter: { label: "ToolRouter", description: "430 个工具、1,800+ 技能。免费技能可用，付费技能没有公开单价，会被自动拦截。" },
-  mcp: { label: "其他供应商", description: "任何支持 MCP 的工具平台：填地址和 API Key。" },
-  "o11-mcp": { label: "o11 官方 MCP", description: "o11 官方远程 MCP，只开放只读工具和 call；余额走 HTTP 接口。" },
-  "toolrouter-mcp": { label: "ToolRouter 官方 MCP", description: "ToolRouter 官方 MCP，只开放 discover、use_tool 等；余额走 REST 接口。" },
-  mock: { label: "Mock（离线测试）", description: "离线假数据，含免费和付费的假工具，不联网、不花钱。" },
-}
+/** Translated one-liners for the presets (the CLI's own descriptions are terse English). */
+const PRESETS = ["treg", "monid", "o11", "toolrouter", "mcp", "o11-mcp", "toolrouter-mcp", "mock"]
+export const PRESET_INFO: Record<string, { label: string; description: string }> = live(PRESETS, (k) => ({
+  label: t(`presets.${k}.label`),
+  description: t(`presets.${k}.description`),
+}))
 
 export const QUICK_CAPS_USD = [0.01, 0.05, 0.1, 0.5]
 
@@ -68,13 +74,10 @@ export function effectiveBilling(p: { kind: string; billing: string }): string {
   return p.billing === "default" && p.kind === "mcp" ? "unknown" : p.billing
 }
 
-/** Where a price came from (design 0001 §4.3: 官方实时 / 本地估算 / 未知). */
-export const PRICE_SOURCE_LABEL: Record<string, string> = {
-  "official-live": "官方实时",
-  "local-estimate": "本地估算",
-  manual: "手动标注",
-  unknown: "未知",
-}
+/** Where a price came from (design 0001 §4.3: official live / local estimate / unknown). */
+export const PRICE_SOURCE_LABEL: Record<string, string> = live(["official-live", "local-estimate", "manual", "unknown"], (k) =>
+  t(`priceSource.${k}`),
+)
 
 /** The keywords tool catalogs understand; their search is English-only. */
 export const EXAMPLE_KEYWORDS = ["reddit", "weather", "scrape", "youtube"]
@@ -82,28 +85,32 @@ export const EXAMPLE_KEYWORDS = ["reddit", "weather", "scrape", "youtube"]
 /** Fix offered at the end of a comparison row. */
 export type RouteFix = "key" | "paid" | "cap"
 
-/** Chinese label, fix and one-line explanation per candidate status. The CLI's `reason` is English and never shown. */
-export const CANDIDATE_STATUS: Record<string, { label: string; fix?: RouteFix }> = {
-  callable: { label: "可调用" },
-  needs_key: { label: "缺 Key", fix: "key" },
-  disabled_by_user: { label: "已关闭" },
-  unavailable: { label: "不可用" },
-  single_platform: { label: "仅一个平台" },
-  excluded_by_strategy: { label: "策略排除" },
-  billing_unknown: { label: "计费未知" },
-  price_unknown: { label: "价格未知" },
-  paid_not_authorized: { label: "未开付费", fix: "paid" },
-  over_cap: { label: "超单次上限", fix: "cap" },
-  over_budget: { label: "超总预算", fix: "cap" },
+/** Label and fix per candidate status. The CLI's `reason` is terse English and never shown. */
+const CANDIDATE_FIX: Record<string, RouteFix | undefined> = {
+  callable: undefined,
+  needs_key: "key",
+  disabled_by_user: undefined,
+  unavailable: undefined,
+  single_platform: undefined,
+  excluded_by_strategy: undefined,
+  billing_unknown: undefined,
+  price_unknown: undefined,
+  paid_not_authorized: "paid",
+  over_cap: "cap",
+  over_budget: "cap",
 }
+export const CANDIDATE_STATUS: Record<string, { label: string; fix?: RouteFix }> = live(Object.keys(CANDIDATE_FIX), (s) => ({
+  label: t(`candidate.status.${s}`),
+  ...(CANDIDATE_FIX[s] ? { fix: CANDIDATE_FIX[s] } : {}),
+}))
 
 /** The row-end fix for a candidate, if one would help. Allowing paid calls does not help a tool without a price. */
 export function candidateFix(c: Pick<CandidateLike, "status" | "priceUsd">): RouteFix | undefined {
-  const fix = CANDIDATE_STATUS[c.status]?.fix
+  const fix = CANDIDATE_FIX[c.status]
   return fix === "paid" && c.priceUsd == null ? undefined : fix
 }
 
-export const FIX_LABEL: Record<RouteFix, string> = { key: "去填 Key", paid: "开启付费授权", cap: "调整上限" }
+export const FIX_LABEL: Record<RouteFix, string> = live(["key", "paid", "cap"], (f) => t(`candidate.fix.${f}`))
 
 type CandidateLike = { provider: string; status: string; billing: string; priceUsd: number | null; rank?: number }
 type RouteLike = {
@@ -115,103 +122,92 @@ type RouteLike = {
   budget: { remainingUsd: number | null }
 }
 
-const money = (v: number | null | undefined) => (v == null ? "未知" : `$${Number(v.toFixed(6))}`)
-
-/** Why a candidate has its status, in plain Chinese. */
+/** Why a candidate has its status, in plain words. */
 export function candidateReason(c: CandidateLike, r: Pick<RouteLike, "strategy" | "budget">): string {
+  const k = "candidate.reason."
+  const price = money(c.priceUsd)
   switch (c.status) {
     case "callable":
-      return c.rank ? `按当前策略第 ${c.rank} 个尝试。` : "可以调用。"
+      return c.rank ? t(`${k}callableRank`, { rank: c.rank }) : t(`${k}callable`)
     case "needs_key":
-      return `还没填 ${c.provider} 的 Key，只参与比价，不会被调用。`
+      return t(`${k}needs_key`, { provider: c.provider })
     case "disabled_by_user":
-      return "你在工具列表里关掉了这个工具，Agent 搜不到也调不了。"
     case "unavailable":
-      return "供应商目录里找不到这个工具，或它暂时不可用。"
     case "single_platform":
-      return "只有一个平台提供这个实现，不参与自动路由。"
-    case "excluded_by_strategy":
-      return r.strategy === "free-only" ? "「只用免费」策略不使用付费工具。" : "不在「手动顺序」列出的供应商里。"
     case "billing_unknown":
-      return "不知道是否收费，为避免意外扣费，不会调用。"
     case "price_unknown":
-      return "付费工具，但没有公开单价，不会自动调用。"
+      return t(k + c.status)
+    case "excluded_by_strategy":
+      return r.strategy === "free-only" ? t(`${k}excludedFreeOnly`) : t(`${k}excludedManual`)
     case "paid_not_authorized":
-      return c.priceUsd == null
-        ? `付费工具，${c.provider} 还没开启付费调用；它也没有公开单价，开启后仍不会自动调用。`
-        : `付费工具（单价 ${money(c.priceUsd)}），${c.provider} 还没开启付费调用。`
+      return c.priceUsd == null ? t(`${k}paidNoPrice`, { provider: c.provider }) : t(`${k}paidNotAuthorized`, { provider: c.provider, price })
     case "over_cap":
-      return `单价 ${money(c.priceUsd)} 高于单次调用上限。`
+      return t(`${k}over_cap`, { price })
     case "over_budget":
-      return `单价 ${money(c.priceUsd)} 超过剩余总预算 ${money(r.budget.remainingUsd)}。`
+      return t(`${k}over_budget`, { price, remaining: money(r.budget.remainingUsd) })
     default:
       return ""
   }
 }
 
-/** One sentence on the route result, in plain Chinese (replaces the CLI's English explanation). */
+/** One sentence on the route result, in plain words (replaces the CLI's English explanation). */
 export function routeSummary(r: RouteLike): string {
-  if (!r.routable) return "这个能力目前只有一个平台提供，暂不参与自动路由，只能直接调用具体工具。"
+  const k = "route.summary."
+  if (!r.routable) return t(`${k}notRoutable`)
   const chosen = r.candidates.find((c) => c.toolId === r.chosen)
   const total = r.candidates.length
   if (chosen) {
-    const why: Record<Strategy, string> = {
-      "free-only": "按供应商偏好顺序选第一个免费工具",
-      "free-first": chosen.billing === "free" ? "有可用的免费工具，优先使用" : "没有可调用的免费工具，选最便宜的已授权付费工具",
-      "lowest-cost": "在已授权的候选里选标价最低的",
-      manual: "按手动顺序选第一个可调用的供应商",
-    }
-    const price = chosen.billing === "free" ? "免费" : `单价 ${money(chosen.priceUsd)}`
-    return `${why[r.strategy]}：选中 ${chosen.provider}（${price}）。共比较 ${total} 个候选，其中 ${r.order.length} 个可调用。`
+    const why =
+      r.strategy === "free-first" ? t(chosen.billing === "free" ? `${k}why.freeFirstFree` : `${k}why.freeFirstPaid`) : t(`${k}why.${r.strategy}`)
+    const price = chosen.billing === "free" ? t("billing.free") : t(`${k}unitPrice`, { price: money(chosen.priceUsd) })
+    return t(`${k}chosen`, { why, provider: chosen.provider, price, total, callable: r.order.length })
   }
-  if (!total) return "已配置的供应商都不提供这个能力，添加提供它的供应商后再来比较。"
+  if (!total) return t(`${k}noCandidates`)
   const count = (s: string[]) => r.candidates.filter((c) => s.includes(c.status)).length
   const hints = [
-    count(["needs_key"]) ? `${count(["needs_key"])} 个缺 Key` : "",
-    count(["paid_not_authorized"]) ? `${count(["paid_not_authorized"])} 个未开付费` : "",
-    count(["over_cap", "over_budget"]) ? `${count(["over_cap", "over_budget"])} 个超出上限` : "",
+    count(["needs_key"]) ? t(`${k}hint.needsKey`, { count: count(["needs_key"]) }) : "",
+    count(["paid_not_authorized"]) ? t(`${k}hint.paidOff`, { count: count(["paid_not_authorized"]) }) : "",
+    count(["over_cap", "over_budget"]) ? t(`${k}hint.overCap`, { count: count(["over_cap", "over_budget"]) }) : "",
   ].filter(Boolean)
-  return `现在没有可调用的供应商。${hints.length ? `候选里 ${hints.join("、")}，点行尾按钮处理后会立即重新比价。` : "调整策略或供应商设置后再试。"}`
+  return hints.length ? t(`${k}noneCallableHints`, { hints: hints.join(t("common.listSep")) }) : t(`${k}noneCallable`)
 }
 
 /** Result badge of a log row. */
-export const LOG_STATUS: Record<string, { label: string; variant: "default" | "secondary" | "destructive" | "outline" }> = {
-  ok: { label: "成功", variant: "secondary" },
-  error: { label: "失败", variant: "destructive" },
-  blocked: { label: "已拦截", variant: "outline" },
-}
+const LOG_STATUS_VARIANT = { ok: "secondary", error: "destructive", blocked: "outline" } as const
+export const LOG_STATUS: Record<string, { label: string; variant: "default" | "secondary" | "destructive" | "outline" }> = live(
+  Object.keys(LOG_STATUS_VARIANT) as (keyof typeof LOG_STATUS_VARIANT)[],
+  (s) => ({ label: t(`logs.status.${s}`), variant: LOG_STATUS_VARIANT[s] }),
+)
 
-/** Why a call was blocked, by the code the core stored with it (policy codes and route candidate statuses). */
-const LOG_BLOCK_REASON: Record<string, string> = {
-  disabled_by_user: "你在工具列表里关掉了这个工具，所以没有调用。",
-  needs_key: "还没填这个供应商的 Key，所以没有调用。",
-  paid_not_authorized: "这是付费工具，这个供应商还没开启付费调用。",
-  price_unknown: "这是付费工具，但没有公开单价。为避免意外扣费，一律不调用。",
-  billing_unknown: "不知道这个工具是否收费。为避免意外扣费，一律不调用。",
-  over_cap: "价格高于单次调用上限（供应商自己的上限或全局单次上限）。",
-  over_budget: "这次调用会超出剩余的总预算。",
-  not_free: "试运行只运行免费工具，这个工具不是免费的。",
-  unavailable: "供应商目录里找不到这个工具，或它暂时不可用。",
-  excluded_by_strategy: "当前的路由策略不使用这个供应商。",
-  single_platform: "只有一个平台提供这个能力，不参与自动路由。",
-}
+/** Codes the core stores with a blocked call (policy codes and route candidate statuses) that have an explanation. */
+const LOG_BLOCK_CODES = [
+  "disabled_by_user",
+  "needs_key",
+  "paid_not_authorized",
+  "price_unknown",
+  "billing_unknown",
+  "over_cap",
+  "over_budget",
+  "not_free",
+  "unavailable",
+  "excluded_by_strategy",
+  "single_platform",
+]
 
-/** The log row's outcome in plain Chinese, from its status, code and cost (never the CLI's English reason). */
+/** The log row's outcome in plain words, from its status, code and cost (never the CLI's English reason). */
 export function logReason(l: { status: string; code?: string | null; cost_usd: number | null }): string {
-  if (l.status === "ok") return l.cost_usd ? `调用成功，花费 ${money(l.cost_usd)}。` : "调用成功，没有花钱。"
-  if (l.status === "error") return "调用失败：参数不对、供应商返回了错误，或网络出错。没有成功的调用不计花费。"
-  return (l.code && LOG_BLOCK_REASON[l.code]) || "被安全规则拦下，没有调用（这条是旧记录，没有保存具体原因）。"
+  if (l.status === "ok") return l.cost_usd ? t("logs.reason.okPaid", { cost: money(l.cost_usd) }) : t("logs.reason.okFree")
+  if (l.status === "error") return t("logs.reason.error")
+  return l.code && LOG_BLOCK_CODES.includes(l.code) ? t(`logs.blockReason.${l.code}`) : t("logs.reason.blockedOld")
 }
 
 /** One-click fixes for a blocked log row: each opens the page where the setting lives. */
 export type LogFix = "key" | "paid" | "cap" | "budget" | "tool"
-export const LOG_FIX: Record<LogFix, { label: string; href: string }> = {
-  key: { label: "去填该供应商的 Key", href: "#providers" },
-  paid: { label: "去开启该供应商付费授权", href: "#providers" },
-  cap: { label: "去调高该供应商单次上限", href: "#providers" },
-  budget: { label: "去提高预算", href: "#settings" },
-  tool: { label: "去重新打开这个工具", href: "#tools" },
-}
+const LOG_FIX_HREF: Record<LogFix, string> = { key: "#providers", paid: "#providers", cap: "#providers", budget: "#settings", tool: "#tools" }
+export const LOG_FIX: Record<LogFix, { label: string; href: string }> = live(Object.keys(LOG_FIX_HREF) as LogFix[], (f) => ({
+  label: t(`logs.fix.${f}`),
+  href: LOG_FIX_HREF[f],
+}))
 
 export function logFixes(l: { status: string; code?: string | null }): LogFix[] {
   if (l.status !== "blocked") return []
@@ -237,10 +233,10 @@ export function exportFileName(d = new Date()): string {
   return `tt-switch-config-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`
 }
 
-/** A failed config import in plain Chinese (the CLI's checks are in English). */
+/** A failed config import in plain words (the CLI's checks are in English). */
 export function importErrorText(message: string): string {
-  if (/not valid JSON/i.test(message)) return "这个文件不是有效的 JSON，可能不是 TT Switch 导出的配置。"
-  if (/redacted value/i.test(message)) return "文件里有被打码的内容（***），请换成原来的值后再导入。"
-  if (/Invalid config|must be/i.test(message)) return "这不是有效的 TT Switch 配置文件，可能来自其他软件，或被改坏了。当前配置没有变化。"
-  return "导入失败，当前配置没有变化。"
+  if (/not valid JSON/i.test(message)) return t("importError.notJson")
+  if (/redacted value/i.test(message)) return t("importError.redacted")
+  if (/Invalid config|must be/i.test(message)) return t("importError.invalid")
+  return t("importError.failed")
 }

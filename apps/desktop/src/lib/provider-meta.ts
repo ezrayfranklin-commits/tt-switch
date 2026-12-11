@@ -16,7 +16,7 @@ export const PROVIDER_ICON: Record<string, string> = {
   "toolrouter-mcp": toolrouterIcon,
 }
 
-/** Default 官网链接 when the provider has no `website` of its own. */
+/** Default website link when the provider has no `website` of its own. */
 export const PROVIDER_HOME: Record<string, string> = {
   treg: "https://treg.to",
   monid: "https://monid.ai",

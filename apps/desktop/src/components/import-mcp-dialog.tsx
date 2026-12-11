@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react"
 import { useQueryClient } from "@tanstack/react-query"
+import { Trans, useTranslation } from "react-i18next"
 import { toast } from "sonner"
 
 import { QueryState } from "@/components/page"
@@ -22,18 +23,22 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import { Spinner } from "@/components/ui/spinner"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { errorText, useCli } from "@/hooks/use-cli"
+import i18n from "@/i18n"
 import { api, type ClientId, type ClientStatus, type ImportReport, type ProviderStatus } from "@/lib/api"
 import { shortPath } from "@/lib/paths"
 
 export const CLIENT_LABEL: Record<ClientId, string> = { claude: "Claude Code", codex: "Codex", pi: "Pi" }
 
 const SKIP_REASON: Array<[RegExp, string]> = [
-  [/TT Switch itself/i, "这是 TT Switch 自己"],
-  [/not found in/i, "配置文件里没有找到"],
-  [/not supported/i, "暂不支持这种连接方式"],
+  [/TT Switch itself/i, "self"],
+  [/not found in/i, "notFound"],
+  [/not supported/i, "unsupported"],
 ]
 
-const skipReason = (r: string) => SKIP_REASON.find(([re]) => re.test(r))?.[1] ?? r
+const skipReason = (r: string) => {
+  const key = SKIP_REASON.find(([re]) => re.test(r))?.[1]
+  return key ? i18n.t(`importMcp.skip.${key}`) : r
+}
 
 /** Dry-run preview of `import <client>`, shared by the client cards, the guide and this dialog. */
 export function useImportPreview(client: ClientId, enabled = true) {
@@ -89,6 +94,7 @@ export function ImportMcpDialog({
 }
 
 function ImportBody({ fixed, clients, onDone }: { fixed?: ClientId; clients?: ClientStatus[]; onDone: () => void }) {
+  const { t } = useTranslation()
   const qc = useQueryClient()
   const usable = (clients ?? []).filter((c) => c.supported && c.configDirExists).map((c) => c.id)
   const [client, setClient] = useState<ClientId>(fixed ?? usable[0] ?? "claude")
@@ -110,14 +116,14 @@ function ImportBody({ fixed, clients, onDone }: { fixed?: ClientId; clients?: Cl
         chosen.map((i) => i.name),
         markFree
       )
-      toast.success(`已从 ${label} 导入 ${r.imported.length} 个 MCP 服务器`, {
-        description: markFree ? "已标记为免费，可以直接调用。" : "计费方式是「未知」，调用会被拦截；到供应商页编辑并设为免费后即可使用。",
+      toast.success(t("importMcp.done", { client: label, count: r.imported.length }), {
+        description: markFree ? t("importMcp.doneFree") : t("importMcp.doneUnknown"),
       })
       await qc.invalidateQueries({ queryKey: ["providers"] })
       await qc.invalidateQueries({ queryKey: ["import-preview"] })
       onDone()
     } catch (e) {
-      toast.error("导入失败", { description: errorText(e) })
+      toast.error(t("settings.config.importFailed"), { description: errorText(e) })
     } finally {
       setBusy(false)
     }
@@ -126,10 +132,8 @@ function ImportBody({ fixed, clients, onDone }: { fixed?: ClientId; clients?: Cl
   return (
     <>
       <DialogHeader>
-        <DialogTitle>导入已有 MCP</DialogTitle>
-        <DialogDescription>
-          把 {fixed ? label : "AI 客户端"} 里已经配好的 MCP 服务器加为供应商。环境变量和请求头只保存在本机 secrets.json。
-        </DialogDescription>
+        <DialogTitle>{t("clients.import")}</DialogTitle>
+        <DialogDescription>{t("importMcp.description", { client: fixed ? label : t("importMcp.anyClient") })}</DialogDescription>
       </DialogHeader>
       {!fixed ? (
         <ToggleGroup type="single" variant="outline" size="sm" value={client} onValueChange={(v) => v && setClient(v as ClientId)}>
@@ -144,11 +148,11 @@ function ImportBody({ fixed, clients, onDone }: { fixed?: ClientId; clients?: Cl
         {preview.data ? (
           <div className="space-y-3">
             <div className="text-xs text-muted-foreground">
-              读取自 <span className="font-mono">{shortPath(preview.data.file)}</span>
+              <Trans i18nKey="importMcp.readFrom" values={{ file: shortPath(preview.data.file) }} components={{ path: <span className="font-mono" /> }} />
             </div>
             {preview.data.imported.length === 0 ? (
               <Alert>
-                <AlertDescription>{label} 里没有可导入的 MCP 服务器。</AlertDescription>
+                <AlertDescription>{t("importMcp.none", { client: label })}</AlertDescription>
               </Alert>
             ) : (
               <ScrollArea className="max-h-64">
@@ -167,11 +171,15 @@ function ImportBody({ fixed, clients, onDone }: { fixed?: ClientId; clients?: Cl
                           <FieldContent>
                             <FieldTitle>
                               {i.name}
-                              <Badge variant="outline">{i.transport === "stdio" ? "本地命令" : i.transport.toUpperCase()}</Badge>
-                              {known ? <Badge variant="secondary">已导入，会更新</Badge> : null}
+                              <Badge variant="outline">{i.transport === "stdio" ? t("importMcp.stdio") : i.transport.toUpperCase()}</Badge>
+                              {known ? <Badge variant="secondary">{t("importMcp.known")}</Badge> : null}
                             </FieldTitle>
                             <FieldDescription className="text-xs">
-                              {i.id === i.name ? "导入后的供应商 ID 相同" : <>导入为供应商 <span className="font-mono">{i.id}</span></>}
+                              {i.id === i.name ? (
+                                t("importMcp.sameId")
+                              ) : (
+                                <Trans i18nKey="importMcp.asId" values={{ id: i.id }} components={{ id: <span className="font-mono" /> }} />
+                              )}
                             </FieldDescription>
                           </FieldContent>
                         </Field>
@@ -183,10 +191,10 @@ function ImportBody({ fixed, clients, onDone }: { fixed?: ClientId; clients?: Cl
             )}
             {preview.data.skipped.length ? (
               <div className="space-y-1 text-xs text-muted-foreground">
-                <div>跳过：</div>
+                <div>{t("importMcp.skipped")}</div>
                 {preview.data.skipped.map((s) => (
                   <div key={s.name}>
-                    <span className="font-mono">{s.name}</span>：{skipReason(s.reason)}
+                    <span className="font-mono">{s.name}</span>{t("importMcp.skipSep")}{skipReason(s.reason)}
                   </div>
                 ))}
               </div>
@@ -196,8 +204,8 @@ function ImportBody({ fixed, clients, onDone }: { fixed?: ClientId; clients?: Cl
                 <Field orientation="horizontal">
                   <Checkbox id="import-mark-free" checked={markFree} onCheckedChange={(v) => setMarkFree(v === true)} />
                   <FieldContent>
-                    <FieldTitle>把这次导入的服务器标记为免费</FieldTitle>
-                    <FieldDescription>本地 MCP 一般不花钱。不勾选时计费方式为「未知」，调用会被拦截。</FieldDescription>
+                    <FieldTitle>{t("importMcp.markFree")}</FieldTitle>
+                    <FieldDescription>{t("importMcp.markFreeHint")}</FieldDescription>
                   </FieldContent>
                 </Field>
               </FieldLabel>
@@ -207,11 +215,11 @@ function ImportBody({ fixed, clients, onDone }: { fixed?: ClientId; clients?: Cl
       </QueryState>
       <DialogFooter>
         <DialogClose asChild>
-          <Button variant="outline">取消</Button>
+          <Button variant="outline">{t("common.cancel")}</Button>
         </DialogClose>
         <Button onClick={run} disabled={busy || chosen.length === 0}>
           {busy ? <Spinner /> : null}
-          导入 {chosen.length || ""} 个
+          {chosen.length ? t("importMcp.importN", { count: chosen.length }) : t("importMcp.importNone")}
         </Button>
       </DialogFooter>
     </>

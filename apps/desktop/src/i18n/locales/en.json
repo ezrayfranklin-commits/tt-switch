@@ -1,0 +1,929 @@
+{
+  "meta": {
+    "name": "English",
+    "locale": "en-US"
+  },
+  "common": {
+    "unknown": "Unknown",
+    "listSep": ", ",
+    "cancel": "Cancel",
+    "save": "Save",
+    "delete": "Delete",
+    "add": "Add",
+    "refresh": "Refresh",
+    "loadFailed": "Couldn't load",
+    "saveFailed": "Couldn't save",
+    "actionFailed": "That didn't work",
+    "back": "Back",
+    "copied": "Copied {{what}}",
+    "copyFailed": "Couldn't copy {{what}}",
+    "copyManually": "Select the text and copy it by hand.",
+    "notInDesktop": "Open this in the TT Switch desktop app",
+    "justNow": "just now",
+    "minutesAgo_one": "{{count}} min ago",
+    "minutesAgo_other": "{{count}} min ago",
+    "yes": "Yes",
+    "no": "No"
+  },
+  "strategy": {
+    "free-only": {
+      "label": "Free only",
+      "description": "Only call free tools. Paid tools are always skipped."
+    },
+    "free-first": {
+      "label": "Free first",
+      "description": "Use free tools first. Fall back to authorized paid tools when no free one works. The default."
+    },
+    "lowest-cost": {
+      "label": "Lowest cost",
+      "description": "Pick the cheapest tool among those with a known price that you have authorized."
+    },
+    "manual": {
+      "label": "Manual order",
+      "description": "Try providers in the order set in Settings."
+    }
+  },
+  "billing": {
+    "free": "Free",
+    "paid": "Paid",
+    "unknown": "Billing unknown"
+  },
+  "budgetWindow": {
+    "day": "Daily",
+    "month": "Monthly",
+    "all": "All time"
+  },
+  "testStatus": {
+    "ok": "Connected",
+    "warning_no_key": "Reachable · no key",
+    "auth_failed": "Invalid key",
+    "network_error": "Unreachable"
+  },
+  "presets": {
+    "treg": {
+      "label": "Treg",
+      "description": "Tool gateway: one token for thousands of paid data APIs. Balance check supported."
+    },
+    "monid": {
+      "label": "Monid",
+      "description": "4,400+ data APIs, priced per endpoint, with free sft tools. Search works without a key. Balance check supported."
+    },
+    "o11": {
+      "label": "o11",
+      "description": "8,000+ tools, billed from a prepaid card. Search uses the public catalog. Balance check supported."
+    },
+    "toolrouter": {
+      "label": "ToolRouter",
+      "description": "430 tools and 1,800+ skills. Free skills work; paid skills have no public price and are blocked."
+    },
+    "mcp": {
+      "label": "Other provider",
+      "pill": "Other",
+      "description": "Any tool platform that speaks MCP: enter its address and API Key."
+    },
+    "o11-mcp": {
+      "label": "o11 official MCP",
+      "description": "o11's hosted MCP server. Read-only tools and call only; balance comes from its HTTP API."
+    },
+    "toolrouter-mcp": {
+      "label": "ToolRouter official MCP",
+      "description": "ToolRouter's MCP server. Exposes discover, use_tool and a few more; balance comes from its REST API."
+    },
+    "mock": {
+      "label": "Mock (offline test)",
+      "description": "Fake offline data with free and paid fake tools. No network, no cost."
+    }
+  },
+  "priceSource": {
+    "official-live": "Official, live",
+    "local-estimate": "Local estimate",
+    "manual": "Set by hand",
+    "unknown": "Unknown"
+  },
+  "candidate": {
+    "status": {
+      "callable": "Callable",
+      "needs_key": "No key",
+      "disabled_by_user": "Turned off",
+      "unavailable": "Unavailable",
+      "single_platform": "Single platform",
+      "excluded_by_strategy": "Excluded by strategy",
+      "billing_unknown": "Billing unknown",
+      "price_unknown": "Price unknown",
+      "paid_not_authorized": "Paid calls off",
+      "over_cap": "Over per-call cap",
+      "over_budget": "Over budget"
+    },
+    "fix": {
+      "key": "Add key",
+      "paid": "Allow paid calls",
+      "cap": "Adjust cap"
+    },
+    "reason": {
+      "callableRank": "Tried #{{rank}} under the current strategy.",
+      "callable": "Ready to call.",
+      "needs_key": "No key for {{provider}} yet. It is compared but never called.",
+      "disabled_by_user": "You turned this tool off in the tool list, so agents can't find or call it.",
+      "unavailable": "The provider's catalog doesn't have this tool, or it is down for now.",
+      "single_platform": "Only one platform offers this, so it isn't auto-routed.",
+      "excludedFreeOnly": "The Free only strategy never uses paid tools.",
+      "excludedManual": "Not among the providers listed in Manual order.",
+      "billing_unknown": "Unknown whether it charges, so it is never called to avoid surprise costs.",
+      "price_unknown": "Paid tool with no public price, so it is never called automatically.",
+      "paidNoPrice": "Paid tool, and {{provider}} doesn't allow paid calls yet. It also has no public price, so it still won't be called automatically once allowed.",
+      "paidNotAuthorized": "Paid tool ({{price}} per call), and {{provider}} doesn't allow paid calls yet.",
+      "over_cap": "Price {{price}} is above the per-call cap.",
+      "over_budget": "Price {{price}} is more than the {{remaining}} left in the budget."
+    }
+  },
+  "route": {
+    "summary": {
+      "notRoutable": "Only one platform offers this capability, so it isn't auto-routed. Call a specific tool instead.",
+      "why": {
+        "free-only": "First free tool in your provider order",
+        "freeFirstFree": "A free tool is available, so it goes first",
+        "freeFirstPaid": "No free tool is callable, so the cheapest authorized paid tool wins",
+        "lowest-cost": "Lowest price among authorized candidates",
+        "manual": "First callable provider in manual order"
+      },
+      "unitPrice": "{{price}} per call",
+      "chosen": "{{why}}: picked {{provider}} ({{price}}). Compared {{total}} candidates, {{callable}} callable.",
+      "noCandidates": "None of your providers offer this capability. Add one that does, then compare again.",
+      "hint": {
+        "needsKey_one": "{{count}} missing a key",
+        "needsKey_other": "{{count}} missing a key",
+        "paidOff_one": "{{count}} with paid calls off",
+        "paidOff_other": "{{count}} with paid calls off",
+        "overCap_one": "{{count}} over the cap",
+        "overCap_other": "{{count}} over the cap"
+      },
+      "noneCallableHints": "No provider can be called right now. Among the candidates: {{hints}}. Use the button at the end of a row and prices are compared again right away.",
+      "noneCallable": "No provider can be called right now. Change the strategy or provider settings and try again."
+    }
+  },
+  "logs": {
+    "status": {
+      "ok": "Success",
+      "error": "Failed",
+      "blocked": "Blocked"
+    },
+    "blockReason": {
+      "disabled_by_user": "You turned this tool off in the tool list, so it wasn't called.",
+      "needs_key": "This provider has no key yet, so it wasn't called.",
+      "paid_not_authorized": "This is a paid tool and the provider doesn't allow paid calls yet.",
+      "price_unknown": "This is a paid tool with no public price. It is never called, to avoid surprise costs.",
+      "billing_unknown": "Unknown whether this tool charges. It is never called, to avoid surprise costs.",
+      "over_cap": "The price is above the per-call cap (the provider's own cap or the global one).",
+      "over_budget": "This call would go over the budget left.",
+      "not_free": "Trial runs only run free tools, and this one isn't free.",
+      "unavailable": "The provider's catalog doesn't have this tool, or it is down for now.",
+      "excluded_by_strategy": "The current routing strategy doesn't use this provider.",
+      "single_platform": "Only one platform offers this capability, so it isn't auto-routed."
+    },
+    "reason": {
+      "okPaid": "Call succeeded, cost {{cost}}.",
+      "okFree": "Call succeeded, no cost.",
+      "error": "Call failed: bad arguments, a provider error, or a network problem. Failed calls cost nothing.",
+      "blockedOld": "Blocked by a safety rule and not called. This is an old entry with no saved reason."
+    },
+    "fix": {
+      "key": "Add this provider's key",
+      "paid": "Allow paid calls for this provider",
+      "cap": "Raise this provider's per-call cap",
+      "budget": "Raise the budget",
+      "tool": "Turn this tool back on"
+    },
+    "description": "What you spent, where it went, and which calls went wrong. Click any row for details.",
+    "result": {
+      "ok": "Succeeded",
+      "error": "Failed",
+      "blocked": "Blocked"
+    },
+    "card": {
+      "spent": "Spent this period ({{window}})",
+      "editBudget": "Edit budget",
+      "budgetUsed": "Budget used",
+      "total": "Budget: {{value}}",
+      "remaining": "Left: {{value}}",
+      "perCall": "Per-call cap: {{value}}",
+      "perProviderOnly": "set per provider",
+      "calls": "Calls ({{window}})",
+      "ok": "Succeeded: {{count}}",
+      "error": "Failed: {{count}}",
+      "blocked": "Blocked: {{count}}",
+      "freeShare": "Free: {{value}}",
+      "byProvider": "Spend by provider ({{window}})",
+      "noCalls": "No calls this period yet.",
+      "callCount_one": "{{count}} call",
+      "callCount_other": "{{count}} calls",
+      "shareAria": "{{name}} share of spend"
+    },
+    "chart": {
+      "costLabel": "Spend (USD)",
+      "titleCalls": "Daily calls this month",
+      "titleCost": "Daily spend this month",
+      "utc": "Grouped by UTC date, same as the budget period.",
+      "byCalls": "Calls",
+      "byCost": "Daily spend (USD)"
+    },
+    "filter": {
+      "statusAria": "Filter by result",
+      "allResults": "All results",
+      "placeholder": "Search tool name or request ID",
+      "searchAria": "Search logs",
+      "shown": "Showing {{shown}} / {{total}} (last 200)"
+    },
+    "col": {
+      "time": "Time",
+      "tool": "Tool",
+      "result": "Result",
+      "cost": "Cost",
+      "duration": "Duration",
+      "note": "Details"
+    },
+    "table": {
+      "noMatch": "No records match the filters",
+      "empty": "No calls yet",
+      "view": "View details of {{id}}"
+    },
+    "detail": {
+      "title": "Call details",
+      "priceSource": "Price source",
+      "noRequest": "No request sent",
+      "requestId": "Request ID",
+      "retry": "Retry",
+      "attemptN": "Attempt {{n}} (earlier providers failed, so it moved to the next one)",
+      "attempt1": "First attempt",
+      "direct": "Direct call, no automatic retry",
+      "redacted": "Call arguments are stored redacted and not shown here."
+    }
+  },
+  "importError": {
+    "notJson": "This file isn't valid JSON. It may not be a config exported from TT Switch.",
+    "redacted": "The file has masked values (***). Put the real values back, then import again.",
+    "invalid": "This isn't a valid TT Switch config. It may come from another app or be damaged. Your current config is unchanged.",
+    "failed": "Import failed. Your current config is unchanged."
+  },
+  "checks": {
+    "testFailed": "{{name}} test failed",
+    "addKeyNow": "Add key now",
+    "unsupported": "{{name}} doesn't support connection tests",
+    "ok": "{{name}} is connected",
+    "keyValid": "Key is valid. {{message}}",
+    "noKey": "{{name}} is reachable, but has no API Key yet, so its tools can't be called",
+    "authFailed": "{{name}} API Key is invalid or expired",
+    "authFailedHint": "Check that you copied all of it, with no extra spaces.",
+    "reenter": "Enter again",
+    "unreachable": "Can't reach {{name}}",
+    "balanceFailed": "Couldn't read {{name}} balance"
+  },
+  "budget": {
+    "saved": "Budget saved",
+    "total": "Total budget",
+    "window": "Period",
+    "perCall": "Per-call cap",
+    "noLimit": "No limit",
+    "hint": "Leave empty for no limit. These global caps apply on top of each provider's own per-call cap. Paid calls over budget are blocked.",
+    "save": "Save budget"
+  },
+  "nav": {
+    "label": "Sections",
+    "tip": "{{title}} (⌘K to jump)",
+    "providers": {
+      "title": "Providers",
+      "short": "Providers"
+    },
+    "tools": {
+      "title": "Tools & capabilities",
+      "short": "Tools"
+    },
+    "clients": {
+      "title": "Clients",
+      "short": "Clients"
+    },
+    "logs": {
+      "title": "Logs & spending",
+      "short": "Logs"
+    },
+    "settings": {
+      "title": "Settings",
+      "short": "Settings"
+    }
+  },
+  "palette": {
+    "title": "Command palette",
+    "description": "Jump to a page or search tools",
+    "placeholder": "Jump to a page, or type to search tools…",
+    "empty": "No matching page",
+    "pages": "Pages",
+    "tools": "Tools",
+    "searchTools": "Search tools for “{{query}}”"
+  },
+  "editor": {
+    "addTitle": "Add provider",
+    "editTitle": "Edit {{name}}",
+    "copyName": "{{name}} copy",
+    "toast": {
+      "saved": "Saved {{name}}",
+      "added": "Added {{name}}"
+    },
+    "name": {
+      "label": "Provider name",
+      "placeholderDefault": "Optional, defaults to \"{{name}}\"",
+      "placeholderHost": "Optional, defaults to the address's domain"
+    },
+    "notes": {
+      "label": "Note",
+      "placeholder": "e.g. Work account",
+      "tooLong": "Notes can be up to 200 characters."
+    },
+    "website": {
+      "label": "Website",
+      "invalid": "Enter a URL starting with http:// or https://."
+    },
+    "cap": {
+      "label": "Per-call cap (USD)",
+      "invalid": "Enter an amount of 0 or more.",
+      "hint": "Calls priced above this are blocked. Tools with an unknown price are always blocked."
+    },
+    "paid": {
+      "legend": "Paid calls",
+      "allow": "Allow paid calls",
+      "tregHint": "Every Treg tool is paid per call, so none work until this is on.",
+      "offHint": "Off by default: only free tools are called, nothing is charged."
+    },
+    "more": {
+      "title": "More settings (optional)",
+      "paidCap": "Paid ≤ {{cost}}/call",
+      "freeOnly": "Free tools only",
+      "keyFromEnv": "Key from env var"
+    },
+    "keyStorage": {
+      "legend": "Where the key is kept",
+      "store": "On this device (recommended)",
+      "env": "Read from an environment variable",
+      "envName": "Variable name",
+      "envHint": "When the app is opened from Finder or the Dock, it can't see variables set in your shell."
+    },
+    "id": {
+      "hint": "Prefix of the tool names agents see. Lowercase letters, digits and hyphens only."
+    },
+    "presets": {
+      "aria": "Provider presets",
+      "more": "More presets / testing",
+      "moreLabel": "Official MCP endpoints and offline testing"
+    },
+    "importMcp": "Import existing MCP",
+    "tip": {
+      "mcp": "Enter the address, add an API Key if you have one, then choose how it bills",
+      "noKey": "No API Key needed, just add it",
+      "key": "Only the API Key is needed, the endpoint is preset"
+    },
+    "copying": "Copying the settings of \"{{name}}\". The key isn't copied, so enter it again.",
+    "transport": {
+      "label": "Connection",
+      "locked": "The address and connection type can't be changed. Delete the provider and add it again.",
+      "stdioHint": "Started with a local command. Enter it under More settings below.",
+      "http": "HTTP address",
+      "sse": "SSE address",
+      "stdio": "Local command"
+    },
+    "url": {
+      "label": "Address",
+      "invalid": "Enter an address starting with http:// or https://.",
+      "sseHint": "The SSE address from the provider's docs.",
+      "httpHint": "The MCP address from the provider's docs, usually ending in /mcp."
+    },
+    "required": "Required",
+    "optional": "Optional",
+    "key": {
+      "saved": "Saved",
+      "savedTail": "Saved ({{hint}})",
+      "willClear": "The saved key is removed on save",
+      "keepSaved": "{{saved}}, leave empty to keep",
+      "pasteOptional": "Paste an API Key, or leave empty",
+      "paste": "Paste API Key",
+      "currentSaved": "Current key: {{saved}}. A new key replaces it.",
+      "currentHint": "Current key <code>{{hint}}</code>. A new key replaces it.",
+      "clear": "Remove saved key",
+      "sentAs": "Sent as the header <code/>, stored only on this device.",
+      "renameHeader": "Change header name",
+      "headerName": "Header name",
+      "headerInvalid": "Header names can only use letters, digits and symbols like -, with no spaces.",
+      "headerNeedsKey": "You changed the header name, so enter the key again.",
+      "headerHint": "Defaults to Authorization, sending \"Bearer Key\". If the provider wants X-API-Key or another name, change it here; the key is then sent as is, without Bearer.",
+      "get": "Get API Key",
+      "getAria": "Get an API Key from {{name}}",
+      "fromEnv": "Read from the {{env}} environment variable, not saved to a file on this device.",
+      "storedLocal": "Stored only on this device (readable by your account only). Only the last 4 characters are shown.",
+      "hide": "Hide key",
+      "show": "Show key"
+    },
+    "endpoint": {
+      "label": "Endpoint",
+      "hint": "Preset for this platform. Usually no need to change it."
+    },
+    "pickPreset": "Pick a provider preset above first.",
+    "billing": {
+      "legend": "Billing",
+      "free": {
+        "title": "Free / own quota",
+        "description": "The service is free, or uses quota on your own account"
+      },
+      "paid": {
+        "title": "Paid tool (needs a cap)",
+        "description": "Charged per call. Calls over the per-call cap are blocked"
+      },
+      "unknown": "Billing is unknown, so every call is blocked. Pick one and save.",
+      "paidNote": "MCP servers rarely publish prices, and paid calls without a price are still blocked. For services that use your own quota, choose \"Free / own quota\"."
+    },
+    "advanced": {
+      "command": "Command",
+      "args": "Arguments",
+      "argsHint": "Separated by spaces.",
+      "transportHint": "Most services use an HTTP address. Choose SSE only if the docs say so. The address goes above.",
+      "hideValues": "Hide values",
+      "showValues": "Show values",
+      "undo": "Undo",
+      "remove": "Remove {{name}}",
+      "removeRow": "Remove this row",
+      "env": {
+        "title": "Environment variables",
+        "nameAria": "Variable name",
+        "valueAria": "Variable value",
+        "add": "Add variable",
+        "savedHint": "Saved variables show only their last 4 characters. New entries add or replace ones with the same name; the rest stay as they are.",
+        "hint": "Local commands usually take their key from an environment variable. Values stay on this device and never go into the config file."
+      },
+      "header": {
+        "title": "Headers",
+        "nameAria": "Header name",
+        "valueAria": "Header value",
+        "add": "Add header",
+        "savedHint": "Saved headers show only their last 4 characters. New entries add or replace ones with the same name; the rest stay as they are.",
+        "hint": "Put the API Key above. Use this only if the service needs other headers too. Values stay on this device and never go into the config file."
+      }
+    }
+  },
+  "providers": {
+    "listAria": "Providers",
+    "order": {
+      "saved": "Provider order saved",
+      "hint": "When prices tie, providers higher in the list go first.",
+      "failed": "Couldn't save the order",
+      "dragHint": "Drag the handle on the left to reorder. When prices tie, providers higher in the list go first."
+    },
+    "toast": {
+      "enabled": "Enabled {{name}}",
+      "disabled": "Turned off {{name}}",
+      "disabledHint": "Agents won't see its tools anymore.",
+      "markedFree": "Marked {{name}} as free",
+      "markedFreeHint": "Its tools can be called now.",
+      "paidAllowed": "Allowed paid calls for {{name}}",
+      "paidAllowedHint": "Up to {{cap}} per call. You can change this in Edit.",
+      "removed": "Deleted {{name}}",
+      "removedSecrets": "Its key stored on this device was deleted too.",
+      "removeFailed": "Couldn't delete"
+    },
+    "remove": {
+      "title": "Delete provider {{name}}?",
+      "description": "Agents will lose access to its tools. Keys, environment variables and headers stored on this device are deleted too; keys in your environment variables are not affected. This can't be undone."
+    },
+    "card": {
+      "drag": "Drag to reorder {{name}}",
+      "enabled": "On",
+      "disabled": "Off",
+      "paidCap": "Paid ≤ {{cap}}/call",
+      "configError": "Config error",
+      "edit": "Edit",
+      "test": "Test connection (free)",
+      "noTest": "Connection test not supported",
+      "testAria": "Test {{name}}",
+      "more": "More actions for {{name}}",
+      "copy": "Duplicate provider",
+      "remove": "Delete provider",
+      "switchOn": "Enable {{name}}",
+      "switchOff": "Turn off {{name}}",
+      "switchOffTip": "On. Click to turn off (other providers aren't affected)",
+      "switchOnTip": "Off. Click to enable (several can be on at once)"
+    },
+    "issue": {
+      "key": "Key missing, add it",
+      "keyAria": "Add a key for {{name}}",
+      "price": "Paid with no price, won't be called",
+      "priceTip": "This MCP server publishes no prices, so its paid calls are always blocked",
+      "billing": "Confirm billing to use it",
+      "billingAria": "Confirm billing for {{name}}",
+      "paid": "Paid calls off, click to enable",
+      "paidAria": "Paid calls are off for {{name}}",
+      "billingExplain": "It's unknown whether this service charges, so its tools are paused to avoid surprise costs.",
+      "paidExplain": "{{name}} charges per call, so none of its tools work until paid calls are on.",
+      "markFree": "It's free / uses my own quota",
+      "allowPaid": "Allow paid calls, up to {{cap}} each",
+      "openBilling": "Open settings to choose billing",
+      "openCap": "Open settings to set a cap"
+    },
+    "pool": {
+      "none": "All providers are off · Use the switch on a card to enable it. Several can be on at once",
+      "one": "1 provider on · You can add and enable several at once, {{how}}",
+      "many_one": "{{count}} provider on · {{shared}}, {{how}}",
+      "many_other": "{{count}} providers on · {{shared}}, {{how}}",
+      "sharedBy": "shared by {{names}}",
+      "sharedAll": "shared by every connected client",
+      "how": {
+        "free-first": "free first",
+        "free-only": "free tools only",
+        "lowest-cost": "cheapest first",
+        "manual": "tried in drag order"
+      },
+      "howOne": {
+        "free-first": "routed free first",
+        "free-only": "free tools only",
+        "lowest-cost": "cheapest first",
+        "manual": "tried in drag order"
+      }
+    },
+    "closing": {
+      "connected": "{{names}} connected. Restart {{names}}, then ask it to search tools or call an API.",
+      "detected": "One step left: click {{names}} at the top to connect, and agents can use these tools."
+    },
+    "balance": {
+      "needsKey": "Add a key to check balance",
+      "refresh": "Refresh balance for {{name}}",
+      "used": "Used: ",
+      "usedTip": "Spent through TT Switch this month",
+      "left": "Left: "
+    },
+    "empty": {
+      "title": "No tool providers yet",
+      "description": "Pick a platform and paste its API Key. You can add several and keep them all on.",
+      "enterKey": "Add API Key",
+      "other": "Add other",
+      "otherHint": "Address and key",
+      "import": "Import existing MCP from Claude Code / Codex / Pi"
+    }
+  },
+  "tools": {
+    "description": "Tools from every provider that's on are listed here. Agents can't see tools you turn off.",
+    "toast": {
+      "on": "Turned on {{id}}",
+      "off": "Turned off {{id}}",
+      "onHint": "Agents can find and call it now.",
+      "offHint": "Agents can't find it, and direct calls are blocked.",
+      "undo": "Undo",
+      "failed": "Couldn't save the switch"
+    },
+    "noProviders": {
+      "title": "No providers yet",
+      "description": "Add a tool platform or MCP server and its tools show up here, each with its own switch.",
+      "add": "Add a provider"
+    },
+    "browse": {
+      "searchAria": "Search tools",
+      "placeholder": "Keywords, e.g. reddit, weather",
+      "search": "Search",
+      "filterAria": "Filter by provider",
+      "allProviders": "All providers",
+      "freeOnly": "Free only",
+      "showOff": "Show turned off",
+      "englishOnly": "The Treg, Monid, o11 and ToolRouter catalogs only support English keywords (like reddit, weather, scrape). Try:",
+      "noMatch": "No tools found for “{{query}}”",
+      "noMatchFree": "No free tools found for “{{query}}”",
+      "allOff": "Every provider is turned off. Enable one on the Providers page first.",
+      "noIndex": "No local tool index yet. Search the remote catalogs with an English keyword.",
+      "view": "View {{id}}",
+      "toggle": "Toggle {{id}}",
+      "hiddenOff_one": "{{count}} turned-off tool is hidden. Turn on \"Show turned off\" to see it.",
+      "hiddenOff_other": "{{count}} turned-off tools are hidden. Turn on \"Show turned off\" to see them.",
+      "remoteOnly": "The {{names}} catalog is remote, so only tools seen in searches are listed. Search with an English keyword above to see more.",
+      "errors": "{{names}} returned nothing for now, possibly a missing key or network issue. Run a connection test on the Providers page."
+    },
+    "col": {
+      "switch": "On",
+      "tool": "Tool",
+      "provider": "Provider",
+      "billing": "Billing",
+      "price": "Price per call",
+      "rank": "Rank",
+      "providerTool": "Provider / tool",
+      "status": "Status",
+      "note": "Details",
+      "action": "Action"
+    },
+    "route": {
+      "picks": "The \"{{strategy}}\" strategy picks",
+      "none": "No provider can be called",
+      "noCandidates": "None of your providers offer this capability",
+      "reopen": "Turn back on"
+    },
+    "compare": {
+      "intro": "Pick a common task (like web search) to see which of your providers can do it, what each costs, and which one an agent call would use.",
+      "task": "Task",
+      "capAria": "Capability",
+      "pick": "Choose a capability",
+      "strategy": "Strategy",
+      "strategyAria": "Routing strategy",
+      "default": "Use default",
+      "empty": "No standard capabilities yet"
+    },
+    "disabled": {
+      "cleared": "All tools of {{name}} are on again",
+      "failed": "Not saved",
+      "emptyTitle": "No turned-off tools",
+      "emptyDescription": "Tools you turn off in the tool list show up here, and you can bring them back anytime.",
+      "allowlist_one": "Allowlist mode: only the {{count}} tool below is on, everything else is off.",
+      "allowlist_other": "Allowlist mode: only the {{count}} tools below are on, everything else is off.",
+      "denylist_one": "{{count}} tool is off. Agents can't find or call it.",
+      "denylist_other": "{{count}} tools are off. Agents can't find or call them.",
+      "enableAll": "Turn all back on",
+      "restoreAll": "Restore all",
+      "restore": "Restore"
+    },
+    "tabs": {
+      "all": "All tools",
+      "off": "Turned off ({{count}})",
+      "compareAria": "Compare prices",
+      "compare": "Who's cheapest for a task"
+    }
+  },
+  "toolSheet": {
+    "enum": "One of: {{values}}",
+    "blocked": {
+      "disabled": "This tool is off. Turn on the switch above first.",
+      "unavailable": "This tool is unavailable right now.",
+      "paid": "Paid tools can't be test-run, to avoid charges. Agent calls still follow your paid-call settings and caps.",
+      "unknown": "Billing is unknown and it may charge, so it can't be test-run."
+    },
+    "price": "{{price}} per call · Price source: {{source}}",
+    "provider": "Provider {{name}}",
+    "on": "On: agents can find and call it",
+    "off": "Off: agents can't find or call it",
+    "params": "Parameters",
+    "col": {
+      "name": "Name",
+      "type": "Type",
+      "required": "Required",
+      "description": "Description"
+    },
+    "noParams": "This tool takes no parameters.",
+    "rawSchema": "Raw schema",
+    "trial": {
+      "notObject": "Parameters must be a JSON object, e.g. {\"query\": \"weather\"}.",
+      "badJson": "Parameters aren't valid JSON.",
+      "required": "Fill in the required parameter {{name}}.",
+      "integer": "{{name}} must be an integer.",
+      "number": "{{name}} must be a number.",
+      "failed": "Test run didn't finish: {{error}}",
+      "title": "Free test run",
+      "run": "Test run",
+      "boolean": "true or false",
+      "json": "Parameters (JSON)",
+      "hint": "Only free tools can be test-run. The backend checks again and blocks paid or unknown-billing tools, so nothing is charged."
+    },
+    "outcome": {
+      "blocked": "Blocked",
+      "not_free": "This tool isn't free, so the test run was blocked and no request was sent.",
+      "disabled_by_user": "This tool is off, so the test run was blocked.",
+      "billing_unknown": "Billing is unknown, so the test run was blocked and no request was sent.",
+      "default": "The test run was blocked and no request was sent.",
+      "ok": "Result",
+      "error": "The provider returned an error",
+      "empty": "(empty)"
+    }
+  },
+  "clients": {
+    "pageDescription": "Install TT Switch as an MCP server in Claude Code, Codex and Pi. Agents then use every provider through search_tools / call_tool.",
+    "description": {
+      "claude": "Writes mcpServers in the Claude Code user config (~/.claude.json). ",
+      "codex": "Writes [mcp_servers] in Codex's config.toml, keeping comments and other servers. ",
+      "pi": "Writes Pi's mcp.json, keeping other servers and indentation. "
+    },
+    "autoBackup": "Backed up before every change.",
+    "restartHint": ". Restart {{client}} to apply.",
+    "restore": {
+      "done": "Restored the {{client}} config",
+      "savedPrevious": ". The previous file was saved as {{file}}",
+      "failed": "Restore failed",
+      "title": "Restore {{client}} config",
+      "button": "Restore backup",
+      "description": "Replaces <path>{{file}}</path> with the selected backup. The current file is saved first, so you can undo this too.",
+      "latest": "Latest",
+      "confirm": "Restore"
+    },
+    "copy": "Copy {{what}}",
+    "toast": {
+      "notInstalled": "It wasn't installed",
+      "alreadyInstalled": "Already installed",
+      "uninstalled": "Uninstalled from {{client}}",
+      "installed": "Installed in {{client}}",
+      "removedLegacy": ", removed old entries {{names}}",
+      "backup": " (backup: {{file}})"
+    },
+    "status": {
+      "error": "Can't read",
+      "installed": "Installed",
+      "notInstalled": "Not installed"
+    },
+    "configFile": "Config file",
+    "configPath": "config file path",
+    "checkCommand": "Check command",
+    "checkCommandWhat": "check command",
+    "backups_one": "{{count}} backup",
+    "backups_other": "{{count}} backups",
+    "importable_one": "{{count}} MCP server not imported yet",
+    "importable_other": "{{count}} MCP servers not imported yet",
+    "addProviderHint": "Installed in {{client}}. Next, add a tool platform and its key on the <link>Providers page</link>.",
+    "legacy": {
+      "uninstall": "Found old entries from before the rename: {{names}}. Uninstalling removes them too, after a backup.",
+      "install": "Found old entries from before the rename: {{names}}. Installing replaces them, after a backup."
+    },
+    "noConfigDir": "No config folder found. Install {{client}} first.",
+    "uninstallAria": "Uninstall from {{client}}",
+    "installAria": "Install in {{client}}",
+    "uninstall": "Uninstall",
+    "install": "Install",
+    "confirm": {
+      "uninstallTitle": "Uninstall TT Switch from {{client}}?",
+      "installTitle": "Install TT Switch in {{client}}?",
+      "uninstall": "Removes the tt-switch entry from {{file}}, after a backup.",
+      "uninstallLegacy": "Removes tt-switch and the old entries {{names}} from {{file}}, after a backup.",
+      "install": "Adds the tt-switch MCP server to {{file}}, after a backup. Nothing else changes.",
+      "installLegacy": "Adds the tt-switch MCP server to {{file}} and replaces the old entries {{names}}, after a backup. Nothing else changes.",
+      "installAction": "Install"
+    },
+    "importAria": "Import existing MCP servers from {{client}}",
+    "import": "Import MCP servers",
+    "importCount": "Import MCP servers ({{count}})"
+  },
+  "capsules": {
+    "connected": "Connected to {{client}}. Restart {{client}} and ask it to search or call tools.",
+    "groupAria": "Connect AI clients",
+    "label": "Connect",
+    "already": "{{client}} is already connected",
+    "backedUp": "Backed up {{file}} first ({{backup}}).",
+    "installFailed": "Couldn't connect {{client}}",
+    "removed": "Removed from {{client}}",
+    "removedBackup": "Backed up first ({{backup}}); you can restore it here. ",
+    "restart": "Restart {{client}} to apply.",
+    "removeFailed": "Couldn't remove",
+    "aria": {
+      "installed": "{{client}}: connected",
+      "detected": "Connect {{client}}",
+      "missing": "{{client}}: not found",
+      "error": "{{client}}: can't read config"
+    },
+    "clickToConnect": "Click to connect {{client}} (config is backed up first)",
+    "notFound": "Not found",
+    "statusAria": "{{client}} connection",
+    "installedTitle": "Connected to {{client}}",
+    "installedHint": "Restart {{client}} to apply, then ask it to search tools or call APIs.",
+    "config": "Config",
+    "import": "Import MCP",
+    "confirmRemove": "Confirm remove",
+    "remove": "Remove",
+    "removeHint": "Only the tt-switch entry in the {{client}} config is removed, after a backup.",
+    "missingTitle": "{{client}} not found",
+    "missingHint": "Its config folder <path>{{dir}}</path> doesn't exist. Install {{client}} and open it once, then connect it here in one click.",
+    "errorTitle": "Can't read the {{client}} config",
+    "details": "View details"
+  },
+  "settings": {
+    "description": "Routing, budget, config backups and appearance. Changes are written straight to the TT Switch config file.",
+    "strategy": {
+      "title": "Routing strategy",
+      "description": "When several providers are on, each agent call picks one by this rule.",
+      "saved": "Routing strategy saved: \"{{strategy}}\"",
+      "order": "Order {{order}}",
+      "resetDone": "Back to the order they were added",
+      "current": "Current",
+      "orderAria": "Provider order",
+      "manualHint": "Manual order: providers are tried from the top card down. Drag cards on the home page to reorder.",
+      "orderHint": "Drag cards on the home page to reorder providers. At equal prices, the higher one wins.",
+      "willSave_one": "Saving writes the current order of {{count}} provider",
+      "willSave_other": "Saving writes the current order of {{count}} providers",
+      "reset": "Reset to order added",
+      "save": "Save routing strategy"
+    },
+    "attempts": {
+      "saved_one": "Each call now tries at most {{count}} provider",
+      "saved_other": "Each call now tries at most {{count}} providers",
+      "label": "Max providers per call",
+      "option_one": "{{count}} provider",
+      "option_other": "{{count}} providers",
+      "hint": "If one fails, the next one is tried. Tools with side effects (like sending a message) are tried only once, so nothing runs twice."
+    },
+    "diff": {
+      "added": "Providers added: {{names}}",
+      "removed": "Providers removed: {{names}}",
+      "changed": "Providers changed: {{names}}",
+      "routing": "Routing strategy or provider order changes",
+      "budget": "Budget limits change"
+    },
+    "config": {
+      "title": "Config file",
+      "description": "Exports to your Downloads folder without any keys. Imports show the changes first and back up the current config.",
+      "exported": "Config exported",
+      "exportedHint": "{{path}}. The file has no keys, so you'll need to enter them again on a new machine.",
+      "exportFailed": "Export failed",
+      "same": "It's identical to the current config, nothing to import",
+      "cantImport": "Can't import this file",
+      "imported": "Config imported",
+      "backedUp": "The old config was backed up to {{path}}.",
+      "missingKeys": "These providers need their key entered again: {{names}}.",
+      "sentenceSep": " ",
+      "importFailed": "Import failed",
+      "export": "Export config",
+      "import": "Import from file…",
+      "pickAria": "Choose a config file",
+      "replaceTitle": "Replace the current config with \"{{name}}\"?",
+      "replaceDescription": "Importing makes these changes. The current config is backed up first (last 10 kept); saved keys aren't affected.",
+      "detailsOnly": "Only small details differ (like tool switches or descriptions)",
+      "needKeys": "Keys to enter again after import: {{names}}",
+      "importAction": "Import"
+    },
+    "budget": {
+      "title": "Budget",
+      "description": "Paid calls over the limit are blocked. Paid calls with an unknown price are always blocked, whatever you set here.",
+      "cleared": "All global limits cleared",
+      "clearedHint": "Each provider's own per-call cap stays. Paid calls with an unknown price are still blocked.",
+      "clearFailed": "Couldn't clear",
+      "clearAll": "Clear all limits",
+      "clearTitle": "Clear all global limits?",
+      "clearDescription": "The total budget and global per-call cap are removed, and the period goes back to monthly. Only each provider's own per-call cap still applies.",
+      "clear": "Clear"
+    },
+    "theme": {
+      "label": "Appearance",
+      "light": "Light",
+      "dark": "Dark",
+      "system": "System"
+    },
+    "language": {
+      "label": "语言 / Language",
+      "system": "System"
+    },
+    "advanced": {
+      "title": "Advanced",
+      "description": "Retries and diagnostics. You rarely need to change these.",
+      "collapse": "Collapse",
+      "expand": "Expand",
+      "diagnostics": "Developer and diagnostics",
+      "standalone": "The desktop app reads and changes config through the bundled CLI (Node included, nothing else to install): tt-switch … --json.",
+      "devMode": "Dev mode: the desktop app reads and changes config through the CLI in the repo: node dist/cli/index.js … --json.",
+      "cliMissing": "(missing, build the repo first)",
+      "stableBinary": "Copy launched by clients: {{path}}",
+      "default": "{{path}} (default)",
+      "openFailed": "Couldn't open the data folder",
+      "openDataDir": "Open data folder in Finder"
+    }
+  },
+  "routeFix": {
+    "title": {
+      "key": "Add key",
+      "paid": "Allow paid calls",
+      "cap": "Adjust cap"
+    },
+    "description": "{{tool}} · {{price}} per call. Saving re-runs the comparison right here.",
+    "keySaved": "Key saved",
+    "keyToast": "{{name}}: {{hint}}",
+    "getKey": "Get a key from {{name}}",
+    "keyHint": "Stored only on this Mac (readable by your account only). Only the last 4 characters are shown. Other settings stay the same.",
+    "saveAndCompare": "Save and compare again",
+    "enableAndCompare": "Allow and compare again",
+    "paidOn": "Paid calls allowed",
+    "capSaved": "Per-call cap saved",
+    "capToast": "{{name}}: at most {{cap}} per call",
+    "capLabel": "{{name}} per-call cap (USD)",
+    "paidHint": "Once allowed, this provider's paid tools can be called, but never above this cap per call. Tools with an unknown price are still always blocked.",
+    "capHint": "Current cap: {{current}}. The cap must be at least the price of {{price}} to call it.",
+    "notSet": "not set",
+    "globalBudget": "Global budget",
+    "globalHint": "Calls over the global per-call cap or the remaining total budget also show as over the limit."
+  },
+  "importMcp": {
+    "skip": {
+      "self": "This is TT Switch itself",
+      "notFound": "Not found in the config file",
+      "unsupported": "This connection type isn't supported yet"
+    },
+    "done_one": "Imported {{count}} MCP server from {{client}}",
+    "done_other": "Imported {{count}} MCP servers from {{client}}",
+    "doneFree": "Marked as free, ready to call.",
+    "doneUnknown": "Billing is \"Unknown\", so calls are blocked. Edit the provider on the home page and mark it free to use it.",
+    "description": "Add MCP servers already set up in {{client}} as providers. Env vars and headers are stored only in secrets.json on this Mac.",
+    "anyClient": "your AI clients",
+    "readFrom": "Read from <path>{{file}}</path>",
+    "none": "{{client}} has no MCP servers to import.",
+    "stdio": "Local command",
+    "known": "Already imported, will update",
+    "sameId": "Provider ID stays the same",
+    "asId": "Imported as provider <id>{{id}}</id>",
+    "skipped": "Skipped:",
+    "skipSep": ": ",
+    "markFree": "Mark these servers as free",
+    "markFreeHint": "Local MCP servers usually cost nothing. If unchecked, billing is \"Unknown\" and calls are blocked.",
+    "importN_one": "Import {{count}}",
+    "importN_other": "Import {{count}}",
+    "importNone": "Import"
+  }
+}

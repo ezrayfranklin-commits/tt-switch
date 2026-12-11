@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react"
+import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
@@ -30,21 +31,22 @@ function BudgetFields({ budget, onSaved }: Props) {
   const [perCall, setPerCall] = useState(budget?.maxPerCallUsd == null ? "" : String(budget.maxPerCallUsd))
   const [window, setWindow] = useState<BudgetWindow>(budget?.window ?? "month")
   const [saving, setSaving] = useState(false)
+  const { t } = useTranslation()
 
-  const t = parseUsd(total)
+  const tot = parseUsd(total)
   const p = parseUsd(perCall)
-  const invalid = t === "invalid" || p === "invalid"
+  const invalid = tot === "invalid" || p === "invalid"
 
   async function submit(e: FormEvent) {
     e.preventDefault()
     if (invalid) return
     setSaving(true)
     try {
-      await api.setBudget({ maxTotalUsd: t, maxPerCallUsd: p, window })
-      toast.success("预算已保存")
+      await api.setBudget({ maxTotalUsd: tot, maxPerCallUsd: p, window })
+      toast.success(t("budget.saved"))
       onSaved()
     } catch (err) {
-      toast.error("保存失败", { description: errorText(err) })
+      toast.error(t("common.saveFailed"), { description: errorText(err) })
     } finally {
       setSaving(false)
     }
@@ -54,22 +56,22 @@ function BudgetFields({ budget, onSaved }: Props) {
     <form onSubmit={submit}>
       <FieldGroup>
         <div className="grid gap-4 sm:grid-cols-3">
-          <Field data-invalid={t === "invalid" || undefined}>
-            <FieldLabel htmlFor="budget-total">总预算上限</FieldLabel>
+          <Field data-invalid={tot === "invalid" || undefined}>
+            <FieldLabel htmlFor="budget-total">{t("budget.total")}</FieldLabel>
             <InputGroup>
               <InputGroupAddon>$</InputGroupAddon>
               <InputGroupInput
                 id="budget-total"
                 inputMode="decimal"
-                placeholder="不限"
+                placeholder={t("budget.noLimit")}
                 value={total}
                 onChange={(e) => setTotal(e.target.value)}
-                aria-invalid={t === "invalid"}
+                aria-invalid={tot === "invalid"}
               />
             </InputGroup>
           </Field>
           <Field>
-            <FieldLabel htmlFor="budget-window">统计周期</FieldLabel>
+            <FieldLabel htmlFor="budget-window">{t("budget.window")}</FieldLabel>
             <Select value={window} onValueChange={(v) => setWindow(v as BudgetWindow)}>
               <SelectTrigger id="budget-window" className="w-full">
                 <SelectValue />
@@ -84,13 +86,13 @@ function BudgetFields({ budget, onSaved }: Props) {
             </Select>
           </Field>
           <Field data-invalid={p === "invalid" || undefined}>
-            <FieldLabel htmlFor="budget-per-call">单次调用上限</FieldLabel>
+            <FieldLabel htmlFor="budget-per-call">{t("budget.perCall")}</FieldLabel>
             <InputGroup>
               <InputGroupAddon>$</InputGroupAddon>
               <InputGroupInput
                 id="budget-per-call"
                 inputMode="decimal"
-                placeholder="不限"
+                placeholder={t("budget.noLimit")}
                 value={perCall}
                 onChange={(e) => setPerCall(e.target.value)}
                 aria-invalid={p === "invalid"}
@@ -99,12 +101,12 @@ function BudgetFields({ budget, onSaved }: Props) {
           </Field>
         </div>
         <FieldDescription>
-          留空表示不设上限。这是全局上限，叠加在每个供应商自己的单次上限之上；超出预算的付费调用会被拦下。
+          {t("budget.hint")}
         </FieldDescription>
         <div>
           <Button type="submit" disabled={saving || invalid}>
             {saving ? <Spinner /> : null}
-            保存预算
+            {t("budget.save")}
           </Button>
         </div>
       </FieldGroup>

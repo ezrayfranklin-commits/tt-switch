@@ -24,6 +24,7 @@ The desktop app is assembled from these open-source projects. Licenses were chec
 | next-themes 0.4.6 | https://github.com/pacocoursey/next-themes | MIT | Theme hook read by shadcn's sonner wrapper |
 | cn 0.5.2 | npm `cn` | MIT | Class-name merging (template default) |
 | class-variance-authority | npm | Apache-2.0 | Component variants |
+| i18next 27.2.11, react-i18next 18.0.3 | https://www.i18next.com, https://react.i18next.com | MIT | Chinese and English UI text (`src/i18n`), same libraries as CC Switch |
 | dnd-kit (`@dnd-kit/core` 6.3.1, `@dnd-kit/sortable` 10.0.0, `@dnd-kit/utilities` 3.2.2) | https://dndkit.com | MIT | Drag-to-reorder provider cards, same library as CC Switch |
 
 ## Provider brand icons
@@ -53,13 +54,14 @@ Vitest (MIT), Testing Library (MIT), jsdom (MIT). Screenshots: Playwright for Py
 
 ## Reference
 
-CC Switch (https://github.com/farion1231/cc-switch, MIT, Copyright (c) 2025 Jason Young) was the reference for the stack and page set. Since 2026-12-10 its layout is ported into these files, each with a source header. The code was rewritten for this app's data, without i18n and CC Switch's own hooks:
+CC Switch (https://github.com/farion1231/cc-switch, MIT, Copyright (c) 2025 Jason Young) was the reference for the stack and page set. Since 2026-12-10 its layout is ported into these files, each with a source header. The code was rewritten for this app's data, without CC Switch's own hooks:
 
 | Our file | Ported from (CC Switch `src/`) | What was taken |
 |---|---|---|
 | `src/App.tsx` | `App.tsx` | Top bar: blue title + gear on the left, icon buttons with hover tips and an orange round "+" on the right, back arrow on sub pages |
 | `src/pages/providers.tsx` | `components/providers/ProviderList.tsx`, `ProviderCard.tsx`, `ProviderCardActions.tsx`, `ProviderEmptyState.tsx` | Large provider cards with drag handle, icon box, name and blue website link, usage block (已用 / 剩余 / 刚刚 / refresh), hover actions, dnd-kit sortable setup with the vertical-only modifier, empty state |
 | `src/components/provider-editor.tsx` | `components/providers/AddProviderDialog.tsx`, `forms/BasicFormFields.tsx`, `forms/ApiKeyInput.tsx` | Full-page add form: preset pills, "只需填写 API Key，请求地址已预设" hint, big icon, name + 备注 row, 官网链接, API Key with eye toggle and 「获取 API Key」 link, bottom-right 取消 / + 添加 |
+| `src/i18n/index.ts`, `src/i18n/languages.ts` (2026-12-11) | `i18n/index.ts`, `i18n/languages.ts` | i18next + react-i18next with one JSON file per language in `src/i18n/locales/`, a saved choice before the system language, `<html lang>` kept in sync. Rewritten to load the bundled files synchronously and to build the language list from the files themselves, so a new language is one more JSON file |
 
 CC Switch's MIT license text:
 

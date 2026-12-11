@@ -1,0 +1,913 @@
+{
+  "meta": {
+    "name": "中文",
+    "locale": "zh-CN"
+  },
+  "common": {
+    "unknown": "未知",
+    "listSep": "、",
+    "cancel": "取消",
+    "save": "保存",
+    "delete": "删除",
+    "add": "添加",
+    "refresh": "刷新",
+    "loadFailed": "读取失败",
+    "saveFailed": "保存失败",
+    "actionFailed": "操作失败",
+    "back": "返回",
+    "copied": "已复制{{what}}",
+    "copyFailed": "没能复制{{what}}",
+    "copyManually": "请手动选中文字复制。",
+    "notInDesktop": "请在 TT Switch 桌面应用中打开",
+    "justNow": "刚刚",
+    "minutesAgo": "{{count}} 分钟前",
+    "yes": "是",
+    "no": "否"
+  },
+  "strategy": {
+    "free-only": {
+      "label": "只用免费",
+      "description": "只调用免费工具，付费工具一律跳过。"
+    },
+    "free-first": {
+      "label": "免费优先",
+      "description": "先用免费工具，没有可用的免费工具时再按授权使用付费工具。默认策略。"
+    },
+    "lowest-cost": {
+      "label": "最低价",
+      "description": "在已知价格且已授权的工具里选最便宜的。"
+    },
+    "manual": {
+      "label": "手动顺序",
+      "description": "按设置里的供应商顺序依次尝试。"
+    }
+  },
+  "billing": {
+    "free": "免费",
+    "paid": "付费",
+    "unknown": "计费未知"
+  },
+  "budgetWindow": {
+    "day": "每天",
+    "month": "每月",
+    "all": "累计"
+  },
+  "testStatus": {
+    "ok": "连接正常",
+    "warning_no_key": "可连接·缺 Key",
+    "auth_failed": "Key 无效",
+    "network_error": "连不上"
+  },
+  "presets": {
+    "treg": {
+      "label": "Treg",
+      "description": "工具网关，一个 Token 用上千个付费数据接口，可查余额。"
+    },
+    "monid": {
+      "label": "Monid",
+      "description": "4,400+ 数据接口，按接口标价，含免费 sft 工具；不填 Key 也能搜索，可查余额。"
+    },
+    "o11": {
+      "label": "o11",
+      "description": "8,000+ 工具，从带额度的卡里扣费；搜索使用公开目录，可查余额。"
+    },
+    "toolrouter": {
+      "label": "ToolRouter",
+      "description": "430 个工具、1,800+ 技能。免费技能可用，付费技能没有公开单价，会被自动拦截。"
+    },
+    "mcp": {
+      "label": "其他供应商",
+      "pill": "其他",
+      "description": "任何支持 MCP 的工具平台：填地址和 API Key。"
+    },
+    "o11-mcp": {
+      "label": "o11 官方 MCP",
+      "description": "o11 官方远程 MCP，只开放只读工具和 call；余额走 HTTP 接口。"
+    },
+    "toolrouter-mcp": {
+      "label": "ToolRouter 官方 MCP",
+      "description": "ToolRouter 官方 MCP，只开放 discover、use_tool 等；余额走 REST 接口。"
+    },
+    "mock": {
+      "label": "Mock（离线测试）",
+      "description": "离线假数据，含免费和付费的假工具，不联网、不花钱。"
+    }
+  },
+  "priceSource": {
+    "official-live": "官方实时",
+    "local-estimate": "本地估算",
+    "manual": "手动标注",
+    "unknown": "未知"
+  },
+  "candidate": {
+    "status": {
+      "callable": "可调用",
+      "needs_key": "缺 Key",
+      "disabled_by_user": "已关闭",
+      "unavailable": "不可用",
+      "single_platform": "仅一个平台",
+      "excluded_by_strategy": "策略排除",
+      "billing_unknown": "计费未知",
+      "price_unknown": "价格未知",
+      "paid_not_authorized": "未开付费",
+      "over_cap": "超单次上限",
+      "over_budget": "超总预算"
+    },
+    "fix": {
+      "key": "去填 Key",
+      "paid": "开启付费授权",
+      "cap": "调整上限"
+    },
+    "reason": {
+      "callableRank": "按当前策略第 {{rank}} 个尝试。",
+      "callable": "可以调用。",
+      "needs_key": "还没填 {{provider}} 的 Key，只参与比价，不会被调用。",
+      "disabled_by_user": "你在工具列表里关掉了这个工具，Agent 搜不到也调不了。",
+      "unavailable": "供应商目录里找不到这个工具，或它暂时不可用。",
+      "single_platform": "只有一个平台提供这个实现，不参与自动路由。",
+      "excludedFreeOnly": "「只用免费」策略不使用付费工具。",
+      "excludedManual": "不在「手动顺序」列出的供应商里。",
+      "billing_unknown": "不知道是否收费，为避免意外扣费，不会调用。",
+      "price_unknown": "付费工具，但没有公开单价，不会自动调用。",
+      "paidNoPrice": "付费工具，{{provider}} 还没开启付费调用；它也没有公开单价，开启后仍不会自动调用。",
+      "paidNotAuthorized": "付费工具（单价 {{price}}），{{provider}} 还没开启付费调用。",
+      "over_cap": "单价 {{price}} 高于单次调用上限。",
+      "over_budget": "单价 {{price}} 超过剩余总预算 {{remaining}}。"
+    }
+  },
+  "route": {
+    "summary": {
+      "notRoutable": "这个能力目前只有一个平台提供，暂不参与自动路由，只能直接调用具体工具。",
+      "why": {
+        "free-only": "按供应商偏好顺序选第一个免费工具",
+        "freeFirstFree": "有可用的免费工具，优先使用",
+        "freeFirstPaid": "没有可调用的免费工具，选最便宜的已授权付费工具",
+        "lowest-cost": "在已授权的候选里选标价最低的",
+        "manual": "按手动顺序选第一个可调用的供应商"
+      },
+      "unitPrice": "单价 {{price}}",
+      "chosen": "{{why}}：选中 {{provider}}（{{price}}）。共比较 {{total}} 个候选，其中 {{callable}} 个可调用。",
+      "noCandidates": "已配置的供应商都不提供这个能力，添加提供它的供应商后再来比较。",
+      "hint": {
+        "needsKey": "{{count}} 个缺 Key",
+        "paidOff": "{{count}} 个未开付费",
+        "overCap": "{{count}} 个超出上限"
+      },
+      "noneCallableHints": "现在没有可调用的供应商。候选里 {{hints}}，点行尾按钮处理后会立即重新比价。",
+      "noneCallable": "现在没有可调用的供应商。调整策略或供应商设置后再试。"
+    }
+  },
+  "logs": {
+    "status": {
+      "ok": "成功",
+      "error": "失败",
+      "blocked": "已拦截"
+    },
+    "blockReason": {
+      "disabled_by_user": "你在工具列表里关掉了这个工具，所以没有调用。",
+      "needs_key": "还没填这个供应商的 Key，所以没有调用。",
+      "paid_not_authorized": "这是付费工具，这个供应商还没开启付费调用。",
+      "price_unknown": "这是付费工具，但没有公开单价。为避免意外扣费，一律不调用。",
+      "billing_unknown": "不知道这个工具是否收费。为避免意外扣费，一律不调用。",
+      "over_cap": "价格高于单次调用上限（供应商自己的上限或全局单次上限）。",
+      "over_budget": "这次调用会超出剩余的总预算。",
+      "not_free": "试运行只运行免费工具，这个工具不是免费的。",
+      "unavailable": "供应商目录里找不到这个工具，或它暂时不可用。",
+      "excluded_by_strategy": "当前的路由策略不使用这个供应商。",
+      "single_platform": "只有一个平台提供这个能力，不参与自动路由。"
+    },
+    "reason": {
+      "okPaid": "调用成功，花费 {{cost}}。",
+      "okFree": "调用成功，没有花钱。",
+      "error": "调用失败：参数不对、供应商返回了错误，或网络出错。没有成功的调用不计花费。",
+      "blockedOld": "被安全规则拦下，没有调用（这条是旧记录，没有保存具体原因）。"
+    },
+    "fix": {
+      "key": "去填该供应商的 Key",
+      "paid": "去开启该供应商付费授权",
+      "cap": "去调高该供应商单次上限",
+      "budget": "去提高预算",
+      "tool": "去重新打开这个工具"
+    },
+    "description": "花了多少钱、钱花在哪、哪次调用出了问题。点击任意一行查看详情。",
+    "result": {
+      "ok": "成功",
+      "error": "失败",
+      "blocked": "已拦截"
+    },
+    "card": {
+      "spent": "本周期花费（{{window}}）",
+      "editBudget": "修改预算",
+      "budgetUsed": "预算使用比例",
+      "total": "总预算 {{value}}",
+      "remaining": "剩余 {{value}}",
+      "perCall": "单次上限 {{value}}",
+      "perProviderOnly": "只按各供应商自己的上限",
+      "calls": "调用次数（{{window}}）",
+      "ok": "成功 {{count}}",
+      "error": "失败 {{count}}",
+      "blocked": "已拦截 {{count}}",
+      "freeShare": "免费占比 {{value}}",
+      "byProvider": "各供应商花费（{{window}}）",
+      "noCalls": "这个周期还没有调用。",
+      "callCount": "{{count}} 次",
+      "shareAria": "{{name}} 花费占比"
+    },
+    "chart": {
+      "costLabel": "花费（美元）",
+      "titleCalls": "本月每日调用",
+      "titleCost": "本月每日花费",
+      "utc": "按 UTC 日期统计，和预算周期一致。",
+      "byCalls": "按调用次数",
+      "byCost": "按每日花费（USD）"
+    },
+    "filter": {
+      "statusAria": "按结果筛选",
+      "allResults": "全部结果",
+      "placeholder": "搜索工具名或请求 ID",
+      "searchAria": "搜索日志",
+      "shown": "显示 {{shown}} / {{total}} 条（最近 200 条）"
+    },
+    "col": {
+      "time": "时间",
+      "tool": "工具",
+      "result": "结果",
+      "cost": "花费",
+      "duration": "耗时",
+      "note": "说明"
+    },
+    "table": {
+      "noMatch": "没有符合筛选条件的记录",
+      "empty": "还没有调用记录",
+      "view": "查看 {{id}} 的详情"
+    },
+    "detail": {
+      "title": "调用详情",
+      "priceSource": "价格来源",
+      "noRequest": "没有发出请求",
+      "requestId": "请求 ID",
+      "retry": "重试",
+      "attemptN": "第 {{n}} 次尝试（前面的供应商没成功，自动换了下一个）",
+      "attempt1": "第 1 次尝试",
+      "direct": "直接调用，没有自动重试",
+      "redacted": "调用参数已脱敏保存，这里不显示。"
+    }
+  },
+  "importError": {
+    "notJson": "这个文件不是有效的 JSON，可能不是 TT Switch 导出的配置。",
+    "redacted": "文件里有被打码的内容（***），请换成原来的值后再导入。",
+    "invalid": "这不是有效的 TT Switch 配置文件，可能来自其他软件，或被改坏了。当前配置没有变化。",
+    "failed": "导入失败，当前配置没有变化。"
+  },
+  "checks": {
+    "testFailed": "{{name}} 测试失败",
+    "addKeyNow": "立即填 Key",
+    "unsupported": "{{name}} 不支持连接测试",
+    "ok": "{{name}} 连接正常",
+    "keyValid": "Key 有效。{{message}}",
+    "noKey": "{{name}} 可以连上，但还没填 API Key，暂时不能调用工具",
+    "authFailed": "{{name}} 的 API Key 无效或已过期",
+    "authFailedHint": "请检查是否复制完整、有没有多余空格。",
+    "reenter": "重新填写",
+    "unreachable": "连不上 {{name}}",
+    "balanceFailed": "{{name}} 余额读取失败"
+  },
+  "budget": {
+    "saved": "预算已保存",
+    "total": "总预算上限",
+    "window": "统计周期",
+    "perCall": "单次调用上限",
+    "noLimit": "不限",
+    "hint": "留空表示不设上限。这是全局上限，叠加在每个供应商自己的单次上限之上；超出预算的付费调用会被拦下。",
+    "save": "保存预算"
+  },
+  "nav": {
+    "label": "功能",
+    "tip": "{{title}}（⌘K 快速跳转）",
+    "providers": {
+      "title": "供应商",
+      "short": "供应商"
+    },
+    "tools": {
+      "title": "工具与能力",
+      "short": "工具"
+    },
+    "clients": {
+      "title": "客户端",
+      "short": "客户端"
+    },
+    "logs": {
+      "title": "日志与花费",
+      "short": "记录"
+    },
+    "settings": {
+      "title": "设置",
+      "short": "设置"
+    }
+  },
+  "palette": {
+    "title": "命令面板",
+    "description": "跳转页面或搜索工具",
+    "placeholder": "跳转页面，或输入关键词搜索工具…",
+    "empty": "没有匹配的页面",
+    "pages": "页面",
+    "tools": "工具",
+    "searchTools": "搜索工具 “{{query}}”"
+  },
+  "editor": {
+    "addTitle": "添加供应商",
+    "editTitle": "编辑 {{name}}",
+    "copyName": "{{name}} 副本",
+    "toast": {
+      "saved": "已保存 {{name}}",
+      "added": "已添加 {{name}}"
+    },
+    "name": {
+      "label": "供应商名称",
+      "placeholderDefault": "选填，默认「{{name}}」",
+      "placeholderHost": "选填，默认用地址里的域名"
+    },
+    "notes": {
+      "label": "备注",
+      "placeholder": "例如：公司专用账号",
+      "tooLong": "备注最多 200 个字。"
+    },
+    "website": {
+      "label": "官网链接",
+      "invalid": "请填写以 http:// 或 https:// 开头的网址。"
+    },
+    "cap": {
+      "label": "单次调用上限（美元）",
+      "invalid": "请填写不小于 0 的金额。",
+      "hint": "单次调用价格超过这个数就会被拦截；价格未知的工具一律拦截。"
+    },
+    "paid": {
+      "legend": "付费上限",
+      "allow": "允许付费调用",
+      "tregHint": "Treg 的工具都按次付费，不开就一个也调不了。",
+      "offHint": "默认关闭：只调用免费工具，不会扣费。"
+    },
+    "more": {
+      "title": "更多设置（可选）",
+      "paidCap": "付费 ≤ {{cost}}/次",
+      "freeOnly": "只用免费工具",
+      "keyFromEnv": "Key 来自环境变量"
+    },
+    "keyStorage": {
+      "legend": "Key 的保存方式",
+      "store": "保存在本机（推荐）",
+      "env": "从环境变量读取",
+      "envName": "环境变量名",
+      "envHint": "从「访达」或程序坞打开桌面应用时，读不到在终端里设置的环境变量。"
+    },
+    "id": {
+      "hint": "Agent 看到的工具名前缀，只能用小写字母、数字和连字符。"
+    },
+    "presets": {
+      "aria": "预设供应商",
+      "more": "更多预设 / 测试",
+      "moreLabel": "官方 MCP 接入与离线测试"
+    },
+    "importMcp": "导入已有 MCP",
+    "tip": {
+      "mcp": "填地址，有 API Key 就一起填上，再选一下计费方式",
+      "noKey": "无需 API Key，直接添加即可",
+      "key": "只需填写 API Key，请求地址已预设"
+    },
+    "copying": "正在复制「{{name}}」的设置。Key 不会被复制，请重新填写。",
+    "transport": {
+      "label": "连接方式",
+      "locked": "地址和连接方式不能直接改，需要删除后重新添加。",
+      "stdioHint": "用本地命令启动，命令在下方「更多设置」里填写。",
+      "http": "HTTP 地址",
+      "sse": "SSE 地址",
+      "stdio": "本地命令"
+    },
+    "url": {
+      "label": "地址",
+      "invalid": "请填写以 http:// 或 https:// 开头的地址。",
+      "sseHint": "服务商文档里的 SSE 地址。",
+      "httpHint": "服务商文档里的 MCP 地址，一般以 /mcp 结尾。"
+    },
+    "required": "必填",
+    "optional": "选填",
+    "key": {
+      "saved": "已保存",
+      "savedTail": "已保存（{{hint}}）",
+      "willClear": "保存后清除已保存的 Key",
+      "keepSaved": "{{saved}}，留空保持不变",
+      "pasteOptional": "粘贴 API Key，没有就不填",
+      "paste": "粘贴 API Key",
+      "currentSaved": "当前 Key {{saved}}。填写新 Key 会替换它。",
+      "currentHint": "当前 Key <code>{{hint}}</code>。填写新 Key 会替换它。",
+      "clear": "清除已保存 Key",
+      "sentAs": "以请求头 <code/> 发送，只保存在本机。",
+      "renameHeader": "改请求头名称",
+      "headerName": "请求头名称",
+      "headerInvalid": "请求头名称只能用字母、数字和 - 等符号，不能有空格。",
+      "headerNeedsKey": "改了请求头名称，请重新填写 Key。",
+      "headerHint": "默认 Authorization，发送「Bearer Key」。服务商要求 X-API-Key 等其他名称时改这里，Key 原样发送，不加 Bearer。",
+      "get": "获取 API Key",
+      "getAria": "去 {{name}} 获取 API Key",
+      "fromEnv": "从环境变量 {{env}} 读取，不保存到本机文件。",
+      "storedLocal": "只保存在本机（仅你的账户可读），界面只显示末 4 位。",
+      "hide": "隐藏 Key",
+      "show": "显示 Key"
+    },
+    "endpoint": {
+      "label": "请求地址",
+      "hint": "已按平台预设，一般不用改。"
+    },
+    "pickPreset": "先在上面选一个预设供应商。",
+    "billing": {
+      "legend": "计费方式",
+      "free": {
+        "title": "免费 / 自带额度",
+        "description": "服务本身免费，或用你自己账号里的额度"
+      },
+      "paid": {
+        "title": "付费工具（需设置上限）",
+        "description": "按次收费，超过单次上限的调用会被拦截"
+      },
+      "unknown": "当前计费未知，所有调用都会被拦截。选一个后保存即可。",
+      "paidNote": "MCP 服务一般不公布单价，没有单价的付费调用仍会被拦截。用自己额度的服务请选「免费 / 自带额度」。"
+    },
+    "advanced": {
+      "command": "命令",
+      "args": "参数",
+      "argsHint": "用空格分隔。",
+      "transportHint": "大多数服务用 HTTP 地址；文档写明 SSE 时再选 SSE。地址填在上方。",
+      "hideValues": "隐藏值",
+      "showValues": "显示值",
+      "undo": "撤销",
+      "remove": "删除 {{name}}",
+      "removeRow": "删除这一项",
+      "env": {
+        "title": "环境变量",
+        "nameAria": "环境变量名",
+        "valueAria": "环境变量值",
+        "add": "添加环境变量",
+        "savedHint": "已保存的环境变量只显示末 4 位。新填的会添加或替换同名项，其他已保存的保持不变。",
+        "hint": "本地命令的 Key 一般放在环境变量里。值只保存在本机，不写进配置文件。"
+      },
+      "header": {
+        "title": "请求头",
+        "nameAria": "请求头名",
+        "valueAria": "请求头值",
+        "add": "添加请求头",
+        "savedHint": "已保存的请求头只显示末 4 位。新填的会添加或替换同名项，其他已保存的保持不变。",
+        "hint": "API Key 填在上方即可，这里只在服务还要别的请求头时用。值只保存在本机，不写进配置文件。"
+      }
+    }
+  },
+  "providers": {
+    "listAria": "供应商列表",
+    "order": {
+      "saved": "已保存供应商顺序",
+      "hint": "价格相同时，排在前面的供应商优先。",
+      "failed": "顺序保存失败",
+      "dragHint": "拖动左侧把手调整顺序。价格相同时，排在前面的供应商优先。"
+    },
+    "toast": {
+      "enabled": "已启用 {{name}}",
+      "disabled": "已关闭 {{name}}",
+      "disabledHint": "Agent 不会再看到它的工具。",
+      "markedFree": "已把 {{name}} 标为免费",
+      "markedFreeHint": "它的工具现在可以调用了。",
+      "paidAllowed": "已允许 {{name}} 付费调用",
+      "paidAllowedHint": "单次最多 {{cap}}，可在编辑里修改。",
+      "removed": "已删除 {{name}}",
+      "removedSecrets": "保存在本机的 Key 也已删除。",
+      "removeFailed": "删除失败"
+    },
+    "remove": {
+      "title": "删除供应商 {{name}}？",
+      "description": "Agent 将不再能用它的工具。保存在本机的 Key、环境变量和请求头也会一起删除，环境变量里的 Key 不受影响。这一步不能撤销。"
+    },
+    "card": {
+      "drag": "拖动排序 {{name}}",
+      "enabled": "已启用",
+      "disabled": "已关闭",
+      "paidCap": "付费 ≤ {{cap}}/次",
+      "configError": "配置有误",
+      "edit": "编辑",
+      "test": "测试连接（免费）",
+      "noTest": "不支持连接测试",
+      "testAria": "测试 {{name}}",
+      "more": "{{name}} 更多操作",
+      "copy": "复制供应商",
+      "remove": "删除供应商",
+      "switchOn": "启用 {{name}}",
+      "switchOff": "关闭 {{name}}",
+      "switchOffTip": "已启用，点击关闭（其他供应商不受影响）",
+      "switchOnTip": "已关闭，点击启用（可同时开多家）"
+    },
+    "issue": {
+      "key": "缺 Key，去填写",
+      "keyAria": "给 {{name}} 填 Key",
+      "price": "付费但无单价，不会调用",
+      "priceTip": "MCP 服务没有公布单价，付费调用会被一律拦截",
+      "billing": "需确认计费才能调用",
+      "billingAria": "{{name}} 需确认计费",
+      "paid": "未开付费，点此开启",
+      "paidAria": "{{name}} 未开付费",
+      "billingExplain": "不知道这个服务收不收费，为防扣费，它的工具暂时都不会被调用。",
+      "paidExplain": "{{name}} 的工具按次付费，没开付费前一个也调不了。",
+      "markFree": "它是免费的 / 用自带额度",
+      "allowPaid": "开启付费，每次最多 {{cap}}",
+      "openBilling": "打开设置选择计费方式",
+      "openCap": "打开设置自定上限"
+    },
+    "pool": {
+      "none": "供应商都已关闭 · 打开卡片右侧的开关即可启用，可同时开多家",
+      "one": "已开启 1 家 · 可同时添加并开启多家，{{how}}",
+      "many": "已同时开启 {{count}} 家 · {{shared}}，{{how}}",
+      "sharedBy": "{{names}} 共享",
+      "sharedAll": "接入的客户端共享这些工具",
+      "how": {
+        "free-first": "自动免费优先",
+        "free-only": "只用免费工具",
+        "lowest-cost": "自动选最便宜的",
+        "manual": "按拖动顺序依次尝试"
+      },
+      "howOne": {
+        "free-first": "自动免费优先调度",
+        "free-only": "只用免费工具",
+        "lowest-cost": "自动选最便宜的",
+        "manual": "按拖动顺序依次尝试"
+      }
+    },
+    "closing": {
+      "connected": "已接入 {{names}}，重启 {{names}} 后直接让它搜工具或调用 API 即可。",
+      "detected": "还差一步：点顶部的 {{names}} 一键接入，Agent 就能用这些工具。"
+    },
+    "balance": {
+      "needsKey": "填 Key 后可查余额",
+      "refresh": "刷新 {{name}} 余额",
+      "used": "已用：",
+      "usedTip": "本月经 TT Switch 调用花掉的金额",
+      "left": "剩余："
+    },
+    "empty": {
+      "title": "还没有添加任何工具供应商",
+      "description": "选一个平台，填上 API Key 就能用。可以同时添加多家，一起开着用。",
+      "enterKey": "填 API Key",
+      "other": "添加其他",
+      "otherHint": "填地址和 Key",
+      "import": "从 Claude Code / Codex / Pi 导入已有 MCP"
+    }
+  },
+  "tools": {
+    "description": "开着的供应商的工具都在这里，关掉的工具 Agent 就看不到。",
+    "toast": {
+      "on": "已打开 {{id}}",
+      "off": "已关闭 {{id}}",
+      "onHint": "Agent 可以搜到并调用它了。",
+      "offHint": "Agent 搜不到它，直接调用也会被拦下。",
+      "undo": "撤销",
+      "failed": "开关没有保存"
+    },
+    "noProviders": {
+      "title": "还没有供应商",
+      "description": "添加一个工具平台或 MCP 服务器后，这里会列出它们的工具，并可以逐个开关。",
+      "add": "前往添加供应商"
+    },
+    "browse": {
+      "searchAria": "搜索工具",
+      "placeholder": "英文关键词，例如 reddit、weather",
+      "search": "搜索",
+      "filterAria": "按供应商筛选",
+      "allProviders": "全部供应商",
+      "freeOnly": "只看免费",
+      "showOff": "显示已关闭",
+      "englishOnly": "Treg、Monid、o11、ToolRouter 目录目前仅支持英文关键词（如 reddit、weather、scrape）。试试：",
+      "noMatch": "没有找到和 “{{query}}” 相关的工具",
+      "noMatchFree": "没有找到和 “{{query}}” 相关的工具（只看免费）",
+      "allOff": "所有供应商都已停用，到供应商页启用后再来。",
+      "noIndex": "本地还没有工具索引。输入英文关键词搜索远程目录。",
+      "view": "查看 {{id}}",
+      "toggle": "开关 {{id}}",
+      "hiddenOff": "另有 {{count}} 个已关闭的工具没有显示，打开「显示已关闭」可以看到。",
+      "remoteOnly": "{{names}} 的目录在远程，只列出搜索时见过的工具；用上方英文关键词搜索可以看到更多。",
+      "errors": "{{names}} 暂时没有返回结果，可能是缺 Key 或网络不通，可到供应商页做连接测试。"
+    },
+    "col": {
+      "switch": "开关",
+      "tool": "工具",
+      "provider": "供应商",
+      "billing": "计费",
+      "price": "单次价格",
+      "rank": "顺序",
+      "providerTool": "供应商 / 工具",
+      "status": "状态",
+      "note": "说明",
+      "action": "操作"
+    },
+    "route": {
+      "picks": "「{{strategy}}」策略会选",
+      "none": "没有可调用的供应商",
+      "noCandidates": "当前配置的供应商都不提供这个能力",
+      "reopen": "重新打开"
+    },
+    "compare": {
+      "intro": "选一件常见的事（比如搜网页），看开着的几家里谁能做、各要多少钱，以及 Agent 调用时会选哪家。",
+      "task": "要做的事",
+      "capAria": "标准能力",
+      "pick": "选择能力",
+      "strategy": "按哪种策略选",
+      "strategyAria": "路由策略",
+      "default": "使用默认策略",
+      "empty": "还没有标准能力"
+    },
+    "disabled": {
+      "cleared": "{{name}} 的工具已全部打开",
+      "failed": "没有保存",
+      "emptyTitle": "没有关闭的工具",
+      "emptyDescription": "在「工具浏览与开关」里关掉的工具会出现在这里，可以随时恢复。",
+      "allowlist": "白名单模式：只启用下面 {{count}} 个工具，其余全部关闭。",
+      "denylist": "关闭了 {{count}} 个工具，Agent 搜不到，也调不了。",
+      "enableAll": "恢复为全部启用",
+      "restoreAll": "全部恢复",
+      "restore": "恢复"
+    },
+    "tabs": {
+      "all": "全部工具",
+      "off": "已关闭 ({{count}})",
+      "compareAria": "比价",
+      "compare": "同一件事谁家便宜"
+    }
+  },
+  "toolSheet": {
+    "enum": "可选值：{{values}}",
+    "blocked": {
+      "disabled": "这个工具已关闭，先打开上方的开关。",
+      "unavailable": "这个工具暂时不可用。",
+      "paid": "付费工具不能试运行，避免产生费用。Agent 调用时仍按你的付费授权和上限执行。",
+      "unknown": "计费未知，可能收费，所以不能试运行。"
+    },
+    "price": "单次 {{price}} · 价格来源：{{source}}",
+    "provider": "供应商 {{name}}",
+    "on": "已启用：Agent 可以搜到并调用",
+    "off": "已关闭：Agent 搜不到，也调不了",
+    "params": "参数",
+    "col": {
+      "name": "字段名",
+      "type": "类型",
+      "required": "必填",
+      "description": "说明"
+    },
+    "noParams": "这个工具不需要参数。",
+    "rawSchema": "原始参数定义",
+    "trial": {
+      "notObject": "参数需要是一个 JSON 对象，例如 {\"query\": \"weather\"}。",
+      "badJson": "参数不是有效的 JSON。",
+      "required": "请填写必填参数 {{name}}。",
+      "integer": "{{name}} 需要是整数。",
+      "number": "{{name}} 需要是数字。",
+      "failed": "试运行没有完成：{{error}}",
+      "title": "免费试运行",
+      "run": "试运行",
+      "boolean": "true 或 false",
+      "json": "参数（JSON）",
+      "hint": "只有免费工具可以试运行，后台也会再检查一次，付费或计费未知的工具会被拦下，不会扣费。"
+    },
+    "outcome": {
+      "blocked": "已拦下",
+      "not_free": "这个工具不是免费工具，试运行已拦下，没有发出请求。",
+      "disabled_by_user": "这个工具已关闭，试运行已拦下。",
+      "billing_unknown": "计费未知，试运行已拦下，没有发出请求。",
+      "default": "试运行已拦下，没有发出请求。",
+      "ok": "返回结果",
+      "error": "供应商返回了错误",
+      "empty": "（空）"
+    }
+  },
+  "clients": {
+    "pageDescription": "把 TT Switch 作为 MCP 服务装进 Claude Code、Codex 和 Pi。装好后 Agent 通过 search_tools / call_tool 使用所有供应商。",
+    "description": {
+      "claude": "写入 Claude Code 用户级配置（~/.claude.json）的 mcpServers。",
+      "codex": "写入 Codex 的 config.toml（[mcp_servers]），保留注释和其他服务器。",
+      "pi": "写入 Pi 的 mcp.json，保留其他服务器和缩进。"
+    },
+    "autoBackup": "修改前自动备份。",
+    "restartHint": "。重启 {{client}} 后生效。",
+    "restore": {
+      "done": "已恢复 {{client}} 配置",
+      "savedPrevious": "。恢复前的文件另存为 {{file}}",
+      "failed": "恢复失败",
+      "title": "恢复 {{client}} 配置",
+      "button": "恢复备份",
+      "description": "用所选备份覆盖 <path>{{file}}</path>。当前文件会先另存一份，恢复也能撤销。",
+      "latest": "最新",
+      "confirm": "恢复"
+    },
+    "copy": "复制{{what}}",
+    "toast": {
+      "notInstalled": "原本就没有安装",
+      "alreadyInstalled": "已经安装过了",
+      "uninstalled": "已从 {{client}} 卸载",
+      "installed": "已安装到 {{client}}",
+      "removedLegacy": "，已删除旧名称条目 {{names}}",
+      "backup": "（备份：{{file}}）"
+    },
+    "status": {
+      "error": "读取失败",
+      "installed": "已安装",
+      "notInstalled": "未安装"
+    },
+    "configFile": "配置文件",
+    "configPath": "配置文件路径",
+    "checkCommand": "检查命令",
+    "checkCommandWhat": "检查命令",
+    "backups": "历史备份 {{count}} 份",
+    "importable": "发现 {{count}} 个未导入的 MCP",
+    "addProviderHint": "已装入 {{client}}。别忘了去<link>「供应商」页</link>添加工具平台并填写 Key。",
+    "legacy": {
+      "uninstall": "发现改名前的旧条目 {{names}}。卸载会一并删除它，修改前先备份。",
+      "install": "发现改名前的旧条目 {{names}}。一键安装会替换它，修改前先备份。"
+    },
+    "noConfigDir": "没找到配置目录，请先安装 {{client}}。",
+    "uninstallAria": "卸载 {{client}}",
+    "installAria": "安装到 {{client}}",
+    "uninstall": "卸载",
+    "install": "一键安装",
+    "confirm": {
+      "uninstallTitle": "从 {{client}} 卸载 TT Switch？",
+      "installTitle": "安装 TT Switch 到 {{client}}？",
+      "uninstall": "会从 {{file}} 删除 tt-switch 这一项，修改前先备份。",
+      "uninstallLegacy": "会从 {{file}} 删除 tt-switch 和旧条目 {{names}}，修改前先备份。",
+      "install": "会在 {{file}} 添加 tt-switch MCP 服务，修改前先备份，其他配置不动。",
+      "installLegacy": "会在 {{file}} 添加 tt-switch MCP 服务，替换旧条目 {{names}}，修改前先备份，其他配置不动。",
+      "installAction": "安装"
+    },
+    "importAria": "从 {{client}} 导入已有 MCP",
+    "import": "导入已有 MCP",
+    "importCount": "导入已有 MCP（{{count}}）"
+  },
+  "capsules": {
+    "connected": "已接入 {{client}}，重启 {{client}} 后直接让它搜/调用工具即可。",
+    "groupAria": "接入 AI 客户端",
+    "label": "接入",
+    "already": "{{client}} 已经接入过了",
+    "backedUp": "修改前已备份 {{file}}（{{backup}}）。",
+    "installFailed": "没能接入 {{client}}",
+    "removed": "已从 {{client}} 移除",
+    "removedBackup": "修改前已备份（{{backup}}），可在这里恢复。",
+    "restart": "重启 {{client}} 后生效。",
+    "removeFailed": "移除失败",
+    "aria": {
+      "installed": "{{client}}：已接入",
+      "detected": "接入 {{client}}",
+      "missing": "{{client}}：未检测到",
+      "error": "{{client}}：读取失败"
+    },
+    "clickToConnect": "点击接入 {{client}}（自动备份配置）",
+    "notFound": "未检测到",
+    "statusAria": "{{client}} 接入状态",
+    "installedTitle": "已接入 {{client}}",
+    "installedHint": "重启 {{client}} 后生效，之后直接让它搜工具或调用 API。",
+    "config": "配置",
+    "import": "导入 MCP",
+    "confirmRemove": "确认移除",
+    "remove": "移除",
+    "removeHint": "只删除 {{client}} 配置里的 tt-switch 这一项，修改前自动备份。",
+    "missingTitle": "未检测到 {{client}}",
+    "missingHint": "没找到它的配置目录 <path>{{dir}}</path>。装好 {{client}} 并打开一次后，这里就能一键接入。",
+    "errorTitle": "读不了 {{client}} 的配置",
+    "details": "查看详情"
+  },
+  "settings": {
+    "description": "路由策略、预算、配置备份和外观。修改直接写入 TT Switch 的配置文件。",
+    "strategy": {
+      "title": "路由策略",
+      "description": "同时开着多家供应商时，Agent 的每次调用按这里选一家。",
+      "saved": "路由策略已保存：「{{strategy}}」",
+      "order": "顺序 {{order}}",
+      "resetDone": "已恢复为添加顺序",
+      "current": "当前",
+      "orderAria": "供应商顺序",
+      "manualHint": "手动顺序：按首页卡片从上到下依次尝试，在首页拖动卡片调整。",
+      "orderHint": "供应商顺序在首页拖动卡片调整，价格相同时排在前面的优先。",
+      "willSave": "保存后按当前 {{count}} 家的顺序写入",
+      "reset": "恢复为添加顺序",
+      "save": "保存路由策略"
+    },
+    "attempts": {
+      "saved": "一次调用最多尝试 {{count}} 个供应商",
+      "label": "一次调用最多尝试",
+      "option": "{{count}} 个供应商",
+      "hint": "前一个失败时自动换下一个。会产生副作用的工具（比如发消息）只尝试 1 次，避免重复执行。"
+    },
+    "diff": {
+      "added": "新增供应商：{{names}}",
+      "removed": "删除供应商：{{names}}",
+      "changed": "修改供应商：{{names}}",
+      "routing": "路由策略或供应商顺序会改变",
+      "budget": "预算上限会改变"
+    },
+    "config": {
+      "title": "配置文件",
+      "description": "导出到「下载」文件夹，不含任何 Key；导入前先显示变化，并自动备份当前配置。",
+      "exported": "配置已导出",
+      "exportedHint": "{{path}}。文件里没有 Key，换电脑后需要重新填写。",
+      "exportFailed": "导出失败",
+      "same": "和当前配置完全一样，不需要导入",
+      "cantImport": "没法导入这个文件",
+      "imported": "配置已导入",
+      "backedUp": "原来的配置已备份到 {{path}}。",
+      "missingKeys": "这些供应商需要重新填写 Key：{{names}}。",
+      "sentenceSep": "",
+      "importFailed": "导入失败",
+      "export": "导出配置",
+      "import": "从文件导入…",
+      "pickAria": "选择配置文件",
+      "replaceTitle": "用「{{name}}」替换当前配置？",
+      "replaceDescription": "导入后会有这些变化。当前配置会先自动备份（保留最近 10 份），已保存的 Key 不受影响。",
+      "detailsOnly": "只有细节不同（例如工具开关或说明文字）",
+      "needKeys": "导入后需要重新填写 Key：{{names}}",
+      "importAction": "导入"
+    },
+    "budget": {
+      "title": "预算",
+      "description": "超出上限的付费调用会被拦下。价格未知的付费调用总会被拦下，和这里的设置无关。",
+      "cleared": "已清空所有全局上限",
+      "clearedHint": "各供应商自己的单次上限不变；价格未知的付费调用仍会被拦截。",
+      "clearFailed": "清空失败",
+      "clearAll": "清空所有上限",
+      "clearTitle": "清空所有全局上限？",
+      "clearDescription": "总预算和全局单次上限都会删除，统计周期恢复为每月。之后只受各供应商自己的单次上限约束。",
+      "clear": "清空"
+    },
+    "theme": {
+      "label": "外观",
+      "light": "浅色",
+      "dark": "深色",
+      "system": "跟随系统"
+    },
+    "language": {
+      "label": "语言 / Language",
+      "system": "跟随系统"
+    },
+    "advanced": {
+      "title": "高级设置",
+      "description": "重试次数和诊断信息，一般不用改。",
+      "collapse": "收起",
+      "expand": "展开",
+      "diagnostics": "开发者与诊断信息",
+      "standalone": "桌面应用调用随应用附带的 CLI（内置 Node，无需另装），读取和修改配置（tt-switch … --json）。",
+      "devMode": "开发模式：桌面应用通过仓库里的 CLI 读取和修改配置（node dist/cli/index.js … --json）。",
+      "cliMissing": "（不存在，请先在仓库根目录 npm run build）",
+      "stableBinary": "客户端启动的副本: {{path}}",
+      "default": "{{path}}（默认）",
+      "openFailed": "打不开数据目录",
+      "openDataDir": "在访达中打开数据目录"
+    }
+  },
+  "routeFix": {
+    "title": {
+      "key": "填写 Key",
+      "paid": "开启付费授权",
+      "cap": "调整上限"
+    },
+    "description": "{{tool}} · 单价 {{price}}。保存后会马上重新比价，不用离开这个页面。",
+    "keySaved": "Key 已保存",
+    "keyToast": "{{name}}：{{hint}}",
+    "getKey": "去 {{name}} 获取 Key",
+    "keyHint": "只保存在本机（仅你的账户可读），界面只显示末 4 位。其他设置保持不变。",
+    "saveAndCompare": "保存并重新比价",
+    "enableAndCompare": "开启并重新比价",
+    "paidOn": "已开启付费调用",
+    "capSaved": "单次上限已保存",
+    "capToast": "{{name}}：每次最多 {{cap}}",
+    "capLabel": "{{name}} 单次调用上限（美元）",
+    "paidHint": "开启后，这个供应商的付费工具可以被调用，但每次价格不能超过这个上限；价格未知的工具仍然一律拦截。",
+    "capHint": "当前上限 {{current}}。上限需要不低于单价 {{price}} 才能调用。",
+    "notSet": "未设置",
+    "globalBudget": "全局预算",
+    "globalHint": "超出全局单次上限或剩余总预算时，也会显示「超出上限」。"
+  },
+  "importMcp": {
+    "skip": {
+      "self": "这是 TT Switch 自己",
+      "notFound": "配置文件里没有找到",
+      "unsupported": "暂不支持这种连接方式"
+    },
+    "done": "已从 {{client}} 导入 {{count}} 个 MCP 服务器",
+    "doneFree": "已标记为免费，可以直接调用。",
+    "doneUnknown": "计费方式是「未知」，调用会被拦截；到供应商页编辑并设为免费后即可使用。",
+    "description": "把 {{client}} 里已经配好的 MCP 服务器加为供应商。环境变量和请求头只保存在本机 secrets.json。",
+    "anyClient": "AI 客户端",
+    "readFrom": "读取自 <path>{{file}}</path>",
+    "none": "{{client}} 里没有可导入的 MCP 服务器。",
+    "stdio": "本地命令",
+    "known": "已导入，会更新",
+    "sameId": "导入后的供应商 ID 相同",
+    "asId": "导入为供应商 <id>{{id}}</id>",
+    "skipped": "跳过：",
+    "skipSep": "：",
+    "markFree": "把这次导入的服务器标记为免费",
+    "markFreeHint": "本地 MCP 一般不花钱。不勾选时计费方式为「未知」，调用会被拦截。",
+    "importN": "导入 {{count}} 个",
+    "importNone": "导入  个"
+  }
+}

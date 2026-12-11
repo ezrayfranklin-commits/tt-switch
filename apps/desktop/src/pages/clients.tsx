@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { CopyIcon, DownloadIcon, HistoryIcon, ImportIcon, TerminalSquareIcon, Trash2Icon } from "lucide-react"
+import { Trans, useTranslation } from "react-i18next"
 import { toast } from "sonner"
 
 import { ImportMcpDialog, newServers, useImportPreview } from "@/components/import-mcp-dialog"
@@ -40,11 +41,7 @@ import { api, type ClientStatus } from "@/lib/api"
 import { copyText, shortPath } from "@/lib/paths"
 import { usableProvider } from "@/lib/provider-checks"
 
-const DESCRIPTION: Record<string, string> = {
-  claude: "写入 Claude Code 用户级配置（~/.claude.json）的 mcpServers。",
-  codex: "写入 Codex 的 config.toml（[mcp_servers]），保留注释和其他服务器。",
-  pi: "写入 Pi 的 mcp.json，保留其他服务器和缩进。",
-}
+const KNOWN_CLIENTS = new Set(["claude", "codex", "pi"])
 
 export const baseName = (p: string) => p.split("/").pop() ?? p
 
@@ -63,6 +60,7 @@ export function RestoreDialog({
   open?: boolean
   onOpenChange?: (open: boolean) => void
 }) {
+  const { t } = useTranslation()
   const [openState, setOpenState] = useState(false)
   const open = openProp ?? openState
   const setOpen = onOpenChange ?? setOpenState
@@ -77,14 +75,14 @@ export function RestoreDialog({
     setBusy(true)
     try {
       const r = await api.restore(client.id, from)
-      toast.success(`已恢复 ${client.label} 配置`, {
-        description: `${shortPath(r.file)} ← ${baseName(r.from)}${r.previous ? `。恢复前的文件另存为 ${baseName(r.previous)}` : ""}。重启 ${client.label} 后生效。`,
+      toast.success(t("clients.restore.done", { client: client.label }), {
+        description: `${shortPath(r.file)} ← ${baseName(r.from)}${r.previous ? t("clients.restore.savedPrevious", { file: baseName(r.previous) }) : ""}${t("clients.restartHint", { client: client.label })}`,
       })
       setOpen(false)
       setPicked(null)
       onChanged()
     } catch (e) {
-      toast.error("恢复失败", { description: errorText(e) })
+      toast.error(t("clients.restore.failed"), { description: errorText(e) })
     } finally {
       setBusy(false)
     }
@@ -94,17 +92,21 @@ export function RestoreDialog({
     <Dialog open={open} onOpenChange={setOpen}>
       {openProp === undefined ? (
         <DialogTrigger asChild>
-          <Button variant="ghost" disabled={client.backups === 0} aria-label={`恢复 ${client.label} 配置`}>
+          <Button variant="ghost" disabled={client.backups === 0} aria-label={t("clients.restore.title", { client: client.label })}>
             <HistoryIcon />
-            恢复备份
+            {t("clients.restore.button")}
           </Button>
         </DialogTrigger>
       ) : null}
       <DialogContent className="sm:max-w-lg [&>*]:min-w-0">
         <DialogHeader>
-          <DialogTitle>恢复 {client.label} 配置</DialogTitle>
+          <DialogTitle>{t("clients.restore.title", { client: client.label })}</DialogTitle>
           <DialogDescription>
-            用所选备份覆盖 <span className="font-mono break-all">{shortPath(client.file)}</span>。当前文件会先另存一份，恢复也能撤销。
+            <Trans
+              i18nKey="clients.restore.description"
+              values={{ file: shortPath(client.file) }}
+              components={{ path: <span className="font-mono break-all" /> }}
+            />
           </DialogDescription>
         </DialogHeader>
         <QueryState loading={q.loading} error={q.error} hasData={q.data != null}>
@@ -115,7 +117,7 @@ export function RestoreDialog({
                   <Field orientation="horizontal">
                     <FieldTitle className="min-w-0 font-mono text-xs break-all">
                       {baseName(b)}
-                      {i === 0 ? <Badge variant="secondary">最新</Badge> : null}
+                      {i === 0 ? <Badge variant="secondary">{t("clients.restore.latest")}</Badge> : null}
                     </FieldTitle>
                     <RadioGroupItem value={b} id={`backup-${i}`} aria-label={baseName(b)} />
                   </Field>
@@ -126,11 +128,11 @@ export function RestoreDialog({
         </QueryState>
         <DialogFooter>
           <DialogClose asChild>
-            <Button variant="outline">取消</Button>
+            <Button variant="outline">{t("common.cancel")}</Button>
           </DialogClose>
           <Button onClick={restore} disabled={!from || busy}>
             {busy ? <Spinner /> : null}
-            恢复
+            {t("clients.restore.confirm")}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -140,6 +142,7 @@ export function RestoreDialog({
 
 /** A path shortened to ~/…, full path in a tooltip, plus a copy button. */
 function PathLine({ label, value, mono = true, what }: { label: string; value: string; mono?: boolean; what: string }) {
+  const { t } = useTranslation()
   return (
     <div className="flex items-center gap-2">
       <span className="shrink-0">{label}</span>
@@ -153,7 +156,7 @@ function PathLine({ label, value, mono = true, what }: { label: string; value: s
       ) : (
         <Kbd>{value}</Kbd>
       )}
-      <Button variant="ghost" size="icon-xs" onClick={() => copyText(value, what)} aria-label={`复制${what}`}>
+      <Button variant="ghost" size="icon-xs" onClick={() => copyText(value, what)} aria-label={t("clients.copy", { what })}>
         <CopyIcon />
       </Button>
     </div>
@@ -161,6 +164,7 @@ function PathLine({ label, value, mono = true, what }: { label: string; value: s
 }
 
 function ClientCard({ client, onChanged, hasUsableProvider }: { client: ClientStatus; onChanged: () => void; hasUsableProvider: boolean }) {
+  const { t } = useTranslation()
   const [busy, setBusy] = useState(false)
   const [justInstalled, setJustInstalled] = useState(false)
   const preview = useImportPreview(client.id, client.supported && client.configDirExists)
@@ -175,14 +179,14 @@ function ClientCard({ client, onChanged, hasUsableProvider }: { client: ClientSt
     try {
       const r = installed ? await api.uninstall(client.id) : await api.install(client.id)
       setJustInstalled(!installed && r.changed)
-      if (!r.changed) toast.info(installed ? "原本就没有安装" : "已经安装过了", { description: r.file })
+      if (!r.changed) toast.info(installed ? t("clients.toast.notInstalled") : t("clients.toast.alreadyInstalled"), { description: r.file })
       else
-        toast.success(installed ? `已从 ${client.label} 卸载` : `已安装到 ${client.label}`, {
-          description: `${shortPath(r.file)}${r.removedLegacy?.length ? `，已删除旧名称条目 ${r.removedLegacy.join("、")}` : ""}${r.backup ? `（备份：${baseName(r.backup)}）` : ""}。重启 ${client.label} 后生效。`,
+        toast.success(installed ? t("clients.toast.uninstalled", { client: client.label }) : t("clients.toast.installed", { client: client.label }), {
+          description: `${shortPath(r.file)}${r.removedLegacy?.length ? t("clients.toast.removedLegacy", { names: r.removedLegacy.join(t("common.listSep")) }) : ""}${r.backup ? t("clients.toast.backup", { file: baseName(r.backup) }) : ""}${t("clients.restartHint", { client: client.label })}`,
         })
       onChanged()
     } catch (e) {
-      toast.error("操作失败", { description: errorText(e) })
+      toast.error(t("common.actionFailed"), { description: errorText(e) })
     } finally {
       setBusy(false)
     }
@@ -195,40 +199,44 @@ function ClientCard({ client, onChanged, hasUsableProvider }: { client: ClientSt
           <TerminalSquareIcon className="size-4" />
           {client.label}
         </CardTitle>
-        <CardDescription>{`${DESCRIPTION[client.id] ?? ""}修改前自动备份。`}</CardDescription>
+        <CardDescription>{`${KNOWN_CLIENTS.has(client.id) ? t(`clients.description.${client.id}`) : ""}${t("clients.autoBackup")}`}</CardDescription>
         <CardAction>
           {client.installed === null ? (
-            <Badge variant="destructive">读取失败</Badge>
+            <Badge variant="destructive">{t("clients.status.error")}</Badge>
           ) : installed ? (
-            <Badge>已安装</Badge>
+            <Badge>{t("clients.status.installed")}</Badge>
           ) : (
-            <Badge variant="secondary">未安装</Badge>
+            <Badge variant="secondary">{t("clients.status.notInstalled")}</Badge>
           )}
         </CardAction>
       </CardHeader>
       <CardContent className="space-y-2 text-xs text-muted-foreground">
-        <PathLine label="配置文件" value={client.file} what="配置文件路径" />
+        <PathLine label={t("clients.configFile")} value={client.file} what={t("clients.configPath")} />
         {client.entry ? (
           <div className="truncate font-mono" title={[client.entry.command, ...client.entry.args].join(" ")}>
             {client.entry.command} {client.entry.args.join(" ")}
           </div>
         ) : null}
-        <PathLine label="检查命令" value={client.checkCommand} mono={false} what="检查命令" />
+        <PathLine label={t("clients.checkCommand")} value={client.checkCommand} mono={false} what={t("clients.checkCommandWhat")} />
         <div>
-          历史备份 {client.backups} 份
-          {importable ? ` · 发现 ${importable} 个未导入的 MCP` : ""}
+          {t("clients.backups", { count: client.backups })}
+          {importable ? ` · ${t("clients.importable", { count: importable })}` : ""}
         </div>
         {(installed || justInstalled) && !hasUsableProvider ? (
           <Alert>
             <AlertDescription>
-              已装入 {client.label}。别忘了去<a href="#providers" className="underline underline-offset-4">「供应商」页</a>添加工具平台并填写 Key。
+              <Trans
+                i18nKey="clients.addProviderHint"
+                values={{ client: client.label }}
+                components={{ link: <a href="#providers" className="underline underline-offset-4" /> }}
+              />
             </AlertDescription>
           </Alert>
         ) : null}
         {legacy.length && !client.error ? (
           <Alert>
             <AlertDescription>
-              {`发现改名前的旧条目 ${legacy.join("、")}。${installed ? "卸载会一并删除它" : "一键安装会替换它"}，修改前先备份。`}
+              {t(installed ? "clients.legacy.uninstall" : "clients.legacy.install", { names: legacy.join(t("common.listSep")) })}
             </AlertDescription>
           </Alert>
         ) : null}
@@ -238,39 +246,46 @@ function ClientCard({ client, onChanged, hasUsableProvider }: { client: ClientSt
           </Alert>
         ) : !client.configDirExists && !installed ? (
           <Alert>
-            <AlertDescription>没找到配置目录，请先安装 {client.label}。</AlertDescription>
+            <AlertDescription>{t("clients.noConfigDir", { client: client.label })}</AlertDescription>
           </Alert>
         ) : null}
       </CardContent>
       <CardFooter className="flex-wrap gap-2">
         <AlertDialog>
           <AlertDialogTrigger asChild>
-            <Button variant={installed ? "outline" : "default"} disabled={!canWrite || busy} aria-label={`${installed ? "卸载" : "安装到"} ${client.label}`}>
+            <Button variant={installed ? "outline" : "default"} disabled={!canWrite || busy} aria-label={t(installed ? "clients.uninstallAria" : "clients.installAria", { client: client.label })}>
               {busy ? <Spinner /> : installed ? <Trash2Icon /> : <DownloadIcon />}
-              {installed ? "卸载" : "一键安装"}
+              {installed ? t("clients.uninstall") : t("clients.install")}
             </Button>
           </AlertDialogTrigger>
           <AlertDialogContent>
             <AlertDialogHeader>
               <AlertDialogTitle>
-                {installed ? `从 ${client.label} 卸载 TT Switch？` : `安装 TT Switch 到 ${client.label}？`}
+                {t(installed ? "clients.confirm.uninstallTitle" : "clients.confirm.installTitle", { client: client.label })}
               </AlertDialogTitle>
               <AlertDialogDescription>
-                {installed
-                  ? `会从 ${shortPath(client.file)} 删除 tt-switch${legacy.length ? ` 和旧条目 ${legacy.join("、")}` : " 这一项"}，修改前先备份。`
-                  : `会在 ${shortPath(client.file)} 添加 tt-switch MCP 服务${legacy.length ? `，替换旧条目 ${legacy.join("、")}` : ""}，修改前先备份，其他配置不动。`}
+                {t(
+                  installed
+                    ? legacy.length
+                      ? "clients.confirm.uninstallLegacy"
+                      : "clients.confirm.uninstall"
+                    : legacy.length
+                      ? "clients.confirm.installLegacy"
+                      : "clients.confirm.install",
+                  { file: shortPath(client.file), names: legacy.join(t("common.listSep")) },
+                )}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogCancel>取消</AlertDialogCancel>
-              <AlertDialogAction onClick={apply}>{installed ? "卸载" : "安装"}</AlertDialogAction>
+              <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+              <AlertDialogAction onClick={apply}>{installed ? t("clients.uninstall") : t("clients.confirm.installAction")}</AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
         <ImportMcpDialog client={client.id}>
-          <Button variant="outline" disabled={!client.supported || !client.configDirExists} aria-label={`从 ${client.label} 导入已有 MCP`}>
+          <Button variant="outline" disabled={!client.supported || !client.configDirExists} aria-label={t("clients.importAria", { client: client.label })}>
             <ImportIcon />
-            导入已有 MCP{importable ? `（${importable}）` : ""}
+            {importable ? t("clients.importCount", { count: importable }) : t("clients.import")}
           </Button>
         </ImportMcpDialog>
         <RestoreDialog client={client} onChanged={onChanged} />
@@ -280,13 +295,14 @@ function ClientCard({ client, onChanged, hasUsableProvider }: { client: ClientSt
 }
 
 export function ClientsPage() {
+  const { t } = useTranslation()
   const q = useCli(["clients"], api.clients)
   const providers = useCli(["providers"], api.providers)
   const hasUsableProvider = providers.data == null || providers.data.some(usableProvider)
   return (
     <Page
-      title="客户端"
-      description="把 TT Switch 作为 MCP 服务装进 Claude Code、Codex 和 Pi。装好后 Agent 通过 search_tools / call_tool 使用所有供应商。"
+      title={t("nav.clients.title")}
+      description={t("clients.pageDescription")}
       actions={<ReloadButton onClick={q.reload} loading={q.loading} />}
     >
       <QueryState loading={q.loading} error={q.error} hasData={q.data != null}>

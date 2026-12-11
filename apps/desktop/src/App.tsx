@@ -2,6 +2,7 @@
 // on the right, back arrow on sub pages) ported from CC Switch src/App.tsx (https://github.com/farion1231/cc-switch, MIT, Copyright (c) 2025 Jason Young).
 import { useEffect, useState, type ReactNode } from "react"
 import { ArrowLeftIcon, BlocksIcon, PlugZapIcon, PlusIcon, ReceiptTextIcon, SearchIcon, SettingsIcon, TerminalSquareIcon } from "lucide-react"
+import { useTranslation } from "react-i18next"
 
 import { ClientCapsules } from "@/components/client-capsules"
 import { InShellContext } from "@/components/page"
@@ -17,12 +18,13 @@ import { ProvidersPage } from "@/pages/providers"
 import { SettingsPage } from "@/pages/settings"
 import { ToolsPage } from "@/pages/tools"
 
+/** Pages; their titles are `nav.<id>.title` (top bar, palette) and `nav.<id>.short` (top-right buttons). */
 export const PAGES = [
-  { id: "providers", title: "供应商", short: "供应商", icon: PlugZapIcon },
-  { id: "tools", title: "工具与能力", short: "工具", icon: BlocksIcon },
-  { id: "clients", title: "客户端", short: "客户端", icon: TerminalSquareIcon },
-  { id: "logs", title: "日志与花费", short: "记录", icon: ReceiptTextIcon },
-  { id: "settings", title: "设置", short: "设置", icon: SettingsIcon },
+  { id: "providers", icon: PlugZapIcon },
+  { id: "tools", icon: BlocksIcon },
+  { id: "clients", icon: TerminalSquareIcon },
+  { id: "logs", icon: ReceiptTextIcon },
+  { id: "settings", icon: SettingsIcon },
 ] as const
 
 export type PageId = (typeof PAGES)[number]["id"]
@@ -35,7 +37,7 @@ function initialPage(): PageId {
   return PAGES.some((p) => p.id === h) ? (h as PageId) : "providers"
 }
 
-/** Icon button with a Chinese tooltip (CC Switch's HoverTip). */
+/** Icon button with a tooltip (CC Switch's HoverTip). */
 function HoverTip({ label, children }: { label: string; children: ReactNode }) {
   return (
     <Tooltip>
@@ -46,6 +48,7 @@ function HoverTip({ label, children }: { label: string; children: ReactNode }) {
 }
 
 export default function App() {
+  const { t } = useTranslation()
   const [page, setPage] = useState<PageId>(initialPage)
   const [editor, setEditor] = useState<ProviderEditorTarget | null>(null)
   const [paletteOpen, setPaletteOpen] = useState(false)
@@ -84,7 +87,7 @@ export default function App() {
   }
 
   const onList = page === "providers" && editor == null
-  const subTitle = editor ? editorTitle(editor) : page !== "providers" ? PAGES.find((p) => p.id === page)!.title : null
+  const subTitle = editor ? editorTitle(editor) : page !== "providers" ? t(`nav.${page}.title`) : null
 
   return (
     <TooltipProvider>
@@ -93,8 +96,8 @@ export default function App() {
           <div className="flex min-w-0 items-center gap-3">
             {subTitle ? (
               <>
-                <HoverTip label="返回">
-                  <Button variant="outline" size="icon" className="rounded-lg" aria-label="返回" onClick={() => (editor ? setEditor(null) : go("providers"))}>
+                <HoverTip label={t("common.back")}>
+                  <Button variant="outline" size="icon" className="rounded-lg" aria-label={t("common.back")} onClick={() => (editor ? setEditor(null) : go("providers"))}>
                     <ArrowLeftIcon />
                   </Button>
                 </HoverTip>
@@ -103,8 +106,8 @@ export default function App() {
             ) : (
               <>
                 <h1 className="text-2xl font-semibold tracking-tight text-blue-500 dark:text-blue-400">TT Switch</h1>
-                <HoverTip label="设置">
-                  <Button variant="ghost" size="icon" aria-label="设置" onClick={() => go("settings")}>
+                <HoverTip label={t("nav.settings.title")}>
+                  <Button variant="ghost" size="icon" aria-label={t("nav.settings.title")} onClick={() => go("settings")}>
                     <SettingsIcon className="size-5" />
                   </Button>
                 </HoverTip>
@@ -114,29 +117,29 @@ export default function App() {
           <div className="flex justify-center">{editor ? null : <ClientCapsules />}</div>
           <div className="flex items-center justify-end gap-3">
             {editor ? null : (
-              <nav className="flex items-center gap-1 rounded-xl border bg-card p-1 shadow-xs" aria-label="功能">
+              <nav className="flex items-center gap-1 rounded-xl border bg-card p-1 shadow-xs" aria-label={t("nav.label")}>
                 {NAV_PAGES.map((p) => (
-                  <HoverTip key={p.id} label={`${p.title}（⌘K 快速跳转）`}>
+                  <HoverTip key={p.id} label={t("nav.tip", { title: t(`nav.${p.id}.title`) })}>
                     <Button
                       variant="ghost"
                       size="sm"
-                      aria-label={p.title}
+                      aria-label={t(`nav.${p.id}.title`)}
                       aria-current={p.id === page ? "page" : undefined}
                       className={cn("h-8 rounded-lg px-2.5", p.id === page && "bg-muted text-foreground")}
                       onClick={() => go(p.id)}
                     >
                       <p.icon />
-                      {p.short}
+                      {t(`nav.${p.id}.short`)}
                     </Button>
                   </HoverTip>
                 ))}
               </nav>
             )}
             {onList ? (
-              <HoverTip label="添加供应商">
+              <HoverTip label={t("editor.addTitle")}>
                 <Button
                   size="icon"
-                  aria-label="添加供应商"
+                  aria-label={t("editor.addTitle")}
                   className="size-11 rounded-full bg-orange-500 text-white shadow-lg shadow-orange-500/30 hover:bg-orange-600 [&_svg:not([class*='size-'])]:size-5"
                   onClick={() => setEditor({ mode: "add", preset: "mcp" })}
                 >
@@ -165,21 +168,21 @@ export default function App() {
         </main>
       </div>
 
-      <CommandDialog open={paletteOpen} onOpenChange={setPaletteOpen} title="命令面板" description="跳转页面或搜索工具">
+      <CommandDialog open={paletteOpen} onOpenChange={setPaletteOpen} title={t("palette.title")} description={t("palette.description")}>
         <Command>
-          <CommandInput placeholder="跳转页面，或输入关键词搜索工具…" value={paletteQuery} onValueChange={setPaletteQuery} />
+          <CommandInput placeholder={t("palette.placeholder")} value={paletteQuery} onValueChange={setPaletteQuery} />
           <CommandList>
-            <CommandEmpty>没有匹配的页面</CommandEmpty>
-            <CommandGroup heading="页面">
+            <CommandEmpty>{t("palette.empty")}</CommandEmpty>
+            <CommandGroup heading={t("palette.pages")}>
               {PAGES.map((p) => (
-                <CommandItem key={p.id} value={`${p.title} ${p.id}`} onSelect={() => go(p.id)}>
+                <CommandItem key={p.id} value={`${t(`nav.${p.id}.title`)} ${p.id}`} onSelect={() => go(p.id)}>
                   <p.icon />
-                  {p.title}
+                  {t(`nav.${p.id}.title`)}
                 </CommandItem>
               ))}
             </CommandGroup>
             {paletteQuery.trim() ? (
-              <CommandGroup heading="工具">
+              <CommandGroup heading={t("palette.tools")}>
                 <CommandItem
                   value={`search-tools ${paletteQuery}`}
                   onSelect={() => {
@@ -189,7 +192,7 @@ export default function App() {
                   }}
                 >
                   <SearchIcon />
-                  搜索工具 “{paletteQuery.trim()}”
+                  {t("palette.searchTools", { query: paletteQuery.trim() })}
                   <CommandShortcut>↵</CommandShortcut>
                 </CommandItem>
               </CommandGroup>
