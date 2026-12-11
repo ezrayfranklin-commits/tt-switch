@@ -54,6 +54,14 @@ popover, the simplified settings page and the tools page. Saves simple-*.png and
 
   python3 apps/desktop/scripts/screenshots.py --simple "$(mktemp -d)" docs/design/assets
 
+I18n mode (item 77) runs the same flow once per UI language (zh, en) from an empty data dir, with the language
+picked in localStorage like the Settings picker does: the empty home, the Treg and 其他 add pages, cards with Mock,
+Treg, Monid and o11, the tools page, logs after a free and a blocked call, and Settings with the language picker
+open. UI text is looked up in src/i18n/locales/<lang>.json, so the clicks work in either language. On every shot it
+lists text that is clipped or runs off the 1280x820 window. Saves i18n-<lang>-*.png. Same leak check.
+
+  python3 apps/desktop/scripts/screenshots.py --i18n "$(mktemp -d)" docs/design/assets
+
 Needs Python Playwright and a local Chrome (channel="chrome", throwaway profile).
 """
 
@@ -77,7 +85,7 @@ ALLOWED = {"provider", "clients", "restore", "search", "capabilities", "route", 
 WALK_ALLOWED = ALLOWED | {"import", "install"}
 STDIN_ALLOWED = {("provider", "add"), ("provider", "set"), ("config", "import")}
 
-mode = sys.argv[1] if sys.argv[1] in ("--walkthrough", "--phase3", "--phase4", "--ccstyle", "--custom", "--simple") else None
+mode = sys.argv[1] if sys.argv[1] in ("--walkthrough", "--phase3", "--phase4", "--ccstyle", "--custom", "--simple", "--i18n") else None
 walk = mode is not None
 if walk:
     sys.argv.pop(1)
@@ -786,11 +794,160 @@ def simple(browser):
         sys.exit("fake key leaked")
 
 
+LOCALES = ROOT / "apps/desktop/src/i18n/locales"
+
+# Text that is cut off or runs past the window: an element with its own text whose content is wider than its box
+# (clipped, ellipsis, or a button / badge that overflows), or that ends right of the viewport.
+OVERFLOW_JS = """() => {
+  const out = []
+  for (const el of document.querySelectorAll("body *")) {
+    if (![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue
+    const cs = getComputedStyle(el)
+    const r = el.getBoundingClientRect()
+    if (cs.display === "none" || cs.visibility === "hidden" || !r.width || !r.height) continue
+    if (el.closest("[data-sonner-toaster], .sr-only, [aria-hidden=true]")) continue
+    const text = el.textContent.trim().replace(/\\s+/g, " ").slice(0, 70)
+    const boxed = cs.overflowX !== "visible" || cs.textOverflow === "ellipsis" || /^(BUTTON|A)$/.test(el.tagName) || el.dataset.slot === "badge"
+    if (boxed && el.scrollWidth > el.clientWidth + 1) out.push(`clipped <${el.tagName.toLowerCase()}> ${text}`)
+    if (r.right > window.innerWidth + 1 && r.top < window.innerHeight) out.push(`off-window <${el.tagName.toLowerCase()}> ${text}`)
+  }
+  return out
+}"""
+
+
+def i18n_mode(browser):
+    """Both UI languages through the same screens. Saves i18n-<lang>-*.png; prints clipped text; fails on a key leak."""
+    import shutil
+
+    def flat(obj, prefix=""):
+        for k, v in obj.items():
+            key = f"{prefix}{k}"
+            if isinstance(v, dict):
+                yield from flat(v, key + ".")
+            else:
+                yield key, v
+
+    texts, problems = [], {}
+    for lang in ("zh", "en"):
+        strings = dict(flat(json.loads((LOCALES / f"{lang}.json").read_text())))
+
+        def S(key, **values):
+            """The string for a key in this language; plural keys take count=."""
+            text = strings.get(key)
+            if text is None and "count" in values:
+                text = strings.get(f"{key}_{'one' if values['count'] == 1 else 'other'}")
+            if text is None:
+                raise KeyError(f"{lang}: {key}")
+            for k, v in values.items():
+                text = text.replace("{{" + k + "}}", str(v))
+            return text
+
+        for d in ("as", "home", "claude", "codex", "pi-agent"):
+            shutil.rmtree(demo / d, ignore_errors=True)
+        for d in ("home", "claude", "codex"):
+            (demo / d).mkdir(parents=True, exist_ok=True)
+        ctx = browser.new_context(viewport={"width": 1280, "height": 820}, device_scale_factor=2, color_scheme="light",
+                                  locale="zh-CN" if lang == "zh" else "en-US")
+        ctx.add_init_script(IPC)
+        ctx.add_init_script("localStorage.setItem('theme', 'light')")
+        ctx.add_init_script(f"localStorage.setItem('tt-switch.language', '{lang}')")
+        page = ctx.new_page()
+        page.on("pageerror", lambda e: print("pageerror:", e, file=sys.stderr))
+
+        def shot(name):
+            page.mouse.move(5, 5)
+            page.wait_for_timeout(1200)
+            found = page.evaluate(OVERFLOW_JS)
+            if found:
+                problems[f"{lang}-{name}"] = found
+            path = out / f"i18n-{lang}-{name}.png"
+            page.screenshot(path=str(path))
+            print(path)
+
+        def no_toasts():
+            page.add_style_tag(content="[data-sonner-toaster] { display: none !important; }")
+
+        page.goto(f"{base}#providers")
+        page.get_by_text(S("providers.empty.title")).wait_for()
+        assert page.evaluate("document.documentElement.lang") == ("zh-CN" if lang == "zh" else "en-US")
+        shot("01-home-empty")
+
+        page.get_by_role("button", name="Treg", exact=True).click()
+        page.get_by_role("heading", name=S("editor.addTitle")).wait_for()
+        key = page.get_by_role("textbox", name="API Key")
+        key.fill(FAKE_KEY)
+        assert key.get_attribute("type") == "password"
+        shot("02-add-preset")
+        page.get_by_role("button", name=S("common.add"), exact=True).click()
+        page.get_by_test_id("provider-card-treg").wait_for()
+        no_toasts()
+
+        page.get_by_role("button", name=S("editor.addTitle")).click()
+        page.get_by_role("heading", name=S("editor.addTitle")).wait_for()
+        page.get_by_label(S("editor.url.label")).fill("https://mcp.example.com/mcp")
+        shot("03-add-other")
+        page.get_by_role("button", name=S("common.cancel")).click()
+        page.get_by_role("list", name=S("providers.listAria")).wait_for()
+
+        cli("init", "--no-import")  # the offline Mock provider
+        cli("provider", "add", "monid", "--key-stdin", stdin=FAKE_KEY)
+        cli("provider", "add", "o11")
+        # One free call through Mock and one blocked paid call, so the logs page has rows.
+        cli("call", "mock/weather.lookup", "--args", '{"city":"Hangzhou"}', "--free-only")
+        subprocess.run(["node", str(CLI), "call", "mock/image.generate", "--args", '{"prompt":"cat"}', "--json"], env=env, capture_output=True, timeout=60)
+        page.reload()
+        no_toasts()
+        for pid in ("mock", "treg", "monid", "o11"):
+            page.get_by_test_id(f"provider-card-{pid}").wait_for()
+        page.wait_for_load_state("networkidle")
+        shot("04-cards")
+
+        page.goto(f"{base}#tools")
+        page.reload()
+        no_toasts()
+        page.get_by_text("mock/weather.lookup").first.wait_for()
+        page.wait_for_load_state("networkidle")
+        shot("05-tools")
+
+        page.goto(f"{base}#logs")
+        page.reload()
+        no_toasts()
+        page.get_by_role("heading", name=S("nav.logs.title")).wait_for()
+        page.wait_for_load_state("networkidle")
+        shot("06-logs")
+
+        page.goto(f"{base}#settings")
+        page.reload()
+        no_toasts()
+        page.get_by_role("note", name=S("settings.strategy.orderAria")).wait_for()
+        picker = page.get_by_role("combobox", name=S("settings.language.label"))
+        picker.scroll_into_view_if_needed()
+        shot("07-settings")
+        picker.click()
+        page.get_by_role("option", name="English").wait_for()
+        page.wait_for_timeout(400)
+        path = out / f"i18n-{lang}-08-language-picker.png"
+        page.screenshot(path=str(path))
+        print(path)
+        page.keyboard.press("Escape")
+
+        texts.append(page.content())
+        ctx.close()
+
+    for name, found in problems.items():
+        print(f"layout {name}:", *found, sep="\n  ")
+    print(f"layout: {len(problems)} screen(s) with clipped or off-window text")
+    leaks = [r for r in replies + argvs if FAKE_KEY in r] + [t for t in texts if FAKE_KEY in t]
+    print(f"IPC replies checked: {len(replies)}; CLI argument lists checked: {len(argvs)}; leaks: {len(leaks)}")
+    if leaks:
+        sys.exit("fake key leaked")
+
+
 with sync_playwright() as pw:
     browser = pw.chromium.launch(channel="chrome", headless=True)
-    if mode in ("--phase3", "--phase4", "--ccstyle", "--custom", "--simple"):
+    if mode in ("--phase3", "--phase4", "--ccstyle", "--custom", "--simple", "--i18n"):
         try:
-            {"--phase3": phase3, "--phase4": phase4, "--ccstyle": ccstyle, "--custom": custom, "--simple": simple}[mode](browser)
+            {"--phase3": phase3, "--phase4": phase4, "--ccstyle": ccstyle, "--custom": custom, "--simple": simple, "--i18n": i18n_mode}[mode](browser)
         except Exception:
             for c in browser.contexts:
                 for pg in c.pages:
