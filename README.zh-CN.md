@@ -133,6 +133,8 @@ tt-switch budget                                   # 查看上限和当前周期
 
 `apps/desktop` 是 Tauri 2 + React + shadcn/ui 做的桌面应用，日常操作都能在界面里完成，不需要打开终端。
 
+界面有中文和英文，默认跟随系统语言，可在设置里的「语言 / Language」切换。
+
 ![首页](docs/screenshots/01-home.png)
 
 *首页：选一个平台（Treg、Monid、o11、ToolRouter 或其他 MCP 服务器），在顶部接入 Claude Code、Codex 或 Pi，也可以导入已有的 MCP。*

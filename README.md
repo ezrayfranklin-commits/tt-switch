@@ -133,6 +133,8 @@ Then ask Claude Code something like "find a tool that searches Reddit and get th
 
 `apps/desktop` is a Tauri 2 + React + shadcn/ui app. Everyday setup works in the app without a terminal.
 
+The app comes in Chinese and English. It follows the system language by default; switch in Settings under 语言 / Language.
+
 ![Home screen](docs/screenshots/01-home.png)
 
 *Home screen: pick a platform (Treg, Monid, o11, ToolRouter or any other MCP server), connect Claude Code, Codex or Pi at the top, or import MCP servers you already have.*

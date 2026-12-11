@@ -1,6 +1,20 @@
 # TT Switch 项目状态
 
-更新于 2026-12-11（项目从 Every Free API 改名为 TT Switch，见下方「改名为 TT Switch」和 [ADR 0006](docs/adr/0006-rename-tt-switch.md)；桌面界面按普通用户简化，见下方「桌面界面简化」一节；2026-12-10 新增「其他供应商」简单表单，见下方同名一节；桌面界面改成 CC Switch 样式，见下方同名一节；项目从 Agent Switch 改名为 Every Free API，见下方“改名”和 [ADR 0005](docs/adr/0005-rename-every-free-api.md)）。v0.1 已能在本地运行。下面各节按时间倒序记录，带日期的旧记录保留当时的名字（Agent Switch、Every Free API）。
+更新于 2026-12-11（桌面界面新增英文，见下方「桌面界面中英文」一节；项目从 Every Free API 改名为 TT Switch，见下方「改名为 TT Switch」和 [ADR 0006](docs/adr/0006-rename-tt-switch.md)；桌面界面按普通用户简化，见下方「桌面界面简化」一节；2026-12-10 新增「其他供应商」简单表单，见下方同名一节；桌面界面改成 CC Switch 样式，见下方同名一节；项目从 Agent Switch 改名为 Every Free API，见下方“改名”和 [ADR 0005](docs/adr/0005-rename-every-free-api.md)）。v0.1 已能在本地运行。下面各节按时间倒序记录，带日期的旧记录保留当时的名字（Agent Switch、Every Free API）。
+
+## 桌面界面中英文（2026-12-11）
+
+Ezra 批准（Orca 第 77 项）。桌面界面加了英文，中文文字一字不改。
+
+- 做法：照 CC Switch `src/i18n/`（MIT）用 i18next + react-i18next，文件 `apps/desktop/src/i18n/index.ts`、`languages.ts`、`locales/zh.json`、`locales/en.json`，移植的文件带来源说明，`CREDITS.md` 已补。语言列表直接从 `locales/` 里的文件生成，每个文件自带 `meta.name`（选择器里显示的名字）和 `meta.locale`（给 Intl 用），所以加一种语言只要多放一个 JSON。
+- 文字：页面、组件、按钮、提示、对话框、空状态、aria-label、占位符、拦截原因和修复建议、图表图例、命令面板全部改为按键取文字，zh 669 个键，en 685 个（英文复数多出 `_one` / `_other`）。迁移前非测试代码有 633 行含中文，现在是 0（`src/test` 和测试文件除外）。金额、数字、日期改用 `src/lib/format.ts` 里按当前语言的 Intl。产品名（TT Switch、Treg、Monid、o11、ToolRouter、Claude Code、Codex、Pi、MCP、API Key）不翻译。Rust 端没有给用户看的中文，窗口标题仍是 “TT Switch”。
+- 语言选择：默认看 `navigator.languages`，zh 开头用中文，其他用英文。设置页外观下方新增「语言 / Language」（shadcn Select：跟随系统 / System、中文、English），存在 localStorage `tt-switch.language`（选跟随系统时删除），立即生效并更新 `<html lang>`。
+- 英文布局：1280x820 下逐屏检查，没有被截断或超出窗口的文字（截图脚本自动查，再人工看图）。调整：设置页「一次调用最多尝试」下拉从 `w-32` 加宽到 `w-36`；日志页概览卡的英文统计加冒号（“Budget: No limit”）。
+- 截图：`screenshots.py --i18n` 用临时目录跑两种语言，按 locale 文件里的键找按钮，所以同一流程两种语言都能点；存为 `docs/design/assets/i18n-{zh,en}-01…08-*.png`（空首页、Treg 添加页、其他供应商添加页、卡片列表、工具、日志、设置、语言下拉）。假 Key 泄漏检查 0。
+- README 截图没换：现有 `docs/screenshots/01-home.png`、`02-add-provider.png` 是带 macOS 窗口边框的深色原生窗口截图，无头浏览器拍不出同样效果，要拍原生窗口得在前台启动 App，这次不做。
+- App：重建 arm64 `target/release/bundle/macos/TT Switch.app`（145 MB，签名校验通过），`target/aarch64-apple-darwin/` 下没有 `.app`。没有启动 App。
+
+测试（2026-12-11，临时 HOME 和数据目录）：桌面端 Vitest 98 项通过（新增 `src/i18n/i18n.test.tsx` 10 项：系统语言识别 zh-CN→zh、en-US / fr→en，保存和清除选择、`<html lang>`，zh / en 键和占位符一致，代码里写死的键都存在，非测试代码没有中文，设置页切换语言后界面变成英文），测试环境固定中文，原有中文断言不变。`tsc -b`、ESLint 无报错，`npm run build` 通过。根目录 `npm test` 221 项通过、20 项跳过，`cargo test` 8 项通过。
 
 ## 改名为 TT Switch（2026-12-11）
 
