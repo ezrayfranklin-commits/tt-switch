@@ -135,9 +135,9 @@ Then ask Claude Code something like "find a tool that searches Reddit and get th
 
 The app comes in Chinese and English. It follows the system language by default; switch in Settings under 语言 / Language.
 
-![Home screen](docs/screenshots/01-home.png)
+![Home screen](docs/screenshots/en-01-home.png)
 
-*Home screen: pick a platform (Treg, Monid, o11, ToolRouter or any other MCP server), connect Claude Code, Codex or Pi at the top, or import MCP servers you already have.*
+*Home screen: Treg, Monid, o11 and ToolRouter side by side, each with its paid-call cap, spend this month and balance. Claude Code, Codex and Pi are connected at the top.*
 
 - **Providers:** add a provider (Treg, Monid or your own MCP server, or import MCP servers already set up in Claude Code, Codex or Pi), enter or replace its key, test the connection, check the balance, turn on paid calls with a per-call cap, disable or remove it. A saved key only shows its last characters.
 - **Tools & capabilities:** search tools, compare prices per standard capability, see which provider the strategy picks and why, switch single tools on or off, and try free tools.
@@ -147,13 +147,17 @@ The app comes in Chinese and English. It follows the system language by default;
 
 It runs the CLI with `--json` and adds no logic of its own.
 
-![Add a provider](docs/screenshots/02-add-provider.png)
+![Add a provider](docs/screenshots/en-02-add-provider.png)
 
-*Adding a provider: fill in the MCP address and API Key, then choose free or paid with a per-call cap.*
+*Adding a provider: pick a preset and paste its API Key; paid calls and the per-call cap sit under More settings.*
 
-![Tools & capabilities](docs/screenshots/02-tools-compare.png)
+![Tools & capabilities](docs/screenshots/en-03-tools-compare.png)
 
-*Tools & capabilities: compare prices per standard capability and see which provider the strategy picks.*
+*Tools & capabilities: compare what each provider charges for the same task and see which one the strategy picks.*
+
+![Logs & spending](docs/screenshots/en-04-logs.png)
+
+*Logs & spending: spend against the budget, spend per provider, daily calls this month and every call with its result.*
 
 ### Install the app
 

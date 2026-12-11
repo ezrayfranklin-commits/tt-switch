@@ -2,6 +2,11 @@
 
 更新于 2026-12-11（桌面界面新增英文，见下方「桌面界面中英文」一节；项目从 Every Free API 改名为 TT Switch，见下方「改名为 TT Switch」和 [ADR 0006](docs/adr/0006-rename-tt-switch.md)；桌面界面按普通用户简化，见下方「桌面界面简化」一节；2026-12-10 新增「其他供应商」简单表单，见下方同名一节；桌面界面改成 CC Switch 样式，见下方同名一节；项目从 Agent Switch 改名为 Every Free API，见下方“改名”和 [ADR 0005](docs/adr/0005-rename-every-free-api.md)）。v0.1 已能在本地运行。下面各节按时间倒序记录，带日期的旧记录保留当时的名字（Agent Switch、Every Free API）。
 
+## 英文 README 截图（2026-12-11，第 80 项）
+
+- `README.md`「Desktop app」一节改用英文界面截图：`docs/screenshots/en-01-home.png`（Treg、Monid、o11、ToolRouter 卡片，三个客户端已接入）、`en-02-add-provider.png`（Monid 预设和 API Key 输入框）、`en-03-tools-compare.png`（Reddit 搜索比价）、`en-04-logs.png`（日志与花费、每日调用图）。`README.zh-CN.md` 和中文截图不变。
+- 拍法：`screenshots.py --en-readme` 用临时目录和假 Key，桥接对 `provider balance` / `provider test` 回假余额，比价页里假 Key 查不到的 Monid、o11 行按同一上游的 Treg 标价加价补成可调用（示意价格）；日志是写进临时库的演示行。每张加浅色 macOS 窗口边框，缩到 1600 宽。脚本检查画面无中文、无假 Key。
+
 ## 桌面界面中英文（2026-12-11）
 
 Ezra 批准（Orca 第 77 项）。桌面界面加了英文，中文文字一字不改。
