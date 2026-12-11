@@ -1118,6 +1118,16 @@ def en_readme(browser):
     page.reload()
     page.get_by_role("heading", name="Logs & spending").first.wait_for()
     page.wait_for_load_state("networkidle")
+    # The overview numbers count up (NumberTicker spring, ~4 s); shoot only once they show the CLI's totals.
+    s = json.loads(cli("logs", "summary", "--window", "month"))
+    parts = s["okCalls"] + s["errorCalls"] + s["blockedCalls"]
+    by_provider = sum(p["calls"] for p in s["byProvider"])
+    by_day = sum(d["ok"] + d["error"] + d["blocked"] for d in s["byDay"])
+    print(f"logs summary: total {s['totalCalls']}, parts {parts}, by provider {by_provider}, by day {by_day}")
+    assert s["totalCalls"] == parts == by_provider == by_day, "demo log totals do not add up"
+    page.get_by_text(f"{s['totalCalls']:,}", exact=True).first.wait_for(timeout=15000)
+    page.wait_for_function("""() => { const t = [...document.querySelectorAll('span.tracking-wider')].map(e => e.textContent).join('|');
+      const ok = window.__ticks === t; window.__ticks = t; return ok }""", polling=700, timeout=15000)
     shot("en-04-logs")
     ctx.close()
 
